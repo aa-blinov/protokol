@@ -94,7 +94,7 @@ MODELS: tuple[ModelSpec, ...] = (
     ModelSpec(
         id="diarization",
         title="Разделение по говорящим",
-        required=False,
+        required=True,
         files=(
             ModelFile("diarization/segmentation/model.onnx", *SEGMENTATION, "onnx/model.onnx", 5986908, "057ee564753071c0b09b5b611648b50ac188d50846bff5f01e9f7bbf1591ea25"),
             ModelFile("diarization/segmentation/config.json", *SEGMENTATION, "config.json", 408, "5a4c6bb4f49f1b47c9bd398aac78b8cd4a9f30a0ff91b5c2dc68d05e13e160cf"),

@@ -5,8 +5,8 @@
  * from 127.0.0.1, so the window is a plain local page — no CORS, no proxy, and
  * nothing listens outside the machine.
  */
-const { app, BrowserWindow, dialog } = require("electron");
-const { spawn } = require("node:child_process");
+const { app, BrowserWindow, Menu, Notification, Tray, desktopCapturer, dialog, ipcMain, nativeImage, session, shell } = require("electron");
+const { execFile, spawn } = require("node:child_process");
 const fs = require("node:fs");
 const http = require("node:http");
 const net = require("node:net");
@@ -16,7 +16,60 @@ const STARTUP_TIMEOUT_MS = 120_000; // first run compiles/loads ONNX models
 const HEALTH_PATH = "/api/health";
 
 let sidecar = null;
+let sidecarPort = null;
 let sidecarLog = "";
+let mainWindow = null;
+let tray = null;
+let isRecording = false;
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    focusMainWindow();
+  });
+}
+
+function focusMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function updateTrayMenu() {
+  if (!tray) return;
+  if (process.platform === "darwin") {
+    tray.setTitle(isRecording ? " ● Запись" : "");
+  }
+  const sendAction = (action) => {
+    focusMainWindow();
+    mainWindow?.webContents.send("tray-action", action);
+  };
+  const template = isRecording
+    ? [
+        { label: "Идёт запись встречи", enabled: false },
+        { label: "Стоп и расшифровать", click: () => sendAction("stop") },
+        { type: "separator" },
+        { label: "Открыть Протокол", click: focusMainWindow },
+        { label: "Выйти", click: () => app.quit() },
+      ]
+    : [
+        { label: "Начать запись встречи", click: () => sendAction("start") },
+        { type: "separator" },
+        { label: "Открыть Протокол", click: focusMainWindow },
+        { label: "Выйти", click: () => app.quit() },
+      ];
+  tray.setContextMenu(Menu.buildFromTemplate(template));
+}
+
+function setupTray() {
+  if (tray) return;
+  const icon = nativeImage.createFromPath(path.join(__dirname, "icon.png")).resize({ width: 18, height: 18 });
+  tray = new Tray(icon);
+  tray.setToolTip("Протокол");
+  updateTrayMenu();
+}
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -152,29 +205,152 @@ async function createWindow() {
     return;
   }
 
+  sidecarPort = port;
   console.log(`[sttshka] sidecar ready on http://127.0.0.1:${port}`);
+  await openMainWindow(port);
+}
 
-  const window = new BrowserWindow({
+async function openMainWindow(port) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    focusMainWindow();
+    return;
+  }
+  const appOrigin = `http://127.0.0.1:${port}`;
+  mainWindow = new BrowserWindow({
     width: 1280,
     height: 900,
     minWidth: 900,
     minHeight: 600,
     title: "Протокол",
     // The UI is our own local page; keep node out of it.
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
   });
 
-  await window.loadURL(`http://127.0.0.1:${port}`);
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (!url.startsWith(appOrigin) && (url.startsWith("https://") || url.startsWith("http://"))) {
+      void shell.openExternal(url);
+    }
+    return { action: "deny" };
+  });
+
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    if (!url.startsWith(appOrigin)) {
+      event.preventDefault();
+      if (url.startsWith("https://") || url.startsWith("http://")) {
+        void shell.openExternal(url);
+      }
+    }
+  });
+
+  mainWindow.on("closed", () => {
+    mainWindow = null;
+  });
+
+  await mainWindow.loadURL(appOrigin);
 }
 
 app.on("window-all-closed", () => {
-  stopSidecar();
-  if (process.platform !== "darwin") app.quit();
+  if (process.platform !== "darwin") {
+    stopSidecar();
+    app.quit();
+  }
+});
+
+app.on("activate", () => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    focusMainWindow();
+  } else if (sidecar && sidecarPort) {
+    void openMainWindow(sidecarPort);
+  } else {
+    void createWindow();
+  }
 });
 
 app.on("before-quit", stopSidecar);
 
 app.whenReady().then(() => {
+  // Capture system audio on macOS 14.2+ (CoreAudio Taps / ScreenCaptureKit) without virtual drivers.
+  session.defaultSession.setDisplayMediaRequestHandler(
+    (request, callback) => {
+      let answered = false;
+      const reply = (arg) => {
+        if (answered) return;
+        answered = true;
+        try {
+          callback(arg);
+        } catch {
+          /* ignore cancelled or timed-out display media requests */
+        }
+      };
+      desktopCapturer
+        .getSources({ types: ["screen"] })
+        .then((sources) => {
+          if (!sources.length) return reply({});
+          reply({ video: sources[0], audio: "loopback" });
+        })
+        .catch(() => reply({}));
+    },
+    { useSystemPicker: false },
+  );
+
+  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
+    const url = webContents.getURL();
+    const isLocal = url.startsWith("http://127.0.0.1:") || url.startsWith("http://localhost:");
+    const allowed = permission === "media" || permission === "display-capture";
+    callback(isLocal && allowed);
+  });
+
+  ipcMain.on("recording-state", (_event, active) => {
+    isRecording = Boolean(active);
+    updateTrayMenu();
+  });
+
+  setupTray();
+
+  if (process.platform === "darwin") {
+    let lastNotifiedAt = 0;
+    const CALL_PROCS = [
+      ["CptHost", "Zoom"],
+      ["zoom.us", "Zoom"],
+      ["Microsoft Teams", "Teams"],
+      ["FaceTime", "FaceTime"],
+      ["Webex", "Webex"],
+      ["Discord", "Discord"],
+      ["Telegram", "Telegram"],
+    ];
+    const probeCall = () => {
+      if (isRecording || Date.now() - lastNotifiedAt < 10 * 60_000) return;
+      execFile("pmset", ["-g", "assertions"], { timeout: 2000 }, (err, stdout) => {
+        if (err || !stdout || isRecording) return;
+        const lines = stdout.split("\n").filter((l) => /PreventUserIdleSystemSleep|NoIdleSleepAssertion|audio/i.test(l));
+        const joined = lines.join("\n");
+        const found = CALL_PROCS.find(([proc]) => joined.includes(proc));
+        if (!found) return;
+        lastNotifiedAt = Date.now();
+        const appName = found[1];
+        mainWindow?.webContents.send("call-detected", appName);
+        if (Notification.isSupported()) {
+          const n = new Notification({
+            title: `Идёт звонок (${appName})`,
+            body: "Нажмите, чтобы начать запись в Протоколе",
+          });
+          n.on("click", () => {
+            focusMainWindow();
+            mainWindow?.webContents.send("tray-action", "start");
+          });
+          n.show();
+        }
+      });
+    };
+    const timer = setInterval(probeCall, 6000);
+    timer.unref();
+  }
+
   createWindow().catch((error) => {
     dialog.showErrorBox("Не удалось запустить приложение", String(error?.message ?? error));
     app.quit();

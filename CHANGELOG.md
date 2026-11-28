@@ -11,11 +11,37 @@ All notable changes to protokol. Versions are ordered newest first.
   works on the code next.
 -->
 
-## [Unreleased]
+## [0.3.0] - 2026-11-29
 
 ### Added
 
-- Nothing yet.
+- Svelte 4 + `@monos/ui 3.0.0` UI with Gruvbox light/dark theme persisted on disk, warm-yellow navigation sidebar (`Главная`, `История`, `Настройки`), and custom themed `AudioPlayer` with click-to-seek on transcript timestamps and call notes.
+- `tl.dv`-style live meeting recording: microphone + macOS system audio (`loopback`) into stereo channels (`Вы` / `Собеседник`), microphone device selector, optional local-mic diarization, `IndexedDB` crash recovery, timestamped notes, macOS Tray controls, and call auto-detection.
+- Lossless `WAV → FLAC` archival audio storage (`GET /api/audio/{cache_key}`) with automatic cleanup on deletion.
+- Dedicated **История** screen with full-text & title search, status filters, sorting, inline renaming, persistent folders (`/api/folders`), and Trash with restore/permanent delete.
+- Optional LLM workflow: local transcription («Оригинал встречи») works out of the box without an API key; 6 summarization presets (`decisions`, `summary`, `agreements`, `protocol`, `followup`, `interview`), storage retention presets, and an optional NER/PII masking toggle (`MASK_PII`).
+- S3 backup integration (`/api/s3`, `/api/s3/test`, `/api/s3/upload`) with AWS SigV4.
+- Markdown (`.md`) report export alongside `.txt`, and `/` keyboard shortcut to focus transcript search.
+- Rule recognizer for 20-digit Russian bank accounts (`р/с`, `к/с`, `л/с`, `расчётный/корреспондентский счёт`).
+- Electron hardening: `requestSingleInstanceLock`, `will-navigate`/`setWindowOpenHandler` protection, and macOS `activate` window lifecycle.
+
+### Changed
+
+- Licensing enforcement is disabled by default (`PROTOKOL_LICENSING=1` to enable); licensing code and `tools/license_tool.py` are preserved.
+
+### Fixed
+
+- Partial NER spans on spoken passport numbers (`Серия 4508 номер 123456`) now have their uncovered digits completed by `fill_gaps` without masking the word `номер`, and commas/colons before `номер` are supported.
+- Corrected Tailwind `translate-y` utility typos in the transcript search input and button component, and fixed Russian pluralization for masked entity counts.
+- Updated model size note in `api/Dockerfile` (`~0.7 GB`).
+
+## 0.2.0 — 2026-10
+
+### Added
+
+- Optional speaker diarization toggle and participant count hint (`1–10`) in the upload screen.
+- On-first-run model download manager (`api/model_store.py`) so the desktop bundle stays small without baked-in weights.
+- Speaker order alignment across segmentation windows (`diarization._stitch`) using CAM++ embeddings.
 
 ## 0.1.0 — 2026
 

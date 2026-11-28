@@ -93,6 +93,12 @@ class Stt:
         """Raw audio bytes -> 16 kHz mono int16 samples (public wrapper)."""
         return Stt._decode(audio)
 
+    @staticmethod
+    def decode_stereo(audio: bytes) -> tuple[np.ndarray, np.ndarray]:
+        """Raw audio bytes -> (left, right) 16 kHz int16 channels (mic and system audio)."""
+        flat = Stt._decode_samples(audio, "stereo")
+        return flat[0::2], flat[1::2]
+
     def transcribe_samples(self, samples: np.ndarray) -> str:
         """Recognize already-decoded 16 kHz mono samples, splitting long audio."""
         chunks = self._split_long(samples)
@@ -191,12 +197,17 @@ class Stt:
     @staticmethod
     def _decode(audio: bytes) -> np.ndarray:
         """Any container/codec -> mono 16 kHz int16 samples, in-process."""
+        return Stt._decode_samples(audio, "mono")
+
+    @staticmethod
+    def _decode_samples(audio: bytes, layout: str) -> np.ndarray:
+        """Any container/codec -> 16 kHz int16 samples in ``layout`` ('mono' or 'stereo')."""
         try:
             with av.open(io.BytesIO(audio)) as container:
                 if not container.streams.audio:
                     raise ValueError("Cannot decode audio: no audio track in the file")
                 resampler = av.AudioResampler(
-                    format=av.AudioFormat("s16"), layout="mono", rate=TARGET_SAMPLE_RATE
+                    format=av.AudioFormat("s16"), layout=layout, rate=TARGET_SAMPLE_RATE
                 )
                 chunks = []
                 for frame in container.decode(container.streams.audio[0]):

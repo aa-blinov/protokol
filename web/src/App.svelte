@@ -1,0 +1,1741 @@
+<script lang="ts">
+  import {
+    Badge,
+    Button,
+    Card,
+    Checkbox,
+    EmptyState,
+    FilterChip,
+    IconButton,
+    Notice,
+    Progress,
+    SearchField,
+    Section,
+    Select,
+    Separator,
+    Sidebar,
+    SidebarItem,
+    TextField,
+    Toaster,
+    TopBar,
+    toast,
+  } from "@monos/ui";
+  import {
+    Check,
+    ChevronDown,
+    FileAudio,
+    Folder,
+    FolderPlus,
+    History,
+    Home,
+    Mic,
+    Moon,
+    Pencil,
+    Plus,
+    RefreshCw,
+    RotateCcw,
+    Settings as SettingsIcon,
+    ShieldCheck,
+    Sun,
+    Trash2,
+    X,
+  } from "lucide-svelte";
+  import { onDestroy, onMount } from "svelte";
+  import {
+    analyseAudio,
+    estimateCost,
+    getFolders,
+    getLocalModels,
+    getS3,
+    getSessions,
+    getSettings,
+    saveFolders,
+    saveSessions,
+    saveTheme,
+    summarize,
+    uploadToS3,
+    type AnalysisProgress,
+    type AnalysisResult,
+    type EstimateResult,
+    type LocalModelsState,
+    type MeetingNote,
+    type S3State,
+    type Session,
+    type SettingsState,
+  } from "./api";
+  import AudioPlayer from "./lib/components/AudioPlayer.svelte";
+  import ComposeGate from "./lib/components/ComposeGate.svelte";
+  import FirstRun from "./lib/components/FirstRun.svelte";
+  import Highlight from "./lib/components/Highlight.svelte";
+  import Markdown from "./lib/components/Markdown.svelte";
+  import Recorder from "./lib/components/Recorder.svelte";
+  import Review from "./lib/components/Review.svelte";
+  import SettingsPanel from "./lib/components/Settings.svelte";
+  import Transcript from "./lib/components/Transcript.svelte";
+  import {
+    PRODUCT_NAME,
+    THEME_KEY,
+    buildMarkdownReport,
+    buildReport,
+    cleanSessionTitle,
+    clock,
+    downloadText,
+    formatActualCost,
+    formatCount,
+    humanDuration,
+    pluralRu,
+    transcriptText,
+  } from "./lib/format";
+  import { chipClass, findHits } from "./lib/highlight";
+  import { clearDraft, loadDraft, type RecoverableDraft } from "./lib/recStore";
+  import { startMeetingRecorder, type MeetingRecorder, type RecorderLevels } from "./lib/recorder";
+
+  type View = "empty" | "history" | "review" | "document";
+  type Busy = "none" | "analysing" | "summarising";
+
+  let sessions: Session[] = [];
+  let current: Session | null = null;
+  let view: View = "empty";
+  let busy: Busy = "none";
+  let progress: AnalysisProgress | null = null;
+  let error = "";
+  let dragging = false;
+  let dragDepth = 0;
+
+  let settings: SettingsState | null = null;
+  let preset = "";
+  let shownMode: string | null = null;
+  let settingsOpen = false;
+  let settingsFrom: "empty" | "document" = "empty";
+
+  let localModels: LocalModelsState | null = null;
+  let separate = true;
+  let participants = "";
+
+  let query = "";
+  let historyFilter: "all" | "summary" | "transcript" = "all";
+  let historySort: "newest" | "oldest" | "duration" | "name" = "newest";
+  let folders: string[] = [];
+  let selectedFolder = "__all__";
+  let newFolderOpen = false;
+  let newFolderName = "";
+  let docRenaming = false;
+  let docRenameDraft = "";
+  let docQuery = "";
+  let docCursor = 0;
+  let audioPlayer: AudioPlayer | null = null;
+  let hasAudio = true;
+  let audioTime = -1;
+  let audioPlaying = false;
+  let editingId: string | null = null;
+  let draftName = "";
+  let confirmDeleteId: string | null = null;
+  let workingOn = "";
+  let redoOpen = false;
+  let folded: Record<string, boolean> = { masked: true };
+  let copiedKey = "";
+
+  let recMic = true;
+  let recSystem = true;
+  let recMicDeviceId = "";
+  let recDiarizeMic = false;
+  let recording = false;
+  let recPaused = false;
+  let recSeconds = 0;
+  let recLevels: RecorderLevels = { mic: 0, system: 0 };
+  let recNotes: MeetingNote[] = [];
+  let pendingNotes: MeetingNote[] = [];
+  let detectedCallApp = "";
+  let s3State: S3State | null = null;
+  let s3Uploading = false;
+  let draftRecording: RecoverableDraft | null = null;
+  let recorderHandle: MeetingRecorder | null = null;
+  let recTimer: number | undefined;
+
+  let theme: "light" | "dark" =
+    typeof localStorage !== "undefined" && localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light";
+
+  let fileInput: HTMLInputElement | null = null;
+  let listEl: HTMLUListElement | null = null;
+  let estimate: EstimateResult | null = null;
+  let estimateTimer: number | undefined;
+  let sessionsLoaded = false;
+  let booted = false;
+
+  $: applyTheme(theme);
+  function applyTheme(mode: "light" | "dark") {
+    if (typeof document === "undefined") return;
+    document.documentElement.setAttribute("data-theme", "gruvbox");
+    document.documentElement.setAttribute("data-mode", mode);
+    document.documentElement.classList.toggle("dark", mode === "dark");
+    try {
+      localStorage.setItem(THEME_KEY, mode);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  $: window.protokolDesktop?.setRecording(recording);
+
+  $: speakersReady = localModels?.models.some((m) => m.id === "diarization" && m.installed) ?? false;
+  $: modelsMissing = localModels !== null && !localModels.ready;
+  $: separating = speakersReady && separate;
+  $: activeSessions = sessions.filter((s) => !s.deletedAt);
+  $: trashedSessions = sessions.filter((s) => Boolean(s.deletedAt));
+  $: visibleSessions = (() => {
+    const needle = query.trim().toLowerCase();
+    const base = selectedFolder === "__trash__" ? trashedSessions : activeSessions;
+    const filtered = base.filter((s) => {
+      if (selectedFolder !== "__all__" && selectedFolder !== "__trash__") {
+        if (selectedFolder === "__none__") {
+          if (s.folder) return false;
+        } else if (s.folder !== selectedFolder) {
+          return false;
+        }
+      }
+      const hasSum = Object.keys(s.summaries).length > 0;
+      if (historyFilter === "summary" && !hasSum) return false;
+      if (historyFilter === "transcript" && hasSum) return false;
+      if (!needle) return true;
+      return (
+        s.name.toLowerCase().includes(needle) ||
+        s.analysis.transcript.toLowerCase().includes(needle) ||
+        (s.notes?.some((n) => n.text.toLowerCase().includes(needle)) ?? false)
+      );
+    });
+    if (historySort === "newest") return filtered;
+    const copy = [...filtered];
+    if (historySort === "oldest") {
+      copy.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+    } else if (historySort === "duration") {
+      copy.sort((a, b) => b.analysis.duration_sec - a.analysis.duration_sec);
+    } else if (historySort === "name") {
+      copy.sort((a, b) => a.name.localeCompare(b.name, "ru"));
+    }
+    return copy;
+  })();
+
+  let lastSessionId: string | null = null;
+  $: if ((current?.id ?? null) !== lastSessionId) {
+    lastSessionId = current?.id ?? null;
+    hasAudio = true;
+    audioTime = -1;
+    audioPlaying = false;
+  }
+
+  function seekTo(seconds: number) {
+    if (!audioPlayer || !hasAudio) return;
+    audioPlayer.seekTo(seconds);
+  }
+
+  function goHome() {
+    settingsOpen = false;
+    view = "empty";
+    current = null;
+    error = "";
+  }
+
+  function goHistory() {
+    settingsOpen = false;
+    view = "history";
+    error = "";
+  }
+
+  $: showDocument = view === "document" && current !== null;
+  $: showReview = view === "review" && current !== null;
+
+  $: currentAnalysis = current?.analysis ?? null;
+  $: currentSummaries = current?.summaries ?? {};
+  $: madeModes = Object.keys(currentSummaries);
+  $: shown =
+    shownMode && madeModes.includes(shownMode)
+      ? shownMode
+      : madeModes.includes(preset)
+        ? preset
+        : (madeModes[madeModes.length - 1] ?? preset);
+  $: activeSummary = currentSummaries[shown] ?? null;
+  $: docSpeakers = currentAnalysis ? new Set(currentAnalysis.segments.map((s) => s.speaker)).size : 0;
+  $: docTokens = currentAnalysis ? Object.keys(currentAnalysis.entity_map).length : 0;
+  $: docHits = currentAnalysis ? findHits(currentAnalysis.transcript, docQuery) : [];
+  $: anyFolded = Object.values(folded).some(Boolean);
+  $: canResummarise = Boolean(currentAnalysis?.masked_text.trim() && settings?.has_key);
+
+  $: {
+    const chars = currentAnalysis?.masked_text.length ?? 0;
+    const model = settings?.model ?? "";
+    clearTimeout(estimateTimer);
+    if (!chars || !model) {
+      estimate = null;
+    } else {
+      estimateTimer = window.setTimeout(() => {
+        void estimateCost(chars, model).then((res) => (estimate = res)).catch(() => (estimate = null));
+      }, 150);
+    }
+  }
+
+  $: if (sessionsLoaded) {
+    void saveSessions(sessions).catch(() => undefined);
+  }
+
+  function fail(message: string) {
+    error = message;
+  }
+
+  async function refreshModels() {
+    try {
+      localModels = await getLocalModels();
+    } catch {
+      localModels = null;
+    }
+  }
+
+  async function analyse(file: File, dualChannel = false, diarizeMic = false) {
+    const previousView = view;
+    error = "";
+    workingOn = file.name;
+    busy = "analysing";
+    view = "empty";
+    progress = { stage: "transcribe", pct: 0, message: "Загрузка файла" };
+    try {
+      const count = Number.parseInt(participants, 10);
+      const result: AnalysisResult = await analyseAudio(
+        file,
+        (event) => (progress = event),
+        separating && Number.isFinite(count) ? count : null,
+        separating,
+        dualChannel,
+        diarizeMic,
+      );
+      const session: Session = {
+        id: crypto.randomUUID(),
+        name: cleanSessionTitle(file.name),
+        createdAt: new Date().toISOString(),
+        analysis: result,
+        summaries: {},
+        ...(pendingNotes.length ? { notes: pendingNotes } : {}),
+      };
+      pendingNotes = [];
+      sessions = [session, ...sessions].slice(0, 50);
+      current = session;
+      shownMode = null;
+      docQuery = "";
+      docCursor = 0;
+      draftRecording = null;
+      void clearDraft();
+      view = settings?.has_key ? "review" : "document";
+    } catch (caught) {
+      const msg = caught instanceof Error ? caught.message : String(caught);
+      fail(msg);
+      if (/не распознано речи|пуст/i.test(msg)) {
+        draftRecording = null;
+        void clearDraft();
+      } else {
+        void loadDraft().then((d) => (draftRecording = d));
+      }
+      view = previousView;
+    } finally {
+      busy = "none";
+      progress = null;
+    }
+  }
+
+  async function runSummary(target: Session): Promise<boolean> {
+    if (!settings) return false;
+    const activePreset = preset || settings.preset;
+    error = "";
+    workingOn = target.name;
+    busy = "summarising";
+    try {
+      const result = await summarize(
+        target.analysis.cache_key,
+        settings.model,
+        activePreset,
+        settings.extra,
+        target.analysis.masked_text,
+        target.analysis.entity_map,
+      );
+      const updated: Session = {
+        ...target,
+        summaries: { ...target.summaries, [activePreset]: result },
+      };
+      sessions = sessions.map((s) => (s.id === updated.id ? updated : s));
+      if (current?.id === updated.id) current = updated;
+      shownMode = activePreset;
+      view = "document";
+      return true;
+    } catch (caught) {
+      fail(caught instanceof Error ? caught.message : String(caught));
+      return false;
+    } finally {
+      busy = "none";
+    }
+  }
+
+  async function startRecording() {
+    if (recording || busy !== "none") return;
+    error = "";
+    try {
+      recorderHandle = await startMeetingRecorder({
+        mic: recMic,
+        system: recSystem,
+        micDeviceId: recMicDeviceId || undefined,
+        onLevels: (lv) => (recLevels = lv),
+        onTrackEnded: (source) => {
+          toast({
+            title:
+              source === "mic"
+                ? "Микрофон отключился во время записи."
+                : "Захват звука компьютера прервался.",
+            tone: "danger",
+            duration: 0,
+          });
+        },
+      });
+      draftRecording = null;
+      detectedCallApp = "";
+      recNotes = [];
+      pendingNotes = [];
+      recSeconds = 0;
+      recPaused = false;
+      recording = true;
+      settingsOpen = false;
+      clearInterval(recTimer);
+      recTimer = window.setInterval(() => {
+        if (!recPaused) recSeconds += 1;
+      }, 1000);
+    } catch (caught) {
+      fail(caught instanceof Error ? caught.message : String(caught));
+    }
+  }
+
+  function togglePauseRecording() {
+    if (!recorderHandle) return;
+    if (recPaused) {
+      recorderHandle.resume();
+      recPaused = false;
+    } else {
+      recorderHandle.pause();
+      recPaused = true;
+    }
+  }
+
+  function addRecordingNote(text: string) {
+    recNotes = [...recNotes, { timeSec: recSeconds, text }];
+  }
+
+  function stopRecording() {
+    if (!recorderHandle) return;
+    const handle = recorderHandle;
+    recorderHandle = null;
+    clearInterval(recTimer);
+    recording = false;
+    recPaused = false;
+    recLevels = { mic: 0, system: 0 };
+    pendingNotes = recNotes;
+    recNotes = [];
+    const { file, dualChannel } = handle.stop();
+    void analyse(file, dualChannel, recDiarizeMic);
+  }
+
+  function cancelRecording() {
+    recorderHandle?.cancel();
+    recorderHandle = null;
+    clearInterval(recTimer);
+    recording = false;
+    recPaused = false;
+    recSeconds = 0;
+    recNotes = [];
+    pendingNotes = [];
+    recLevels = { mic: 0, system: 0 };
+  }
+
+  function renameSession(id: string, name: string) {
+    const trimmed = name.trim();
+    sessions = sessions.map((s) => (s.id === id ? { ...s, name: trimmed || s.name } : s));
+    if (current?.id === id && trimmed) current = { ...current, name: trimmed };
+    editingId = null;
+    docRenaming = false;
+  }
+
+  function removeSession(id: string) {
+    const now = new Date().toISOString();
+    sessions = sessions.map((s) => (s.id === id ? { ...s, deletedAt: now } : s));
+    if (current?.id === id) {
+      current = null;
+      view = "history";
+    }
+    confirmDeleteId = null;
+    toast({ title: "Запись перемещена в корзину", tone: "info", duration: 2500 });
+  }
+
+  function restoreSession(id: string) {
+    sessions = sessions.map((s) => {
+      if (s.id !== id) return s;
+      const copy = { ...s };
+      delete copy.deletedAt;
+      return copy;
+    });
+  }
+
+  function deleteForever(id: string) {
+    sessions = sessions.filter((s) => s.id !== id);
+    if (current?.id === id) {
+      current = null;
+      view = "history";
+    }
+    confirmDeleteId = null;
+  }
+
+  function emptyTrash() {
+    sessions = sessions.filter((s) => !s.deletedAt);
+    confirmDeleteId = null;
+  }
+
+  function setSessionFolder(id: string, folder: string) {
+    const clean = folder.trim();
+    sessions = sessions.map((s) => (s.id === id ? { ...s, folder: clean || undefined } : s));
+    if (current?.id === id) current = { ...current, folder: clean || undefined };
+  }
+
+  function createFolder() {
+    const name = newFolderName.trim();
+    if (!name) return;
+    if (!folders.includes(name)) {
+      folders = [...folders, name];
+      void saveFolders(folders).catch(() => {});
+    }
+    selectedFolder = name;
+    newFolderName = "";
+    newFolderOpen = false;
+  }
+
+  function deleteFolder(name: string) {
+    folders = folders.filter((f) => f !== name);
+    sessions = sessions.map((s) => (s.folder === name ? { ...s, folder: undefined } : s));
+    if (current?.folder === name) current = { ...current, folder: undefined };
+    if (selectedFolder === name) selectedFolder = "__all__";
+    void saveFolders(folders).catch(() => {});
+  }
+
+  function stepDocSearch(dir: 1 | -1) {
+    if (!docHits.length) return;
+    docCursor = (docCursor + dir + docHits.length) % docHits.length;
+  }
+
+  function copyText(key: string, text: string) {
+    void navigator.clipboard.writeText(text).then(() => {
+      copiedKey = key;
+      window.setTimeout(() => {
+        if (copiedKey === key) copiedKey = "";
+      }, 1500);
+    });
+  }
+
+  function openSettings() {
+    settingsFrom = view === "document" && current ? "document" : "empty";
+    settingsOpen = true;
+  }
+
+  function onDrop(event: DragEvent) {
+    event.preventDefault();
+    dragDepth = 0;
+    dragging = false;
+    if (busy !== "none" || recording) return;
+    const file = event.dataTransfer?.files?.[0];
+    if (file) void analyse(file);
+  }
+
+  function onFileSelected(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (file && busy === "none" && !recording) void analyse(file);
+  }
+
+  function onRenameKey(id: string, event: KeyboardEvent) {
+    if (event.key === "Enter") renameSession(id, draftName);
+    if (event.key === "Escape") editingId = null;
+  }
+
+  function onBeforeUnload(event: BeforeUnloadEvent) {
+    if (!recording) return;
+    event.preventDefault();
+    event.returnValue = "";
+  }
+
+  function onGlobalKey(event: KeyboardEvent) {
+    const target = event.target as HTMLElement | null;
+    const inField =
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement ||
+      target instanceof HTMLSelectElement;
+
+    if (event.key === "Escape") {
+      if (redoOpen) redoOpen = false;
+      else if (settingsOpen) settingsOpen = false;
+      else if (confirmDeleteId) confirmDeleteId = null;
+      else if (query) query = "";
+      return;
+    }
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "o") {
+      event.preventDefault();
+      if (busy === "none" && !recording) fileInput?.click();
+      return;
+    }
+    if (event.key === "/" && !inField && showDocument && !settingsOpen) {
+      const el = document.querySelector<HTMLInputElement>('input[aria-label="Поиск по расшифровке"]');
+      if (el) {
+        event.preventDefault();
+        el.focus();
+        el.select();
+      }
+      return;
+    }
+    if (event.key === "Enter" && docHits.length && showDocument && !(target instanceof HTMLInputElement)) {
+      event.preventDefault();
+      stepDocSearch(event.shiftKey ? -1 : 1);
+    }
+  }
+
+  function onHistoryKey(event: KeyboardEvent) {
+    if (!listEl) return;
+    const items = Array.from(listEl.querySelectorAll<HTMLElement>("[data-item]"));
+    const activeEl = document.activeElement as HTMLElement | null;
+    const at = activeEl ? items.indexOf(activeEl.closest<HTMLElement>("[data-item]") as HTMLElement) : -1;
+    const stepTo = (idx: number) => items[idx]?.querySelector<HTMLElement>("button, a")?.focus();
+    if (event.key === "ArrowDown" && at > -1 && at < items.length - 1) {
+      event.preventDefault();
+      stepTo(at + 1);
+    } else if (event.key === "ArrowUp" && at > 0) {
+      event.preventDefault();
+      stepTo(at - 1);
+    } else if (event.key === "F2" && at > -1) {
+      event.preventDefault();
+      editingId = items[at].dataset.id ?? null;
+      draftName = items[at].dataset.name ?? "";
+    } else if ((event.key === "Delete" || event.key === "Backspace") && at > -1 && editingId === null) {
+      event.preventDefault();
+      confirmDeleteId = items[at].dataset.id ?? null;
+    }
+  }
+
+  let unsubTray: (() => void) | undefined;
+  let unsubCall: (() => void) | undefined;
+
+  onMount(async () => {
+    unsubTray = window.protokolDesktop?.onTrayAction((action) => {
+      if (action === "start") void startRecording();
+      else if (action === "stop") stopRecording();
+    });
+    unsubCall = window.protokolDesktop?.onCallDetected?.((appName) => {
+      if (!recording && busy === "none") detectedCallApp = appName;
+    });
+
+    await Promise.allSettled([
+      refreshModels(),
+      loadDraft().then((d) => (draftRecording = d)),
+      getS3().then((s) => (s3State = s)).catch(() => (s3State = null)),
+      getFolders().then((f) => (folders = f)).catch(() => (folders = [])),
+      getSettings()
+        .then((loaded) => {
+          settings = loaded;
+          preset = loaded.preset;
+          if (loaded.theme === "dark" || loaded.theme === "light") {
+            theme = loaded.theme;
+          }
+        })
+        .catch(() => (settings = null)),
+      getSessions()
+        .then((loaded) => {
+          sessions = loaded.map((s) => ({ ...s, name: cleanSessionTitle(s.name) }));
+          sessionsLoaded = true;
+        })
+        .catch(() => {
+          sessions = [];
+          sessionsLoaded = true;
+        }),
+    ]);
+    booted = true;
+  });
+
+  onDestroy(() => {
+    clearInterval(recTimer);
+    clearTimeout(estimateTimer);
+    unsubTray?.();
+    unsubCall?.();
+  });
+
+  async function pushToS3() {
+    if (!current || !settings) return;
+    s3Uploading = true;
+    try {
+      const md = buildMarkdownReport(
+        current,
+        Object.fromEntries(settings.presets.map((item) => [item.key, item.label])),
+      );
+      const name = `${current.name.replace(/\.[^.]+$/, "")}.md`;
+      const res = await uploadToS3(name, md);
+      toast({ title: `Сохранено в S3: ${res.uri}`, tone: "success" });
+    } catch (e) {
+      toast({ title: e instanceof Error ? e.message : String(e), tone: "danger", duration: 0 });
+    } finally {
+      s3Uploading = false;
+    }
+  }
+</script>
+
+<svelte:window on:keydown={onGlobalKey} on:beforeunload={onBeforeUnload} />
+
+<div class="flex min-h-screen flex-col bg-bg text-ink">
+  <TopBar title="" sticky bordered>
+    <div slot="leading" class="flex min-w-0 items-center gap-2 pl-2">
+      <button
+        type="button"
+        class="flex shrink-0 items-center gap-2.5 rounded-ui text-left transition-opacity hover:opacity-80"
+        on:click={goHome}
+      >
+        <svg viewBox="0 0 32 32" class="h-6 w-6 shrink-0" role="img" aria-label={PRODUCT_NAME}>
+          <rect width="32" height="32" rx="7" fill="#214e3a" />
+          <rect x="8" y="6" width="16" height="20" rx="2.5" fill="#f6f2eb" />
+          <rect x="11" y="11" width="10" height="2" rx="1" fill="#a19788" />
+          <rect x="11" y="15" width="7" height="2" rx="1" fill="#a19788" />
+          <rect x="11" y="19" width="10" height="3" rx="0.75" fill="#132e23" />
+        </svg>
+        <span class="whitespace-nowrap text-sm font-bold tracking-tight text-ink">{PRODUCT_NAME}</span>
+      </button>
+      {#if settingsOpen}
+        <span class="hidden text-xs text-ink-faint sm:inline">/</span>
+        <span class="hidden truncate text-xs text-ink-soft sm:inline">Настройки</span>
+      {:else if view === "history"}
+        <span class="hidden text-xs text-ink-faint sm:inline">/</span>
+        <span class="hidden truncate text-xs text-ink-soft sm:inline">История</span>
+      {:else if showDocument && current}
+        <span class="hidden text-xs text-ink-faint sm:inline">/</span>
+        <span class="hidden max-w-[16rem] truncate text-xs text-ink-soft sm:inline">{current.name}</span>
+      {:else if showReview && current}
+        <span class="hidden text-xs text-ink-faint sm:inline">/</span>
+        <span class="hidden max-w-[16rem] truncate text-xs text-ink-soft sm:inline">Проверка перед отправкой</span>
+      {/if}
+    </div>
+    <svelte:fragment slot="actions">
+      <div class="no-print flex items-center gap-1.5">
+        {#if (showDocument || showReview) && !settingsOpen}
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={busy !== "none" || recording}
+            on:click={goHome}
+          >
+            <Plus class="mr-1 inline h-3.5 w-3.5" />
+            <span class="hidden sm:inline">Новая встреча</span>
+          </Button>
+        {/if}
+        <IconButton
+          label={theme === "dark" ? "Светлая тема" : "Тёмная тема"}
+          size="sm"
+          on:click={() => {
+            theme = theme === "dark" ? "light" : "dark";
+            void saveTheme(theme).catch(() => {});
+          }}
+        >
+          {#if theme === "dark"}
+            <Sun class="h-4 w-4" />
+          {:else}
+            <Moon class="h-4 w-4" />
+          {/if}
+        </IconButton>
+      </div>
+    </svelte:fragment>
+  </TopBar>
+
+  {#if booted}
+  <div
+    class={modelsMissing && !settingsOpen
+      ? "mx-auto w-full max-w-6xl flex-1 px-4 py-6"
+      : "grid flex-1 grid-cols-1 lg:grid-cols-[270px_1fr] print:grid-cols-1"}
+  >
+    {#if !(modelsMissing && !settingsOpen)}
+    <div class="rail no-print order-2 border-t border-line bg-surface lg:order-1 lg:border-r lg:border-t-0">
+      <Sidebar label="Навигация" width="100%" bordered={false} scroll={false} class="!bg-surface">
+        <div class="px-2 py-3">
+          <nav aria-label="Разделы" class="space-y-1">
+            <SidebarItem
+              active={!settingsOpen && view === "empty"}
+              label="Главная"
+              on:click={goHome}
+            >
+              <div class="flex items-center gap-2.5 text-sm font-medium">
+                <Home class="h-4 w-4 shrink-0" />
+                <span>Главная</span>
+              </div>
+            </SidebarItem>
+            <SidebarItem
+              active={!settingsOpen && (view === "history" || showDocument || showReview)}
+              label="История"
+              on:click={goHistory}
+            >
+              <div class="flex items-center justify-between gap-2 text-sm font-medium">
+                <span class="flex items-center gap-2.5">
+                  <History class="h-4 w-4 shrink-0" />
+                  <span>История</span>
+                </span>
+                {#if activeSessions.length > 0}
+                  <span class="text-xs tabular-nums text-ink-faint">{activeSessions.length}</span>
+                {/if}
+              </div>
+            </SidebarItem>
+            <SidebarItem
+              active={settingsOpen}
+              label="Настройки"
+              on:click={openSettings}
+            >
+              <div class="flex items-center gap-2.5 text-sm font-medium">
+                <SettingsIcon class="h-4 w-4 shrink-0" />
+                <span>Настройки</span>
+              </div>
+            </SidebarItem>
+          </nav>
+        </div>
+      </Sidebar>
+    </div>
+    {/if}
+
+    <!-- svelte-ignore a11y-no-noninteractive-element-interactions -->
+    <main
+      class={`order-1 min-w-0 px-4 py-6 lg:order-2 lg:px-10 ${dragging ? "rounded-md ring-2 ring-accent" : ""}`}
+      on:dragenter|preventDefault={() => {
+        dragDepth += 1;
+        dragging = true;
+      }}
+      on:dragover|preventDefault={(e) => {
+        if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+      }}
+      on:dragleave|preventDefault={() => {
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (dragDepth === 0) dragging = false;
+      }}
+      on:drop={onDrop}
+    >
+      <input
+        bind:this={fileInput}
+        type="file"
+        accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac,.mp4"
+        class="hidden"
+        on:change={onFileSelected}
+      />
+
+      <div class="mx-auto max-w-4xl">
+
+      {#if settingsOpen}
+        <section id="settings-panel" aria-label="Настройки" class="max-w-2xl space-y-4">
+          <div>
+            <h2 class="text-xl font-bold text-ink">Настройки</h2>
+            <p class="mt-1 text-sm text-ink-soft">
+              Сервис выжимки, ключ и локальные модели. Всё хранится на этом компьютере.
+            </p>
+          </div>
+          <SettingsPanel
+            initialState={settings}
+            initialS3={s3State}
+            onSaved={(saved) => {
+              settings = saved;
+              preset = saved.preset;
+            }}
+            onModelsChanged={() => void refreshModels()}
+            onS3Saved={(saved) => (s3State = saved)}
+          />
+        </section>
+      {:else if modelsMissing && localModels}
+        <FirstRun state={localModels} onDone={() => void refreshModels()} />
+      {:else}
+        {#if !recording && draftRecording && busy === "none"}
+          <div class="no-print mb-6">
+            <Notice tone="warning" title={`Найдена незавершённая запись (${humanDuration(draftRecording.durationSec)})`}>
+              <p class="mb-2 text-xs">Осталась в локальном хранилище после прошлого закрытия.</p>
+              <div class="flex flex-wrap items-center justify-end gap-2">
+                <Button
+                  variant="quiet"
+                  size="sm"
+                  on:click={() => {
+                    draftRecording = null;
+                    void clearDraft();
+                  }}
+                >
+                  Удалить
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  on:click={() => {
+                    if (!draftRecording) return;
+                    const { file, dualChannel } = draftRecording.buildFile();
+                    draftRecording = null;
+                    void analyse(file, dualChannel);
+                  }}
+                >
+                  Восстановить и расшифровать
+                </Button>
+              </div>
+            </Notice>
+          </div>
+        {/if}
+
+        {#if !recording && detectedCallApp && busy === "none"}
+          <div class="no-print mb-6">
+            <Notice tone="info" title={`Обнаружен звонок (${detectedCallApp})`}>
+              <div class="mt-2 flex flex-wrap items-center justify-end gap-2">
+                <Button variant="quiet" size="sm" on:click={() => (detectedCallApp = "")}>
+                  Скрыть
+                </Button>
+                <Button variant="primary" size="sm" on:click={() => void startRecording()}>
+                  Начать запись
+                </Button>
+              </div>
+            </Notice>
+          </div>
+        {/if}
+
+        {#if recording}
+          <Recorder
+            mode="bar"
+            seconds={recSeconds}
+            paused={recPaused}
+            mic={recMic}
+            system={recSystem}
+            levels={recLevels}
+            notes={recNotes}
+            onPauseToggle={togglePauseRecording}
+            onStop={stopRecording}
+            onCancel={cancelRecording}
+            onAddNote={addRecordingNote}
+          />
+        {/if}
+
+        {#if busy === "analysing" && progress}
+          <Card padding="lg" class="no-print mb-6 space-y-3">
+            <h2 class="text-base font-bold text-ink">Обрабатываем запись</h2>
+            <Progress value={progress.pct} max={100} label={progress.message} />
+            {#if workingOn}
+              <p class="truncate text-xs text-ink-soft">{workingOn}</p>
+            {/if}
+          </Card>
+        {:else if busy === "summarising"}
+          <div class="mb-6 space-y-1">
+            <Progress value={70} max={100} indeterminate label="Модель читает текст и пишет выжимку" />
+            {#if workingOn}
+              <p class="truncate text-xs text-ink-soft">{workingOn}</p>
+            {/if}
+          </div>
+        {/if}
+
+        {#if error}
+          <div class="mb-6">
+            <Notice tone="danger" title="Не получилось" dismissible on:dismiss={() => (error = "")}>
+              {error}
+            </Notice>
+          </div>
+        {/if}
+
+        {#if view === "empty" && busy !== "analysing"}
+          <div class="no-print space-y-6">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
+              <div>
+                <h2 class="text-xl font-bold tracking-tight text-ink">Новая встреча</h2>
+                <p class="mt-1 text-sm text-ink-soft">
+                  Запишите звонок или загрузите файл — расшифровка и маскирование работают локально.
+                </p>
+              </div>
+              <Badge tone="accent">
+                <ShieldCheck class="mr-1 inline h-3.5 w-3.5" />
+                ПДн не покидают устройство
+              </Badge>
+            </div>
+
+            <div class="grid gap-5 md:grid-cols-2">
+              <Card padding="lg" class="flex flex-col justify-between gap-5">
+                <div class="space-y-2">
+                  <h3 class="text-base font-bold text-ink">Записать звонок</h3>
+                  <p class="text-xs leading-relaxed text-ink-soft">
+                    Пишет ваш микрофон и звук компьютера в два отдельных канала: реплики разделятся на «Вы» и «Собеседник».
+                  </p>
+                </div>
+
+                <Recorder
+                  mode="controls"
+                  bind:mic={recMic}
+                  bind:system={recSystem}
+                  bind:micDeviceId={recMicDeviceId}
+                  bind:diarizeMic={recDiarizeMic}
+                  bind:separate
+                  {speakersReady}
+                  disabled={busy !== "none" || recording}
+                  onStart={() => void startRecording()}
+                />
+              </Card>
+
+              <Card padding="lg" class="flex flex-col justify-between gap-4">
+                <div class="space-y-3">
+                  <div class="flex items-center justify-between gap-2">
+                    <h3 class="text-base font-bold text-ink">Готовая запись</h3>
+                    <FileAudio class="h-4 w-4 text-ink-faint" />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busy !== "none" || recording}
+                    on:click={() => fileInput?.click()}
+                    class="flex w-full flex-col items-center justify-center gap-1.5 rounded-md border border-dashed border-line-strong bg-bg/50 px-4 py-6 text-center transition-colors hover:border-ink-soft hover:bg-bg disabled:opacity-50"
+                  >
+                    <span class="text-sm font-bold text-ink">Выбрать аудиофайл</span>
+                    <span class="text-xs text-ink-soft">
+                      или перетащите WAV, MP3, M4A, OGG, FLAC, MP4 сюда
+                    </span>
+                  </button>
+                  <div class="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs text-ink-soft">
+                    <label for="diarize-cb" class="flex cursor-pointer items-center gap-2">
+                      <Checkbox id="diarize-cb" bind:checked={separate} disabled={!speakersReady} ariaLabel="Разделять говорящих" />
+                      <span>Спикеры</span>
+                    </label>
+                    <div class="flex items-center gap-2">
+                      <span>Участников:</span>
+                      <div class="w-20">
+                        <TextField
+                          type="number"
+                          placeholder="авто"
+                          disabled={!separating}
+                          bind:value={participants}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </Card>
+            </div>
+          </div>
+        {:else if view === "history"}
+          <section aria-label="История" class="space-y-5">
+            <header class="flex flex-wrap items-baseline justify-between gap-2">
+              <div>
+                <h2 class="text-xl font-bold tracking-tight text-ink">
+                  {selectedFolder === "__trash__" ? "Корзина" : "История"}
+                </h2>
+                <p class="mt-1 text-sm text-ink-soft">
+                  {selectedFolder === "__trash__"
+                    ? "Удалённые записи можно восстановить или стереть с диска навсегда."
+                    : "Все обработанные встречи и записи с локальным аудио и расшифровкой."}
+                </p>
+              </div>
+              <div class="flex items-center gap-3">
+                {#if selectedFolder === "__trash__" && trashedSessions.length > 0}
+                  <Button variant="danger" size="sm" on:click={emptyTrash}>Очистить корзину</Button>
+                {:else if activeSessions.length > 0}
+                  <span class="text-xs tabular-nums text-ink-faint">
+                    {activeSessions.length} {pluralRu(activeSessions.length, "запись", "записи", "записей")}
+                  </span>
+                {/if}
+              </div>
+            </header>
+
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-2">
+                {#if folders.length > 0 && selectedFolder !== "__trash__"}
+                  <div class="w-48">
+                    <Select
+                      placeholder="Все папки"
+                      size="sm"
+                      bind:value={selectedFolder}
+                      options={[
+                        { value: "__all__", label: `Все папки (${activeSessions.length})` },
+                        ...folders.map((f) => ({
+                          value: f,
+                          label: `${f} (${activeSessions.filter((s) => s.folder === f).length})`,
+                        })),
+                        {
+                          value: "__none__",
+                          label: `Без папки (${activeSessions.filter((s) => !s.folder).length})`,
+                        },
+                      ]}
+                    />
+                  </div>
+                  {#if selectedFolder !== "__all__" && selectedFolder !== "__none__"}
+                    <IconButton
+                      label={`Удалить папку ${selectedFolder}`}
+                      size="sm"
+                      on:click={() => deleteFolder(selectedFolder)}
+                    >
+                      <X class="h-3.5 w-3.5" />
+                    </IconButton>
+                  {/if}
+                {:else if selectedFolder === "__trash__"}
+                  <Button variant="secondary" size="sm" on:click={() => (selectedFolder = "__all__")}>
+                    Ко всем записям
+                  </Button>
+                {/if}
+                {#if selectedFolder !== "__trash__"}
+                  {#if newFolderOpen}
+                    <form
+                      class="inline-flex items-center gap-1.5"
+                      on:submit|preventDefault={createFolder}
+                    >
+                      <div class="w-36">
+                        <TextField
+                          bind:value={newFolderName}
+                          size="sm"
+                          placeholder="Имя папки"
+                        />
+                      </div>
+                      <IconButton label="Создать папку" size="sm" type="submit">
+                        <Check class="h-3.5 w-3.5" />
+                      </IconButton>
+                      <IconButton
+                        label="Отмена"
+                        size="sm"
+                        on:click={() => {
+                          newFolderOpen = false;
+                          newFolderName = "";
+                        }}
+                      >
+                        <X class="h-3.5 w-3.5" />
+                      </IconButton>
+                    </form>
+                  {:else}
+                    <Button
+                      variant="quiet"
+                      size="sm"
+                      on:click={() => (newFolderOpen = true)}
+                    >
+                      <FolderPlus class="mr-1 inline h-3.5 w-3.5" />
+                      Новая папка
+                    </Button>
+                  {/if}
+                {/if}
+              </div>
+
+              <FilterChip
+                class="!text-xs py-1"
+                active={selectedFolder === "__trash__"}
+                on:click={() =>
+                  (selectedFolder = selectedFolder === "__trash__" ? "__all__" : "__trash__")}
+              >
+                <Trash2 class="h-3 w-3" />
+                <span>Корзина ({trashedSessions.length})</span>
+              </FilterChip>
+            </div>
+
+            {#if (selectedFolder === "__trash__" ? trashedSessions.length : activeSessions.length) > 0}
+              <div class="flex flex-wrap items-center gap-2 border-b border-line pb-4">
+                <div class="min-w-[14rem] flex-1">
+                  <SearchField
+                    bind:value={query}
+                    placeholder="Поиск по названию и тексту"
+                    label="Поиск по истории"
+                    clearLabel="Очистить"
+                  />
+                </div>
+                <div class="w-36">
+                  <Select
+                    placeholder="Фильтр"
+                    size="sm"
+                    bind:value={historyFilter}
+                    options={[
+                      { value: "all", label: "Все" },
+                      { value: "summary", label: "С выжимкой" },
+                      { value: "transcript", label: "Оригинал" },
+                    ]}
+                  />
+                </div>
+                <div class="w-36">
+                  <Select
+                    placeholder="Сортировка"
+                    size="sm"
+                    bind:value={historySort}
+                    options={[
+                      { value: "newest", label: "Сначала новые" },
+                      { value: "oldest", label: "Сначала старые" },
+                      { value: "duration", label: "По длительности" },
+                      { value: "name", label: "По названию" },
+                    ]}
+                  />
+                </div>
+              </div>
+            {/if}
+
+            {#if selectedFolder === "__trash__" && trashedSessions.length === 0}
+              <EmptyState title="Корзина пуста" description="Удалённые записи появятся здесь." />
+            {:else if activeSessions.length === 0 && selectedFolder !== "__trash__"}
+              <EmptyState
+                title="Записей пока нет"
+                description="Здесь появятся обработанные встречи и расшифровки."
+              >
+                <Button variant="primary" size="md" on:click={goHome}>Перейти к записи</Button>
+              </EmptyState>
+            {:else if visibleSessions.length === 0}
+              <EmptyState title="Ничего не найдено" description="Попробуйте изменить запрос или фильтр." />
+            {:else}
+              <!-- svelte-ignore a11y-no-noninteractive-element-interactions -->
+              <ul
+                bind:this={listEl}
+                aria-label="Обработанные записи"
+                class="divide-y divide-line border-y border-line"
+                on:keydown={onHistoryKey}
+              >
+                {#each visibleSessions as session (session.id)}
+                  {@const hasSummary = Object.keys(session.summaries).length > 0}
+                  {@const dateLabel = new Date(session.createdAt).toLocaleString("ru-RU", {
+                    dateStyle: "short",
+                    timeStyle: "short",
+                  })}
+                  <li
+                    data-item
+                    data-id={session.id}
+                    data-name={session.name}
+                    data-active={current?.id === session.id && !showReview}
+                    class="group flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-surface/80"
+                  >
+                    {#if editingId === session.id}
+                      <div class="flex min-w-0 flex-1 items-center gap-2">
+                        <div class="min-w-0 flex-1">
+                          <TextField
+                            bind:value={draftName}
+                            size="sm"
+                            placeholder="Название записи"
+                            on:keydown={(e) => onRenameKey(session.id, e)}
+                          />
+                        </div>
+                        <IconButton
+                          label="Сохранить название"
+                          size="sm"
+                          on:click={() => renameSession(session.id, draftName)}
+                        >
+                          <Check class="h-4 w-4" />
+                        </IconButton>
+                        <IconButton
+                          label="Отмена"
+                          size="sm"
+                          on:click={() => (editingId = null)}
+                        >
+                          <X class="h-4 w-4" />
+                        </IconButton>
+                      </div>
+                    {:else}
+                      <button
+                        type="button"
+                        class="min-w-0 flex-1 text-left"
+                        on:click={() => {
+                          if (selectedFolder === "__trash__") return;
+                          current = session;
+                          shownMode = null;
+                          docQuery = "";
+                          docCursor = 0;
+                          view = "document";
+                          error = "";
+                        }}
+                      >
+                        <div class="truncate text-sm font-semibold text-ink">{session.name}</div>
+                        <div class="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs tabular-nums text-ink-soft">
+                          <span>{dateLabel}</span>
+                          <span>{humanDuration(session.analysis.duration_sec)}</span>
+                          <span class={hasSummary ? "font-medium text-accent-text" : "text-ink-faint"}>
+                            {hasSummary ? "С выжимкой" : "Оригинал"}
+                          </span>
+                          {#if session.folder}
+                            <span class="inline-flex items-center gap-1 text-ink-faint">
+                              <Folder class="h-3 w-3" />
+                              {session.folder}
+                            </span>
+                          {/if}
+                        </div>
+                      </button>
+                      <div class="flex shrink-0 items-center gap-2">
+                        {#if selectedFolder === "__trash__"}
+                          <Button variant="secondary" size="sm" on:click={() => restoreSession(session.id)}>
+                            <RotateCcw class="mr-1 inline h-3.5 w-3.5" />
+                            Восстановить
+                          </Button>
+                          {#if confirmDeleteId === session.id}
+                            <Button variant="danger" size="sm" on:click={() => deleteForever(session.id)}>
+                              Стереть
+                            </Button>
+                            <Button variant="quiet" size="sm" on:click={() => (confirmDeleteId = null)}>
+                              Нет
+                            </Button>
+                          {:else}
+                            <IconButton
+                              label={`Удалить навсегда ${session.name}`}
+                              size="sm"
+                              on:click={() => (confirmDeleteId = session.id)}
+                            >
+                              <Trash2 class="h-3.5 w-3.5" />
+                            </IconButton>
+                          {/if}
+                        {:else}
+                          {#if folders.length > 0}
+                            <div class="w-32">
+                              <Select
+                                placeholder="Без папки"
+                                size="sm"
+                                value={session.folder ?? ""}
+                                options={[
+                                  { value: "", label: "Без папки" },
+                                  ...folders.map((f) => ({ value: f, label: f })),
+                                ]}
+                                on:change={(e) => setSessionFolder(session.id, e.detail.value)}
+                              />
+                            </div>
+                          {/if}
+                          <IconButton
+                            label={`Переименовать ${session.name}`}
+                            size="sm"
+                            on:click={() => {
+                              editingId = session.id;
+                              draftName = session.name;
+                            }}
+                          >
+                            <Pencil class="h-3.5 w-3.5" />
+                          </IconButton>
+                          <IconButton
+                            label={`В корзину: ${session.name}`}
+                            size="sm"
+                            on:click={() => removeSession(session.id)}
+                          >
+                            <Trash2 class="h-3.5 w-3.5" />
+                          </IconButton>
+                        {/if}
+                      </div>
+                    {/if}
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          </section>
+        {:else if showReview && current && settings}
+          <Review
+            name={current.name}
+            analysis={current.analysis}
+            {settings}
+            preset={preset || settings.preset}
+            busy={busy === "summarising"}
+            onPreset={(p) => (preset = p)}
+            onSend={() => current && void runSummary(current)}
+            onSkip={() => (view = "document")}
+            onOpenSettings={openSettings}
+          />
+        {:else if showDocument && current && currentAnalysis && settings}
+          <article class="space-y-4">
+            <header>
+              {#if docRenaming}
+                <form
+                  class="flex items-center gap-2"
+                  on:submit|preventDefault={() => current && renameSession(current.id, docRenameDraft)}
+                >
+                  <div class="min-w-0 flex-1">
+                    <TextField bind:value={docRenameDraft} placeholder="Название встречи" />
+                  </div>
+                  <IconButton label="Сохранить название" size="sm" type="submit">
+                    <Check class="h-4 w-4" />
+                  </IconButton>
+                  <IconButton label="Отмена" size="sm" on:click={() => (docRenaming = false)}>
+                    <X class="h-4 w-4" />
+                  </IconButton>
+                </form>
+              {:else}
+                <div class="flex items-start justify-between gap-3">
+                  <h2 class="min-w-0 break-words text-xl font-bold tracking-tight text-ink">{current.name}</h2>
+                  <IconButton
+                    label="Переименовать встречу"
+                    size="sm"
+                    on:click={() => {
+                      if (!current) return;
+                      docRenameDraft = current.name;
+                      docRenaming = true;
+                    }}
+                  >
+                    <Pencil class="h-4 w-4" />
+                  </IconButton>
+                </div>
+              {/if}
+              <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
+                <p class="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs tabular-nums text-ink-soft">
+                <span class={activeSummary ? "font-semibold text-accent-text" : ""}>
+                  {madeModes.length
+                    ? activeSummary
+                      ? "С выжимкой"
+                      : "Выжимка в другом режиме"
+                    : "Оригинал встречи"}
+                </span>
+                <time datetime={current.createdAt}>
+                  {new Date(current.createdAt).toLocaleString("ru-RU", {
+                    dateStyle: "short",
+                    timeStyle: "short",
+                  })}
+                </time>
+                <span>{humanDuration(currentAnalysis.duration_sec)}</span>
+                <span>
+                  {currentAnalysis.entities.length}{" "}
+                  {pluralRu(
+                    currentAnalysis.entities.length,
+                    "скрытое значение",
+                    "скрытых значения",
+                    "скрытых значений",
+                  )}
+                </span>
+                {#if docSpeakers > 1}
+                  <span>{docSpeakers} {pluralRu(docSpeakers, "спикер", "спикера", "спикеров")}</span>
+                {/if}
+              </p>
+              {#if folders.length > 0}
+                <div class="no-print w-36">
+                  <Select
+                    placeholder="Без папки"
+                    size="sm"
+                    value={current.folder ?? ""}
+                    options={[
+                      { value: "", label: "Без папки" },
+                      ...folders.map((f) => ({ value: f, label: f })),
+                    ]}
+                    on:change={(e) => current && setSessionFolder(current.id, e.detail.value)}
+                  />
+                </div>
+              {/if}
+              </div>
+            </header>
+
+            {#if currentAnalysis.cache_key && hasAudio}
+              <div class="no-print">
+                <AudioPlayer
+                  bind:this={audioPlayer}
+                  src={`/api/audio/${encodeURIComponent(currentAnalysis.cache_key)}`}
+                  durationHint={currentAnalysis.duration_sec}
+                  onTimeUpdate={(t, p) => {
+                    audioTime = t;
+                    audioPlaying = p;
+                  }}
+                  onError={() => (hasAudio = false)}
+                />
+              </div>
+            {/if}
+
+            <div class="no-print sticky top-[var(--ui-bar-height,52px)] z-[5] flex flex-wrap items-center gap-3 border-b border-line bg-bg py-3">
+              <div class="min-w-[13rem] flex-1">
+                <Transcript
+                  analysis={currentAnalysis}
+                  bind:query={docQuery}
+                  hits={docHits}
+                  cursor={docCursor}
+                  showSearch={true}
+                  onStep={stepDocSearch}
+                />
+              </div>
+              {#if settings.policy?.allow_export !== false}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  on:click={() =>
+                    current &&
+                    settings &&
+                    downloadText(
+                      `${current.name.replace(/\.[^.]+$/, "")} (расшифровка).txt`,
+                      buildReport(
+                        current,
+                        Object.fromEntries(settings.presets.map((item) => [item.key, item.label])),
+                      ),
+                    )}
+                >
+                  Скачать .txt
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  on:click={() =>
+                    current &&
+                    settings &&
+                    downloadText(
+                      `${current.name.replace(/\.[^.]+$/, "")} (протокол).md`,
+                      buildMarkdownReport(
+                        current,
+                        Object.fromEntries(settings.presets.map((item) => [item.key, item.label])),
+                      ),
+                    )}
+                >
+                  Скачать .md
+                </Button>
+                <Button variant="secondary" size="sm" on:click={() => window.print()}>
+                  Печать / PDF
+                </Button>
+                {#if s3State?.configured}
+                  <Button variant="secondary" size="sm" disabled={s3Uploading} loading={s3Uploading} on:click={() => void pushToS3()}>
+                    В S3
+                  </Button>
+                {/if}
+              {/if}
+              <Button
+                variant="quiet"
+                size="sm"
+                on:click={() =>
+                  (folded = anyFolded ? {} : { summary: true, transcript: true, masked: true })}
+              >
+                {anyFolded ? "Развернуть всё" : "Свернуть всё"}
+              </Button>
+            </div>
+
+            {#if madeModes.length > 0}
+              <Section spacing="sm">
+                <div class="mb-3 flex items-baseline justify-between gap-4">
+                  <button
+                    type="button"
+                    class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-ink-faint hover:text-ink"
+                    on:click={() => (folded = { ...folded, summary: !folded.summary })}
+                  >
+                    <ChevronDown class={`h-3.5 w-3.5 transition-transform ${folded.summary ? "-rotate-90" : ""}`} />
+                    Выжимка
+                  </button>
+                  {#if activeSummary && settings.policy?.allow_export !== false}
+                    <Button
+                      variant="quiet"
+                      size="sm"
+                      on:click={() => activeSummary && copyText("summary", activeSummary.reply_unmasked)}
+                    >
+                      {copiedKey === "summary" ? "Скопировано" : "Скопировать"}
+                    </Button>
+                  {/if}
+                </div>
+
+                {#if !folded.summary}
+                  {#if settings.presets.length > 0}
+                    <div class="no-print mb-4 flex flex-wrap items-center gap-2">
+                      <span class="text-xs text-ink-soft">Режимы:</span>
+                      {#each settings.presets as item (item.key)}
+                        <FilterChip
+                          active={item.key === shown}
+                          on:click={() => {
+                            if (madeModes.includes(item.key)) {
+                              shownMode = item.key;
+                            } else {
+                              preset = item.key;
+                              redoOpen = true;
+                            }
+                          }}
+                        >
+                          {item.label}
+                        </FilterChip>
+                      {/each}
+                    </div>
+                  {/if}
+
+                  {#if activeSummary}
+                    {#if activeSummary.warnings?.length}
+                      <div class="mb-4">
+                        <Notice tone="warning" title="Проверьте метки">
+                          {#each activeSummary.warnings as w (w)}
+                            <p class="text-xs">{w}</p>
+                          {/each}
+                        </Notice>
+                      </div>
+                    {/if}
+                    <Markdown text={activeSummary.reply_unmasked} />
+                    <div class="no-print mt-4 flex flex-wrap items-center gap-4 border-t border-line pt-3">
+                      <Button variant="text" size="sm" on:click={() => (redoOpen = !redoOpen)}>
+                        <RefreshCw class="mr-1.5 inline h-3.5 w-3.5" />
+                        Изменить выжимку
+                      </Button>
+                      <span class="text-xs text-ink-faint">
+                        {formatActualCost(activeSummary.cost, activeSummary.tokens_in, activeSummary.tokens_out)}
+                      </span>
+                    </div>
+                  {/if}
+                  {#if redoOpen}
+                    <ComposeGate
+                      {settings}
+                      {preset}
+                      {estimate}
+                      busy={busy === "summarising"}
+                      canRun={canResummarise}
+                      onPreset={(p) => (preset = p)}
+                      onRun={async () => {
+                        if (current && (await runSummary(current))) redoOpen = false;
+                      }}
+                      onOpenSettings={openSettings}
+                      onClose={() => (redoOpen = false)}
+                    />
+                  {/if}
+                {/if}
+              </Section>
+            {/if}
+
+            {#if madeModes.length > 0}
+              <Separator />
+            {/if}
+
+            <Section spacing="sm">
+              <div class="mb-3 flex items-baseline justify-between gap-4">
+                <button
+                  type="button"
+                  class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-ink-faint hover:text-ink"
+                  on:click={() => (folded = { ...folded, transcript: !folded.transcript })}
+                >
+                  <ChevronDown
+                    class={`h-3.5 w-3.5 transition-transform ${folded.transcript && !docQuery.trim() ? "-rotate-90" : ""}`}
+                  />
+                  Оригинал встречи
+                </button>
+                {#if settings.policy?.allow_export !== false}
+                  <Button
+                    variant="quiet"
+                    size="sm"
+                    on:click={() => currentAnalysis && copyText("transcript", transcriptText(currentAnalysis))}
+                  >
+                    {copiedKey === "transcript" ? "Скопировано" : "Скопировать"}
+                  </Button>
+                {/if}
+              </div>
+
+              {#if !folded.transcript || docQuery.trim() !== ""}
+                <Transcript
+                  analysis={currentAnalysis}
+                  query={docQuery}
+                  hits={docHits}
+                  cursor={docCursor}
+                  showSearch={false}
+                  onSeek={hasAudio ? seekTo : null}
+                  currentTime={audioPlaying ? audioTime : -1}
+                />
+              {/if}
+            </Section>
+
+            {#if current.notes?.length}
+              <Separator />
+              <Section spacing="sm">
+                <h3 class="mb-3 text-xs font-semibold uppercase tracking-wider text-ink-faint">
+                  Пометки со звонка
+                </h3>
+                <ul class="space-y-2">
+                  {#each current.notes as note, idx (idx)}
+                    <li class="flex items-baseline gap-3 text-sm">
+                      {#if hasAudio}
+                        <button
+                          type="button"
+                          title="Перемотать к пометке"
+                          class="w-12 shrink-0 text-left tabular-nums text-xs text-ink-faint hover:text-accent-text hover:underline"
+                          on:click={() => seekTo(note.timeSec)}
+                        >
+                          {clock(note.timeSec)}
+                        </button>
+                      {:else}
+                        <span class="w-12 shrink-0 tabular-nums text-xs text-ink-faint">{clock(note.timeSec)}</span>
+                      {/if}
+                      <span class="text-ink">{note.text}</span>
+                    </li>
+                  {/each}
+                </ul>
+              </Section>
+            {/if}
+
+            {#if madeModes.length === 0}
+              <Separator class="no-print" />
+              <Section spacing="sm" class="no-print">
+                <div class="mb-3 flex items-baseline justify-between gap-4">
+                  <button
+                    type="button"
+                    class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-ink-faint hover:text-ink"
+                    on:click={() => (folded = { ...folded, summary: !folded.summary })}
+                  >
+                    <ChevronDown class={`h-3.5 w-3.5 transition-transform ${folded.summary ? "-rotate-90" : ""}`} />
+                    Выжимка (необязательно)
+                  </button>
+                </div>
+
+                {#if !folded.summary}
+                  {#if settings.has_key}
+                    {#if settings.presets.length > 0}
+                      <div class="mb-4 flex flex-wrap items-center gap-2">
+                        <span class="text-xs text-ink-soft">Режимы:</span>
+                        {#each settings.presets as item (item.key)}
+                          <FilterChip
+                            active={item.key === preset}
+                            on:click={() => {
+                              preset = item.key;
+                              redoOpen = true;
+                            }}
+                          >
+                            {item.label}
+                          </FilterChip>
+                        {/each}
+                      </div>
+                    {/if}
+                    {#if redoOpen}
+                      <ComposeGate
+                        {settings}
+                        {preset}
+                        {estimate}
+                        busy={busy === "summarising"}
+                        canRun={canResummarise}
+                        closeLabel="Оставить только оригинал"
+                        onPreset={(p) => (preset = p)}
+                        onRun={async () => {
+                          if (current && (await runSummary(current))) redoOpen = false;
+                        }}
+                        onOpenSettings={openSettings}
+                        onClose={() => (redoOpen = false)}
+                      />
+                    {:else}
+                      <div class="flex flex-wrap items-center justify-between gap-3">
+                        <p class="text-sm text-ink-soft">
+                          При желании можно сделать краткую выжимку по расшифровке.
+                        </p>
+                        <Button variant="primary" size="md" on:click={() => (redoOpen = true)}>
+                          Составить выжимку
+                        </Button>
+                      </div>
+                    {/if}
+                  {:else}
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                      <p class="text-sm text-ink-soft">
+                        Модель не подключена — выжимку можно добавить позже, указав ключ в настройках.
+                      </p>
+                      <Button variant="secondary" size="sm" on:click={openSettings}>
+                        Настроить модель
+                      </Button>
+                    </div>
+                  {/if}
+                {/if}
+              </Section>
+            {/if}
+
+            <Separator />
+
+            <Section spacing="sm">
+              <div class="mb-3 flex items-baseline justify-between gap-4">
+                <button
+                  type="button"
+                  class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-ink-faint hover:text-ink"
+                  on:click={() => (folded = { ...folded, masked: !folded.masked })}
+                >
+                  <ChevronDown class={`h-3.5 w-3.5 transition-transform ${folded.masked ? "-rotate-90" : ""}`} />
+                  {settings.has_key ? "Что уходит в модель" : "Обезличенный текст"} ({docTokens} {pluralRu(docTokens, "подстановка", "подстановки", "подстановок")})
+                </button>
+              </div>
+              {#if !folded.masked}
+                <Card padding="md" class="max-h-[28rem] overflow-y-auto text-sm leading-relaxed">
+                  <Highlight text={currentAnalysis.masked_text} mode="masked" entityMap={currentAnalysis.entity_map} />
+                </Card>
+                {#if docTokens > 0}
+                  <ul class="mt-3 grid gap-1.5 sm:grid-cols-2">
+                    {#each Object.entries(currentAnalysis.entity_map) as [token, value] (token)}
+                      <li class="flex items-baseline gap-2 text-xs">
+                        <span class={chipClass(token.replace(/_\d+$/, ""))}>{token}</span>
+                        <span class="text-ink-soft">{value}</span>
+                      </li>
+                    {/each}
+                  </ul>
+                {/if}
+              {/if}
+            </Section>
+          </article>
+        {/if}
+      {/if}
+      </div>
+    </main>
+  </div>
+  {/if}
+</div>
+
+<Toaster />

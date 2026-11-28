@@ -124,7 +124,8 @@ def test_organisation_retention_cannot_be_changed_in_the_app(client, scratch, mo
     assert response.status_code == 403
 
 
-def test_health_reports_licence_policy_disk_and_retention(client, scratch):
+def test_health_reports_licence_policy_disk_and_retention(client, scratch, monkeypatch):
+    monkeypatch.setattr(config, "LICENSING_ENABLED", True)
     body = client.get("/api/health").json()
     assert body["license"]["state"] == "trial"
     assert body["policy"] == {"managed": False, "errors": []}
@@ -132,7 +133,8 @@ def test_health_reports_licence_policy_disk_and_retention(client, scratch):
     assert body["retention_days"] == 0
 
 
-def test_expired_trial_stops_transcription(client, scratch):
+def test_expired_trial_stops_transcription(client, scratch, monkeypatch):
+    monkeypatch.setattr(config, "LICENSING_ENABLED", True)
     started = (dt.date.today() - dt.timedelta(days=30)).isoformat()
     storage.write_private(scratch / "trial.json", json.dumps({"started": started}))
     response = client.post("/api/transcribe", files={"file": ("a.wav", b"RIFF")})

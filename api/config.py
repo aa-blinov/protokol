@@ -33,6 +33,9 @@ _load_env_file()
 # for the things it fixes. It is read here, before any of these values are taken.
 import policy as _policy_file  # noqa: E402
 
+# Licensing enforcement is kept in the codebase for later, disabled by default.
+LICENSING_ENABLED = os.getenv("PROTOKOL_LICENSING", "0").strip().lower() in ("1", "true", "yes")
+
 POLICY = _policy_file.load()
 if POLICY.base_url:
     os.environ["OPENROUTER_BASE_URL"] = POLICY.base_url

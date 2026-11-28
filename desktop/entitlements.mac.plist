@@ -17,5 +17,8 @@
     <!-- Reading the user's recording and the model folder. -->
     <key>com.apple.security.files.user-selected.read-only</key>
     <true/>
+    <!-- Microphone access for live meeting recording. -->
+    <key>com.apple.security.device.audio-input</key>
+    <true/>
   </dict>
 </plist>

@@ -20,11 +20,16 @@ _filevault_state: object = _UNCHECKED
 
 def write_private(path: Path, text: str) -> None:
     """Replace the file atomically, readable and writable by the owner only."""
+    write_private_bytes(path, text.encode("utf-8"))
+
+
+def write_private_bytes(path: Path, data: bytes) -> None:
+    """Replace a binary file atomically, readable and writable by the owner only."""
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(path.name + ".tmp")
     descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-        handle.write(text)
+    with os.fdopen(descriptor, "wb") as handle:
+        handle.write(data)
     # O_CREAT only sets the mode on a new file; a leftover .tmp keeps its old mode.
     os.chmod(temporary, 0o600)
     temporary.replace(path)

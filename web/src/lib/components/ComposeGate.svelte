@@ -1,0 +1,64 @@
+<script lang="ts">
+  import { Button, Card, RadioGroup } from "@monos/ui";
+  import type { EstimateResult, SettingsState } from "../../api";
+  import { formatEstimateLine } from "../format";
+
+  export let settings: SettingsState;
+  export let preset = "";
+  export let estimate: EstimateResult | null = null;
+  export let busy = false;
+  export let canRun = true;
+  export let runLabel = "Составить выжимку";
+  export let closeLabel = "Оставить как есть";
+  export let onPreset: (preset: string) => void = () => {};
+  export let onRun: () => void = () => {};
+  export let onOpenSettings: () => void = () => {};
+  export let onClose: () => void = () => {};
+
+  $: radioOptions = settings.presets.map((p) => ({ value: p.key, label: p.label }));
+
+  function handlePresetChange(e: CustomEvent<string>) {
+    onPreset(e.detail);
+  }
+</script>
+
+<Card padding="md" class="mt-4 max-w-xl space-y-4">
+  <p class="text-xs text-ink-soft">
+    Запись заново не слушается — используется уже расшифрованный и маскированный текст.
+  </p>
+
+  <RadioGroup
+    label="Режим выжимки"
+    name="compose-preset"
+    options={radioOptions}
+    value={preset}
+    disabled={busy}
+    on:change={handlePresetChange}
+  />
+
+  {#if settings.extra}
+    <p class="border-l-2 border-line pl-3 text-xs text-ink-soft">
+      Плюс ваше требование: «{settings.extra}»
+    </p>
+  {/if}
+
+  <div class="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
+    <span class="text-xs text-ink-soft">
+      {#if settings.has_key}
+        {formatEstimateLine(estimate)}
+      {:else}
+        Нужен ключ в настройках
+      {/if}
+    </span>
+    <div class="flex flex-wrap items-center gap-2">
+      <Button variant="quiet" size="sm" on:click={onClose} disabled={busy}>{closeLabel}</Button>
+      {#if settings.has_key}
+        <Button variant="primary" size="sm" on:click={onRun} disabled={busy || !canRun} loading={busy}>
+          {busy ? "Составляем…" : runLabel}
+        </Button>
+      {:else}
+        <Button variant="primary" size="sm" on:click={onOpenSettings}>Открыть настройки</Button>
+      {/if}
+    </div>
+  </div>
+</Card>

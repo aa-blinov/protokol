@@ -9,6 +9,7 @@ behaviour that replaced it.
 from __future__ import annotations
 
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -27,11 +28,15 @@ def client(tmp_path, monkeypatch):
         yield test_client
 
 
+def _fresh_timestamp() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def make_session(name: str) -> dict:
     return {
         "id": name,
         "name": name,
-        "createdAt": "2026-10-12T12:00:00.000Z",
+        "createdAt": _fresh_timestamp(),
         "result": {"transcript": f"текст {name}", "entities": [], "segments": []},
     }
 
@@ -110,7 +115,7 @@ class TestSummariesPerMode:
 
     def test_two_modes_are_both_kept(self, client):
         client.put("/api/sessions", json=[{
-            "id": "a", "name": "a.mp3", "createdAt": "2026-10-12T12:00:00.000Z",
+            "id": "a", "name": "a.mp3", "createdAt": _fresh_timestamp(),
             "analysis": self.analysis(),
             "summaries": {"agreements": self.summary("agreements", "договорились"),
                           "brief": self.summary("brief", "кратко")},
@@ -121,7 +126,7 @@ class TestSummariesPerMode:
 
     def test_old_single_summary_becomes_its_own_mode(self, client):
         client.put("/api/sessions", json=[{
-            "id": "a", "name": "a.mp3", "createdAt": "2026-10-12T12:00:00.000Z",
+            "id": "a", "name": "a.mp3", "createdAt": _fresh_timestamp(),
             "analysis": self.analysis(),
             "summary": self.summary("agreements", "договорились"),
         }])
@@ -131,7 +136,7 @@ class TestSummariesPerMode:
 
     def test_recording_without_a_summary_reads_as_an_empty_map(self, client):
         client.put("/api/sessions", json=[{
-            "id": "a", "name": "a.mp3", "createdAt": "2026-10-12T12:00:00.000Z",
+            "id": "a", "name": "a.mp3", "createdAt": _fresh_timestamp(),
             "analysis": self.analysis(), "summary": None,
         }])
         assert client.get("/api/sessions").json()[0]["summaries"] == {}

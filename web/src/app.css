@@ -1,0 +1,116 @@
+@import "@monos/ui/styles.css";
+@import "@monos/ui/fonts.css";
+@import "@monos/ui/themes.css";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+/* Placeholder chips in the masked text. Colour maps to entity type. */
+.chip {
+  font-family: var(--ui-font-mono);
+  font-size: 0.8125rem;
+  padding: 0.05rem 0.35rem;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.chip-PERSON { background: #e1e8ef; border-color: #a9bccf; color: #223a57; }
+.chip-ADDRESS { background: #e0ece2; border-color: #a8c7b0; color: #24462f; }
+.chip-PHONE { background: #f1e8cf; border-color: #d3b979; color: #5a4311; }
+.chip-EMAIL { background: #e9e4ef; border-color: #bcaed0; color: #45305f; }
+.chip-PASSPORT,
+.chip-INN,
+.chip-SNILS,
+.chip-OMS,
+.chip-CARD,
+.chip-DRIVER_LICENSE,
+.chip-MILITARY_ID,
+.chip-BIRTH_CERTIFICATE,
+.chip-OGRNIP,
+.chip-SECRET { background: #f2dfd9; border-color: #d4a296; color: #6a2a1d; }
+.chip-URL,
+.chip-IP { background: #e6e3da; border-color: #c9c3b2; color: #3b382f; }
+.chip-OTHER { background: #efece4; border-color: #d3cdbd; color: #4a4739; }
+
+.dark .chip-PERSON { background: #1f2d3d; border-color: #34506e; color: #c9dbee; }
+.dark .chip-ADDRESS { background: #1d2e22; border-color: #3a5c42; color: #c6e4cd; }
+.dark .chip-PHONE { background: #3a2e14; border-color: #6d5524; color: #f1dfa9; }
+.dark .chip-EMAIL { background: #2c2338; border-color: #4f3f6b; color: #dcd0ef; }
+.dark .chip-PASSPORT,
+.dark .chip-INN,
+.dark .chip-SNILS,
+.dark .chip-OMS,
+.dark .chip-CARD,
+.dark .chip-DRIVER_LICENSE,
+.dark .chip-MILITARY_ID,
+.dark .chip-BIRTH_CERTIFICATE,
+.dark .chip-OGRNIP,
+.dark .chip-SECRET { background: #3c201b; border-color: #6b3a30; color: #f2cdc5; }
+.dark .chip-URL,
+.dark .chip-IP { background: #2c2a24; border-color: #4a4739; color: #dcd8cb; }
+.dark .chip-OTHER { background: #222019; border-color: #3f3c33; color: #c9c4b5; }
+
+/* Keep themed Select dropdown options compact (12px) so long device names fit. */
+[role="listbox"] [role="option"] {
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+
+.hit {
+  background: #fef08a;
+  color: #1c1917;
+  border-radius: 2px;
+}
+
+.hit-current {
+  background: #f59e0b;
+  color: #1c1917;
+  border-radius: 2px;
+  box-shadow: 0 0 0 2px #b45309;
+}
+
+.dark .hit {
+  background: #713f12;
+  color: #fef9c3;
+}
+
+.dark .hit-current {
+  background: #f59e0b;
+  color: #1c1917;
+}
+
+@media (min-width: 1024px) {
+  .rail {
+    position: sticky;
+    top: var(--ui-bar-height, 52px);
+    height: calc(100vh - var(--ui-bar-height, 52px));
+    max-height: calc(100vh - var(--ui-bar-height, 52px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+@media print {
+  @page {
+    margin: 18mm;
+  }
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  main {
+    max-width: none !important;
+  }
+}

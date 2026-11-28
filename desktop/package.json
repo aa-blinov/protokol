@@ -1,7 +1,7 @@
 {
   "name": "sttshka-desktop",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Протокол — приватная расшифровка встреч (macOS, Apple Silicon)",
   "homepage": "https://github.com/aa-blinov/protokol",
   "main": "main.js",
@@ -22,7 +22,7 @@
     "icon": "icon.png",
     "executableName": "sttshka",
     "directories": { "output": "release" },
-    "files": ["main.js"],
+    "files": ["main.js", "preload.js", "icon.png"],
     "extraResources": [
       { "from": "../api/dist/sttshka-api", "to": "sidecar/sttshka-api", "filter": ["**/*"] },
       { "from": "../web/dist", "to": "web", "filter": ["**/*"] }
@@ -37,7 +37,12 @@
       "gatekeeperAssess": false,
       "entitlements": "entitlements.mac.plist",
       "entitlementsInherit": "entitlements.mac.plist",
-      "minimumSystemVersion": "13.0"
+      "minimumSystemVersion": "13.0",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Для записи вашего голоса во время встреч.",
+        "NSAudioCaptureUsageDescription": "Для записи звука собеседников с компьютера без бота на созвоне.",
+        "NSScreenCaptureUsageDescription": "Для захвата системного звука компьютера во время созвонов."
+      }
     },
     "dmg": {
       "title": "Протокол",

@@ -1,0 +1,89 @@
+"""Tests for local audio storage, serving, and cleanup."""
+
+from __future__ import annotations
+
+import io
+import os
+import wave
+from pathlib import Path
+
+import numpy as np
+from fastapi.testclient import TestClient
+
+import main
+
+
+def test_real_wav_compresses_to_lossless_flac(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(main.settings, "settings_path", lambda: tmp_path / "settings.env")
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(np.arange(16000 * 2, dtype=np.int16).tobytes())
+    wav_bytes = buf.getvalue()
+
+    key = "c" * 32
+    main._save_audio(key, ".wav", wav_bytes)
+    saved = tmp_path / "audio" / f"{key}.flac"
+    assert saved.is_file()
+    assert saved.stat().st_size < len(wav_bytes)
+
+    client = TestClient(main.app)
+    resp = client.get(f"/api/audio/{key}")
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith(("audio/flac", "audio/x-flac"))
+    assert resp.content == saved.read_bytes()
+
+
+def test_save_and_serve_audio(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(main.settings, "settings_path", lambda: tmp_path / "settings.env")
+    key = "a" * 32
+    payload = b"RIFF\x24\x00\x00\x00WAVEfmt "
+
+    main._save_audio(key, ".wav", payload)
+    saved = tmp_path / "audio" / f"{key}.wav"
+    assert saved.is_file()
+    assert saved.read_bytes() == payload
+    assert (os.stat(saved).st_mode & 0o777) == 0o600
+
+    client = TestClient(main.app)
+    resp = client.get(f"/api/audio/{key}")
+    assert resp.status_code == 200
+    assert resp.content == payload
+
+
+def test_audio_invalid_or_missing_key(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(main.settings, "settings_path", lambda: tmp_path / "settings.env")
+    client = TestClient(main.app)
+
+    bad = client.get("/api/audio/not-a-hex-key!")
+    assert bad.status_code == 400
+
+    missing = client.get(f"/api/audio/{'b' * 32}")
+    assert missing.status_code == 404
+
+
+def test_write_sessions_purges_unreferenced_audio(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(main.settings, "settings_path", lambda: tmp_path / "settings.env")
+    keep_key = "1" * 32
+    drop_key = "2" * 32
+    main._save_audio(keep_key, ".wav", b"keep")
+    main._save_audio(drop_key, ".webm", b"drop")
+
+    client = TestClient(main.app)
+    resp = client.put(
+        "/api/sessions",
+        json=[
+            {
+                "id": "s1",
+                "name": "keep.wav",
+                "createdAt": "2026-11-28T10:00:00Z",
+                "analysis": {"cache_key": keep_key},
+                "summaries": {},
+            }
+        ],
+    )
+    assert resp.status_code == 200
+    assert (tmp_path / "audio" / f"{keep_key}.wav").is_file()
+    assert not (tmp_path / "audio" / f"{drop_key}.webm").exists()

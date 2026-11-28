@@ -1,5 +1,15 @@
 /** Typed client for the FastAPI backend. */
 
+declare global {
+  interface Window {
+    protokolDesktop?: {
+      setRecording: (active: boolean) => void;
+      onTrayAction: (callback: (action: "start" | "stop") => void) => () => void;
+      onCallDetected?: (callback: (appName: string) => void) => () => void;
+    };
+  }
+}
+
 export interface Entity {
   token: string;
   type: string;
@@ -12,6 +22,7 @@ export interface Entity {
 
 export interface SpeakerSegment {
   speaker: number;
+  label?: string | null;
   start: number;
   end: number;
   text: string;
@@ -80,6 +91,11 @@ export interface EstimateResult {
   currency: string;
 }
 
+export interface MeetingNote {
+  timeSec: number;
+  text: string;
+}
+
 /** A recording in the history: the analysis, plus a summary once one exists. */
 export interface Session {
   id: string;
@@ -89,9 +105,29 @@ export interface Session {
   /** One entry per mode. A recording summarised three ways keeps all three:
    *  making a second one never replaces the first. */
   summaries: Record<string, SummarizeResult>;
+  notes?: MeetingNote[];
+  folder?: string;
+  deletedAt?: string;
 }
 
 const jsonHeaders = { "Content-Type": "application/json" };
+
+/** Lists user-created meeting folders. */
+export async function getFolders(): Promise<string[]> {
+  const response = await request("/api/folders");
+  if (!response.ok) await toError(response);
+  return response.json();
+}
+
+/** Saves user-created meeting folders on disk. */
+export async function saveFolders(folders: string[]): Promise<void> {
+  const response = await request("/api/folders", {
+    method: "PUT",
+    headers: jsonHeaders,
+    body: JSON.stringify(folders),
+  });
+  if (!response.ok) await toError(response);
+}
 
 /** Wraps fetch so a dropped connection reads as a sentence, not as a browser string.
  *
@@ -167,6 +203,8 @@ export async function analyseAudio(
   onProgress: (event: AnalysisProgress) => void,
   speakers?: number | null,
   diarize = true,
+  dualChannel = false,
+  diarizeMic = false,
 ): Promise<AnalysisResult> {
   const form = new FormData();
   form.append("file", file);
@@ -175,6 +213,8 @@ export async function analyseAudio(
   if (speakers) form.append("speakers", String(speakers));
   // False keeps the speaker model out of this run, which saves its time and memory.
   form.append("diarize", String(diarize));
+  if (dualChannel) form.append("dual_channel", "true");
+  if (diarizeMic) form.append("diarize_mic", "true");
   const response = await request("/api/analyse", { method: "POST", body: form });
   if (!response.ok) await toError(response);
 
@@ -256,6 +296,10 @@ export interface SettingsState {
   saved_keys: Record<string, string>;
   /** Days of history to keep; 0 keeps everything. */
   retention_days: number;
+  /** Whether NER and rule-based PII masking is enabled. */
+  mask_pii?: boolean;
+  /** UI theme persisted on disk across Electron port changes. */
+  theme?: "light" | "dark";
   /** What the organisation fixed on this Mac, if it deployed a policy. */
   policy: PolicyState;
 }
@@ -297,6 +341,15 @@ export async function getSettings(): Promise<SettingsState> {
   return response.json();
 }
 
+export async function saveTheme(theme: "light" | "dark"): Promise<void> {
+  const response = await request("/api/settings", {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ theme }),
+  });
+  if (!response.ok) await toError(response);
+}
+
 /** Checks a key against the given address without storing it. */
 export async function verifyKey(key: string, baseUrl: string, remember: boolean): Promise<KeyCheckResult> {
   const response = await request("/api/settings/verify", {
@@ -317,11 +370,20 @@ export async function saveSettings(
   preset: string,
   extra: string,
   retentionDays: number | null = null,
+  maskPii: boolean | null = null,
 ): Promise<SettingsResult> {
   const response = await request("/api/settings", {
     method: "POST",
     headers: jsonHeaders,
-    body: JSON.stringify({ key, model, base_url: baseUrl, preset, extra, retention_days: retentionDays }),
+    body: JSON.stringify({
+      key,
+      model,
+      base_url: baseUrl,
+      preset,
+      extra,
+      retention_days: retentionDays,
+      ...(maskPii !== null ? { mask_pii: maskPii } : {}),
+    }),
   });
   if (!response.ok) await toError(response);
   return response.json();
@@ -433,6 +495,64 @@ export async function activateLicence(text: string): Promise<LicenceState> {
     method: "POST",
     headers: jsonHeaders,
     body: JSON.stringify({ text }),
+  });
+  if (!response.ok) await toError(response);
+  return response.json();
+}
+
+export interface S3State {
+  endpoint: string;
+  region: string;
+  bucket: string;
+  key_id: string;
+  has_secret: boolean;
+  secret_hint: string;
+  configured: boolean;
+}
+
+export async function getS3(): Promise<S3State> {
+  const response = await request("/api/s3");
+  if (!response.ok) await toError(response);
+  return response.json();
+}
+
+export async function saveS3(payload: {
+  endpoint: string;
+  region: string;
+  bucket: string;
+  key_id: string;
+  secret_key: string;
+}): Promise<S3State> {
+  const response = await request("/api/s3", {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) await toError(response);
+  return response.json();
+}
+
+export async function testS3(payload?: {
+  endpoint: string;
+  region: string;
+  bucket: string;
+  key_id: string;
+  secret_key: string;
+}): Promise<{ ok: boolean; detail: string }> {
+  const response = await request("/api/s3/test", {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify(payload ?? {}),
+  });
+  if (!response.ok) await toError(response);
+  return response.json();
+}
+
+export async function uploadToS3(filename: string, content: string): Promise<{ ok: boolean; uri: string; key: string }> {
+  const response = await request("/api/s3/upload", {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ filename, content }),
   });
   if (!response.ok) await toError(response);
   return response.json();

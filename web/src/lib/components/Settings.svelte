@@ -1,0 +1,448 @@
+<script lang="ts">
+  import { Button, Checkbox, FilterChip, Notice, RadioGroup, Section, Select, TextArea, TextField } from "@monos/ui";
+  import { onMount } from "svelte";
+  import {
+    activateLicence,
+    getHealth,
+    getModels,
+    getS3,
+    getSettings,
+    saveS3,
+    saveSettings,
+    testS3,
+    verifyKey,
+    type HealthState,
+    type ModelInfo,
+    type S3State,
+    type SettingsState,
+  } from "../../api";
+  import LocalModels from "./LocalModels.svelte";
+
+  export let initialState: SettingsState | null = null;
+  export let initialS3: S3State | null = null;
+  export let onSaved: (saved: SettingsState) => void = () => {};
+  export let onModelsChanged: () => void = () => {};
+  export let onS3Saved: (s3: S3State) => void = () => {};
+
+  const OPENROUTER_URL = "https://openrouter.ai/api/v1";
+  const RETENTION_PRESETS = [
+    { value: "7", label: "7 дней" },
+    { value: "30", label: "30 дней" },
+    { value: "90", label: "90 дней" },
+    { value: "0", label: "Бессрочно" },
+  ];
+
+  let state: SettingsState | null = initialState;
+  let health: HealthState | null = null;
+  let models: ModelInfo[] = [];
+
+  let providerMode: "openrouter" | "custom" =
+    (initialState?.base_url || OPENROUTER_URL) === OPENROUTER_URL ? "openrouter" : "custom";
+  let baseUrl = initialState?.base_url || OPENROUTER_URL;
+  let key = "";
+  let model = initialState?.model ?? "";
+  let preset = initialState?.preset ?? "decisions";
+  let extra = initialState?.extra ?? "";
+  let retentionDays = String(initialState?.retention_days ?? 30);
+  let maskPii = initialState?.mask_pii ?? true;
+
+  let saving = false;
+  let checking = false;
+  let status = "";
+  let error = "";
+  let licBusy = false;
+
+  let s3Endpoint = initialS3?.endpoint ?? "";
+  let s3Region = initialS3?.region ?? "";
+  let s3Bucket = initialS3?.bucket ?? "";
+  let s3KeyId = initialS3?.key_id ?? "";
+  let s3SecretKey = "";
+  let s3Hint = initialS3?.secret_hint ?? "";
+  let s3HasSecret = initialS3?.has_secret ?? false;
+  let s3Busy = false;
+  let s3Status = "";
+  let s3Error = "";
+  let manualModel = false;
+
+  onMount(async () => {
+    try {
+      const [loaded, h, s3] = await Promise.all([
+        getSettings(),
+        getHealth().catch(() => null),
+        getS3().catch(() => null),
+      ]);
+      state = loaded;
+      health = h;
+      if (s3) {
+        s3Endpoint = s3.endpoint;
+        s3Region = s3.region;
+        s3Bucket = s3.bucket;
+        s3KeyId = s3.key_id;
+        s3Hint = s3.secret_hint;
+        s3HasSecret = s3.has_secret;
+      }
+      baseUrl = loaded.base_url || OPENROUTER_URL;
+      providerMode = baseUrl === OPENROUTER_URL ? "openrouter" : "custom";
+      model = loaded.model;
+      preset = loaded.preset;
+      extra = loaded.extra;
+      retentionDays = String(loaded.retention_days ?? 30);
+      maskPii = loaded.mask_pii ?? true;
+      if (loaded.has_key) {
+        models = await getModels().catch(() => []);
+      }
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    }
+  });
+
+  $: locked = state?.policy?.lock_settings ?? false;
+  $: baseLocked = locked || (state?.policy?.base_url_locked ?? false);
+  $: retentionLocked = locked || (state?.policy?.retention_days !== null && state?.policy?.retention_days !== undefined);
+  $: effectiveUrl = providerMode === "openrouter" ? OPENROUTER_URL : baseUrl.trim();
+  $: modelOptions = models.map((m) => ({ value: m.id, label: m.name || m.id }));
+  $: presetOptions = (state?.presets ?? []).map((p) => ({ value: p.key, label: p.label }));
+
+  async function checkKey() {
+    checking = true;
+    error = "";
+    status = "";
+    try {
+      const res = await verifyKey(key.trim(), effectiveUrl, true);
+      if (res.ok) {
+        status = res.detail || "Ключ рабочий";
+        if (res.settings) state = res.settings;
+        models = await getModels().catch(() => []);
+      } else {
+        error = res.detail || "Ключ не подошёл";
+      }
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    } finally {
+      checking = false;
+    }
+  }
+
+  async function submit() {
+    saving = true;
+    error = "";
+    status = "";
+    try {
+      const days = Number.parseInt(retentionDays, 10);
+      const res = await saveSettings(
+        key.trim(),
+        model.trim(),
+        effectiveUrl,
+        preset,
+        extra,
+        Number.isFinite(days) ? days : null,
+        maskPii,
+      );
+      state = res.settings;
+      key = "";
+      status = res.detail || "Настройки сохранены";
+      onSaved(res.settings);
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    } finally {
+      saving = false;
+    }
+  }
+
+  async function onLicenceFile(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    licBusy = true;
+    error = "";
+    status = "";
+    try {
+      const text = await file.text();
+      const lic = await activateLicence(text);
+      if (health) health = { ...health, license: lic };
+      status = lic.customer ? `Лицензия активирована (${lic.customer})` : "Лицензия активирована";
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    } finally {
+      licBusy = false;
+    }
+  }
+  function onProviderChange(e: CustomEvent<"openrouter" | "custom">) {
+    providerMode = e.detail;
+  }
+
+  function onPresetChange(e: CustomEvent<string>) {
+    preset = e.detail;
+  }
+
+  async function checkS3() {
+    s3Busy = true;
+    s3Error = "";
+    s3Status = "";
+    try {
+      const res = await testS3({
+        endpoint: s3Endpoint,
+        region: s3Region,
+        bucket: s3Bucket,
+        key_id: s3KeyId,
+        secret_key: s3SecretKey,
+      });
+      if (res.ok) s3Status = res.detail;
+      else s3Error = res.detail;
+    } catch (e) {
+      s3Error = e instanceof Error ? e.message : String(e);
+    } finally {
+      s3Busy = false;
+    }
+  }
+
+  async function submitS3() {
+    s3Busy = true;
+    s3Error = "";
+    s3Status = "";
+    try {
+      const saved = await saveS3({
+        endpoint: s3Endpoint,
+        region: s3Region,
+        bucket: s3Bucket,
+        key_id: s3KeyId,
+        secret_key: s3SecretKey,
+      });
+      s3SecretKey = "";
+      s3Hint = saved.secret_hint;
+      s3HasSecret = saved.has_secret;
+      s3Status = "Настройки S3 сохранены";
+      onS3Saved(saved);
+    } catch (e) {
+      s3Error = e instanceof Error ? e.message : String(e);
+    } finally {
+      s3Busy = false;
+    }
+  }
+</script>
+
+<div class="space-y-6">
+  {#if error}
+    <Notice tone="danger" title="Ошибка">{error}</Notice>
+  {/if}
+  {#if status}
+    <Notice tone="success" title={status} />
+  {/if}
+  {#if state?.policy?.managed}
+    <Notice tone="info" title="Настройки управляются организацией">
+      Часть параметров зафиксирована политикой администратора.
+    </Notice>
+  {/if}
+
+  {#if state}
+    <form class="space-y-6" on:submit|preventDefault={() => void submit()}>
+      <Section spacing="sm">
+        <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">Подключение к модели (необязательно)</h3>
+        <div class="space-y-4">
+          <RadioGroup
+            label="Сервис для текста"
+            name="provider-mode"
+            orientation="horizontal"
+            options={[
+              { value: "openrouter", label: "OpenRouter" },
+              { value: "custom", label: "Другой адрес" },
+            ]}
+            value={providerMode}
+            disabled={baseLocked}
+            on:change={onProviderChange}
+          />
+
+          {#if providerMode === "custom"}
+            <TextField
+              label="Адрес OpenAI-совместимого API"
+              bind:value={baseUrl}
+              placeholder="https://api.example.com/v1"
+              disabled={baseLocked}
+            />
+          {/if}
+
+          <div class="flex flex-wrap items-end gap-3">
+            <div class="min-w-[16rem] flex-1">
+              <TextField
+                label="Ключ API"
+                type="password"
+                bind:value={key}
+                placeholder={state.has_key ? `Сохранён (${state.key_hint})` : "sk-or-v1-..."}
+                disabled={locked}
+              />
+            </div>
+            <Button variant="secondary" size="md" disabled={checking || locked} loading={checking} on:click={() => void checkKey()}>
+              Проверить ключ
+            </Button>
+          </div>
+
+          {#if modelOptions.length > 0 && !manualModel}
+            <div class="space-y-1">
+              <Select
+                label="Модель"
+                options={modelOptions}
+                bind:value={model}
+                disabled={locked}
+              />
+              <Button variant="text" size="sm" on:click={() => (manualModel = true)}>
+                Указать вручную
+              </Button>
+            </div>
+          {:else}
+            <div class="space-y-1">
+              <TextField
+                label="Идентификатор модели"
+                bind:value={model}
+                placeholder="deepseek/deepseek-chat"
+                disabled={locked}
+              />
+              {#if modelOptions.length > 0}
+                <Button variant="text" size="sm" on:click={() => (manualModel = false)}>
+                  Выбрать из списка
+                </Button>
+              {/if}
+            </div>
+          {/if}
+        </div>
+      </Section>
+
+      <Section spacing="sm">
+        <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">Выжимка</h3>
+        <div class="space-y-4">
+          <RadioGroup
+            label="Режим выжимки по умолчанию"
+            name="default-preset"
+            options={presetOptions}
+            value={preset}
+            disabled={locked}
+            on:change={onPresetChange}
+          />
+
+          <TextArea
+            label="Свои требования"
+            bind:value={extra}
+            rows={3}
+            placeholder="Например: выделяй суммы, сроки и ответственных"
+            hint="Инструкции о защите данных остаются в силе при любом выборе."
+            disabled={locked}
+          />
+        </div>
+      </Section>
+
+      <Section spacing="sm">
+        <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">Защита данных (NER)</h3>
+        <div class="space-y-2">
+          <label for="mask-pii-cb" class="flex cursor-pointer items-center gap-2.5 text-sm text-ink">
+            <Checkbox
+              id="mask-pii-cb"
+              bind:checked={maskPii}
+              disabled={locked}
+              ariaLabel="Скрывать личные данные (NER и правила)"
+            />
+            <span>Скрывать личные данные перед отправкой в модель</span>
+          </label>
+          <p class="pl-6 text-xs text-ink-soft">
+            По умолчанию включено: имена, телефоны, паспорта, ИНН и карты заменяются на метки локально.
+            Отключайте только если передаёте обезличенный материал или работаете с локальной моделью.
+          </p>
+        </div>
+      </Section>
+
+      <Section spacing="sm">
+        <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">Хранение записей</h3>
+        <div class="space-y-4">
+          <div class="flex flex-wrap items-center gap-2">
+            {#each RETENTION_PRESETS as item (item.value)}
+              <FilterChip
+                class="!text-xs py-1"
+                active={retentionDays === item.value}
+                disabled={retentionLocked}
+                on:click={() => (retentionDays = item.value)}
+              >
+                {item.label}
+              </FilterChip>
+            {/each}
+          </div>
+          <div class="max-w-md">
+            <TextField
+              label="Срок хранения в днях (0 — бессрочно)"
+              type="number"
+              bind:value={retentionDays}
+              disabled={retentionLocked}
+            />
+          </div>
+        </div>
+      </Section>
+
+      <div class="flex justify-end pt-2">
+        <Button type="submit" variant="primary" size="md" disabled={saving || locked} loading={saving}>
+          {saving ? "Сохраняем…" : "Сохранить настройки"}
+        </Button>
+      </div>
+    </form>
+  {/if}
+
+  <Section spacing="sm">
+    <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">Резервное копирование в S3</h3>
+    <div class="space-y-4">
+      <TextField label="S3 Endpoint" bind:value={s3Endpoint} placeholder="https://s3.eu-central-003.backblazeb2.com" disabled={locked} />
+      <div class="grid gap-4 sm:grid-cols-2">
+        <TextField label="Регион" bind:value={s3Region} placeholder="eu-central-003" disabled={locked} />
+        <TextField label="Бакет" bind:value={s3Bucket} placeholder="protokol-meetings-003" disabled={locked} />
+      </div>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <TextField label="Key ID" bind:value={s3KeyId} placeholder="003..." disabled={locked} />
+        <TextField
+          label="Secret Key"
+          type="password"
+          bind:value={s3SecretKey}
+          placeholder={s3HasSecret ? `Сохранён (${s3Hint})` : "K003..."}
+          disabled={locked}
+        />
+      </div>
+      {#if s3Error}
+        <Notice tone="danger" title={s3Error} />
+      {/if}
+      {#if s3Status}
+        <Notice tone="success" title={s3Status} />
+      {/if}
+      <div class="flex flex-wrap items-center justify-end gap-3 pt-1">
+        <Button variant="secondary" size="md" disabled={s3Busy || locked} loading={s3Busy} on:click={() => void checkS3()}>
+          Проверить S3
+        </Button>
+        <Button variant="primary" size="md" disabled={s3Busy || locked} loading={s3Busy} on:click={() => void submitS3()}>
+          Сохранить S3
+        </Button>
+      </div>
+    </div>
+  </Section>
+
+  <Section spacing="sm">
+    <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">Модели на этом Mac</h3>
+    <LocalModels onChanged={onModelsChanged} />
+  </Section>
+
+  {#if health?.license}
+      <Section spacing="sm">
+      <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">Лицензия</h3>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <p class="text-sm text-ink-soft">
+          {#if health.license.state === "licensed"}
+            Активна{health.license.customer ? ` (${health.license.customer})` : ""}.
+          {:else if health.license.state === "trial"}
+            Пробный период: осталось {health.license.days_left ?? 0} дн.
+          {:else}
+            Срок пробного периода истёк. Загрузите файл лицензии.
+          {/if}
+        </p>
+        <label class="inline-block">
+          <input type="file" accept=".lic,.json,.txt" class="hidden" disabled={licBusy} on:change={onLicenceFile} />
+          <span class="cursor-pointer text-sm font-bold text-ink underline hover:opacity-75">
+            {licBusy ? "Проверяем…" : "Установить файл лицензии"}
+          </span>
+        </label>
+      </div>
+    </Section>
+  {/if}
+</div>

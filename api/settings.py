@@ -240,6 +240,48 @@ def current_extra() -> str:
 
 
 RETENTION_ENV = "RETENTION_DAYS"
+MASK_PII_ENV = "MASK_PII"
+THEME_ENV = "UI_THEME"
+
+
+def current_theme() -> str:
+    val = (os.getenv(THEME_ENV, "light") or "light").strip().lower()
+    return "dark" if val == "dark" else "light"
+
+
+def save_theme(mode: str) -> None:
+    clean = "dark" if mode == "dark" else "light"
+    path = settings_path()
+    kept: list[str] = []
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            stripped = line.strip()
+            if stripped and not stripped.startswith("#") and stripped.partition("=")[0].strip() != THEME_ENV:
+                kept.append(stripped)
+    kept.append(f"{THEME_ENV}={clean}")
+    os.environ[THEME_ENV] = clean
+    write_private(path, "\n".join(kept) + "\n")
+
+
+def mask_pii() -> bool:
+    """Whether NER and rule-based PII masking is enabled (enabled by default)."""
+    raw = (os.getenv(MASK_PII_ENV, "1") or "1").strip().lower()
+    return raw not in ("0", "false", "no", "off")
+
+
+def save_mask_pii(enabled: bool) -> None:
+    """Persist PII masking toggle in the settings file."""
+    path = settings_path()
+    kept: list[str] = []
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            stripped = line.strip()
+            if stripped and not stripped.startswith("#") and stripped.partition("=")[0].strip() != MASK_PII_ENV:
+                kept.append(stripped)
+    value = "1" if enabled else "0"
+    kept.append(f"{MASK_PII_ENV}={value}")
+    os.environ[MASK_PII_ENV] = value
+    write_private(path, "\n".join(kept) + "\n")
 
 
 def retention_days() -> int:
@@ -358,3 +400,33 @@ def _price(value: object) -> float | None:
     except (TypeError, ValueError):
         return None
     return round(amount * 1_000_000, 4) if amount >= 0 else None
+
+
+S3_KEYS = ("S3_ENDPOINT", "S3_REGION", "S3_BUCKET", "S3_KEY_ID", "S3_SECRET_KEY")
+
+
+def read_s3() -> dict[str, str]:
+    return {k: (os.getenv(k) or "").strip() for k in S3_KEYS}
+
+
+def write_s3(endpoint: str, region: str, bucket: str, key_id: str, secret_key: str) -> dict[str, str]:
+    """Persist S3 settings in the .env file; empty secret_key keeps the stored one."""
+    current = read_s3()
+    next_vals = {
+        "S3_ENDPOINT": endpoint.strip().rstrip("/"),
+        "S3_REGION": region.strip(),
+        "S3_BUCKET": bucket.strip(),
+        "S3_KEY_ID": key_id.strip(),
+        "S3_SECRET_KEY": secret_key.strip() or current["S3_SECRET_KEY"],
+    }
+    path = settings_path()
+    lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    kept = [line for line in lines if not any(line.startswith(f"{k}=") for k in S3_KEYS)]
+    for k, v in next_vals.items():
+        if v:
+            kept.append(f"{k}={v}")
+            os.environ[k] = v
+        else:
+            os.environ.pop(k, None)
+    write_private(path, "\n".join(kept).strip() + ("\n" if kept else ""))
+    return next_vals

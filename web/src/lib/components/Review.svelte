@@ -1,0 +1,140 @@
+<script lang="ts">
+  import { Button, Card, Notice, RadioGroup, Section } from "@monos/ui";
+  import { onDestroy } from "svelte";
+  import { estimateCost, type AnalysisResult, type EstimateResult, type SettingsState } from "../../api";
+  import { formatCount, formatEstimateLine, humanDuration, pluralRu } from "../format";
+  import Highlight from "./Highlight.svelte";
+
+  export let name = "";
+  export let analysis: AnalysisResult;
+  export let settings: SettingsState;
+  export let preset = "";
+  export let busy = false;
+  export let onPreset: (preset: string) => void = () => {};
+  export let onSend: () => void = () => {};
+  export let onSkip: () => void = () => {};
+  export let onOpenSettings: () => void = () => {};
+
+  const PREVIEW_LIMIT = 3000;
+  let full = false;
+  let estimate: EstimateResult | null = null;
+  let timer: number | undefined;
+
+  $: {
+    const chars = analysis.masked_text.length;
+    const model = settings.model;
+    clearTimeout(timer);
+    if (!chars || !model) {
+      estimate = null;
+    } else {
+      timer = window.setTimeout(() => {
+        void estimateCost(chars, model).then((res) => (estimate = res)).catch(() => (estimate = null));
+      }, 150);
+    }
+  }
+  onDestroy(() => clearTimeout(timer));
+
+  $: hidden = Object.keys(analysis.entity_map).length;
+  $: hiddenSummary = Object.entries(
+    analysis.entities.reduce<Record<string, number>>((acc, e) => {
+      acc[e.type] = (acc[e.type] ?? 0) + 1;
+      return acc;
+    }, {}),
+  );
+  $: long = analysis.masked_text.length > PREVIEW_LIMIT;
+  $: speakers = new Set(analysis.segments.map((s) => s.speaker)).size;
+  $: canSend = !busy && settings.has_key;
+  $: focusLabel = settings.presets.find((p) => p.key === preset)?.label ?? "";
+  $: radioOptions = settings.presets.map((p) => ({ value: p.key, label: p.label }));
+  $: previewText = long && !full ? analysis.masked_text.slice(0, PREVIEW_LIMIT) : analysis.masked_text;
+
+  function handlePresetChange(e: CustomEvent<string>) {
+    onPreset(e.detail);
+  }
+</script>
+
+<article class="space-y-6">
+  <header>
+    <h2 class="break-words text-xl font-bold tracking-tight text-ink">{name}</h2>
+    <p class="mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs tabular-nums text-ink-soft">
+      <span>{humanDuration(analysis.duration_sec)}</span>
+      {#if speakers > 1}
+        <span>{speakers} {pluralRu(speakers, "спикер", "спикера", "спикеров")}</span>
+      {/if}
+    </p>
+  </header>
+
+  <Notice tone="success" title="Ничего не отправлено">
+    {#if hidden > 0}
+      <p>
+        Скрыто {formatCount(hidden)} {pluralRu(hidden, "значение", "значения", "значений")}. Это весь текст, который увидит модель.
+      </p>
+      {#if hiddenSummary.length > 0}
+        <p class="mt-1 text-xs opacity-90">
+          Типы: {hiddenSummary.map(([type, count]) => `${type} (${count})`).join(", ")}
+        </p>
+      {/if}
+    {:else}
+      Личных данных не найдено. Это весь текст, который увидит модель.
+    {/if}
+  </Notice>
+
+  <Section spacing="md">
+    <div class="mb-2 flex items-baseline justify-between gap-4">
+      <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">Что уйдёт в модель</h3>
+      {#if long && !full}
+        <Button variant="text" size="sm" on:click={() => (full = true)}>Показать целиком</Button>
+      {/if}
+    </div>
+    <Card padding="md" class="max-h-[26rem] overflow-y-auto text-sm leading-relaxed">
+      <Highlight text={previewText} mode="masked" entityMap={analysis.entity_map} />
+      {#if long && !full}
+        <p class="mt-2 text-xs text-ink-faint">
+          …и ещё {formatCount(analysis.masked_text.length - PREVIEW_LIMIT)} знаков
+        </p>
+      {/if}
+    </Card>
+  </Section>
+
+  <Section spacing="md">
+    <div class="max-w-xl space-y-3">
+      <RadioGroup
+        label="Что выделить в выжимке"
+        name="review-preset"
+        options={radioOptions}
+        value={preset}
+        disabled={busy}
+        on:change={handlePresetChange}
+      />
+      {#if settings.extra}
+        <p class="border-l-2 border-line pl-3 text-xs text-ink-soft">
+          Плюс ваше требование: «{settings.extra}»
+        </p>
+      {/if}
+    </div>
+  </Section>
+
+  <div class="no-print sticky bottom-0 border-t border-line bg-bg py-3">
+    <div class="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center md:justify-between">
+      <p class="text-xs text-ink-soft">
+        {#if settings.has_key}
+          <span class="font-semibold text-ink">{focusLabel}</span>
+          {", "}
+          {busy ? "Считаем…" : formatEstimateLine(estimate)}
+        {:else}
+          Без ключа модель не ответит. Расшифровка от этого не пострадает.
+        {/if}
+      </p>
+      <div class="flex flex-wrap items-center gap-3">
+        <Button variant="quiet" on:click={onSkip} disabled={busy}>Только оригинал</Button>
+        {#if settings.has_key}
+          <Button variant="primary" size="lg" on:click={onSend} disabled={!canSend} loading={busy}>
+            {busy ? "Составляем…" : "Составить выжимку"}
+          </Button>
+        {:else}
+          <Button variant="primary" size="lg" on:click={onOpenSettings}>Открыть настройки</Button>
+        {/if}
+      </div>
+    </div>
+  </div>
+</article>

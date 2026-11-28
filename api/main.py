@@ -6,16 +6,21 @@ is masked first and placeholders are only restored in the response, locally.
 
 from __future__ import annotations
 
+import io
 import json
 import logging
+import mimetypes
+import re
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import Event, Lock
 
+import av
+
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 import config
@@ -25,12 +30,14 @@ import model_store
 import llm
 import schemas
 import storage
-from dialogue import assign_words_to_turns, build_dialogue
+import numpy as np
+from dialogue import assign_words_to_turns, build_dialogue, words_to_turns
 from diarization import Diarizer
 from llm import DEFAULT_MODEL, PRESET_LABELS, LlmError, OpenRouterClient
 from masking import UnboundRequirement, bind_requirements, mask, unknown_tokens, unmask
 from ner import PiiNer
 import settings
+import s3_store
 from rules import fill_gaps, fill_word_gaps, find_candidates, find_word_candidates, relabel_by_name
 from stt import TARGET_SAMPLE_RATE, Stt
 
@@ -137,6 +144,8 @@ def _spans(text: str) -> list:
     identifier than the words before it ("СНИЛС" followed by a number the model called
     OMS) keeps its place and gets the label the name asks for.
     """
+    if not settings.mask_pii():
+        return []
     model_spans = relabel_by_name(text, get_ner().predict(text))
     return (
         model_spans
@@ -184,6 +193,8 @@ def _settings_state() -> schemas.SettingsState:
             for address, saved in settings.provider_keys().items()
         },
         retention_days=settings.retention_days(),
+        mask_pii=settings.mask_pii(),
+        theme=settings.current_theme(),
         policy=_policy_state(),
     )
 
@@ -202,6 +213,8 @@ def _policy_state() -> schemas.PolicyState:
 
 def _licensed() -> None:
     """Transcription and summaries stop when the trial is over and no licence is installed."""
+    if not config.LICENSING_ENABLED:
+        return
     try:
         licensing.require_active()
     except licensing.LicenceError as error:
@@ -242,6 +255,80 @@ def _sessions_path() -> Path:
     survives restarts, rebuilds and reinstalls.
     """
     return settings.settings_path().with_name("sessions.json")
+
+
+def _audio_dir() -> Path:
+    return settings.settings_path().with_name("audio")
+
+
+def _safe_audio_suffix(suffix: str) -> str:
+    clean = suffix.strip().lower()
+    return clean if re.fullmatch(r"\.[a-z0-9]{1,8}", clean) else ".bin"
+
+
+def _find_audio(cache_key: str) -> Path | None:
+    if not re.fullmatch(r"[0-9a-f]{16,64}", cache_key):
+        raise HTTPException(400, "Некорректный ключ аудио")
+    folder = _audio_dir()
+    if not folder.is_dir():
+        return None
+    for candidate in sorted(folder.glob(f"{cache_key}.*")):
+        if candidate.is_file() and candidate.suffix != ".tmp":
+            return candidate
+    return None
+
+
+def _compress_lossless(audio: bytes, suffix: str) -> tuple[bytes, str]:
+    """Compress uncompressed WAV into lossless FLAC via bundled PyAV.
+
+    Falls back to the original bytes on non-WAV inputs or invalid headers so
+    already-compressed uploads (MP3, M4A, OGG) and synthetic test bytes pass through.
+    """
+    if suffix.strip().lower() != ".wav":
+        return audio, suffix
+    try:
+        with av.open(io.BytesIO(audio)) as in_container:
+            audio_streams = in_container.streams.audio
+            if not audio_streams:
+                return audio, suffix
+            in_stream = audio_streams[0]
+            out_buf = io.BytesIO()
+            with av.open(out_buf, mode="w", format="flac") as out_container:
+                out_stream = out_container.add_stream("flac", rate=in_stream.rate)
+                out_stream.layout = in_stream.layout.name
+                for frame in in_container.decode(in_stream):
+                    for packet in out_stream.encode(frame):
+                        out_container.mux(packet)
+                for packet in out_stream.encode(None):
+                    out_container.mux(packet)
+            compressed = out_buf.getvalue()
+            if compressed and len(compressed) < len(audio):
+                return compressed, ".flac"
+    except Exception:
+        pass
+    return audio, suffix
+
+
+def _save_audio(cache_key: str, suffix: str, audio: bytes) -> None:
+    if not re.fullmatch(r"[0-9a-f]{16,64}", cache_key) or not audio:
+        return
+    if _find_audio(cache_key) is not None:
+        return
+    stored_bytes, stored_suffix = _compress_lossless(audio, suffix)
+    target = _audio_dir() / f"{cache_key}{_safe_audio_suffix(stored_suffix)}"
+    storage.write_private_bytes(target, stored_bytes)
+
+
+def _purge_audio_except(referenced: set[str]) -> None:
+    folder = _audio_dir()
+    if not folder.is_dir():
+        return
+    for item in folder.iterdir():
+        if item.is_file() and item.stem not in referenced:
+            try:
+                item.unlink()
+            except OSError:
+                pass
 
 
 @app.get("/api/sessions")
@@ -287,7 +374,61 @@ def write_sessions(payload: list[dict]) -> dict[str, int]:
         if isinstance(session.get("analysis"), dict) and session["analysis"].get("cache_key")
     }
     analysis_cache.purge_except(referenced)
+    _purge_audio_except(referenced)
     return {"saved": len(kept)}
+
+
+def _folders_path() -> Path:
+    return settings.settings_path().with_name("folders.json")
+
+
+@app.get("/api/folders")
+def read_folders() -> list[str]:
+    path = _folders_path()
+    if not path.is_file():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return []
+    if not isinstance(data, list):
+        return []
+    return [str(item).strip() for item in data if str(item).strip()]
+
+
+@app.put("/api/folders")
+def write_folders(payload: list[str]) -> dict[str, int]:
+    seen: set[str] = set()
+    cleaned: list[str] = []
+    for raw in payload[:50]:
+        name = str(raw).strip()
+        if name and name not in seen:
+            seen.add(name)
+            cleaned.append(name)
+    storage.write_private(_folders_path(), json.dumps(cleaned, ensure_ascii=False))
+    return {"saved": len(cleaned)}
+
+
+_AUDIO_MIME_FALLBACK = {
+    ".flac": "audio/flac",
+    ".m4a": "audio/mp4",
+    ".mp3": "audio/mpeg",
+    ".ogg": "audio/ogg",
+    ".wav": "audio/wav",
+    ".webm": "audio/webm",
+}
+
+
+@app.get("/api/audio/{cache_key}")
+def read_audio(cache_key: str) -> FileResponse:
+    """Serve saved meeting audio with HTTP Range support for seeking."""
+    path = _find_audio(cache_key)
+    if path is None:
+        raise HTTPException(404, "Аудиозапись не найдена")
+    media_type, _ = mimetypes.guess_type(path.name)
+    if not media_type:
+        media_type = _AUDIO_MIME_FALLBACK.get(path.suffix.lower(), "application/octet-stream")
+    return FileResponse(path, media_type=media_type)
 
 
 @app.get("/api/settings", response_model=schemas.SettingsState)
@@ -323,6 +464,10 @@ def update_settings(request: schemas.SettingsUpdate) -> schemas.SettingsResult:
     settings.save(key, model, base_url, request.preset, request.extra)
     if request.retention_days is not None:
         settings.save_retention(request.retention_days)
+    if request.mask_pii is not None:
+        settings.save_mask_pii(request.mask_pii)
+    if request.theme in ("light", "dark"):
+        settings.save_theme(request.theme)
     detail = "Сохранено" if not key else "Ключ проверен и сохранён"
     return schemas.SettingsResult(ok=True, detail=detail, settings=_settings_state())
 
@@ -448,7 +593,7 @@ def health() -> dict:
         # first /api/mask — /api/transcribe loads STT and never touches this one.
         "ner_provider": _ner.active_provider if _ner is not None else None,
         "web": config.WEB_DIST_DIR.is_dir(),
-        "license": licensing.status(),
+        "license": licensing.status() if config.LICENSING_ENABLED else None,
         "policy": {"managed": config.POLICY.present, "errors": list(config.POLICY.errors)},
         "filevault": storage.filevault_enabled(),
         "retention_days": settings.retention_days(),
@@ -495,7 +640,14 @@ def mask_text(request: schemas.MaskRequest) -> schemas.MaskResponse:
     )
 
 
-def _analyse(audio: bytes, suffix: str, speakers: int | None = None, diarize: bool = True):
+def _analyse(
+    audio: bytes,
+    suffix: str,
+    speakers: int | None = None,
+    diarize: bool = True,
+    dual_channel: bool = False,
+    diarize_mic: bool = False,
+):
     """Transcribe, split by speaker, mask -- everything except the summary.
 
     A generator: yields ``(stage, pct, message)`` while the work happens and
@@ -509,6 +661,9 @@ def _analyse(audio: bytes, suffix: str, speakers: int | None = None, diarize: bo
     ``diarize`` False switches speaker separation off for this recording. The speaker
     model is then not loaded at all, and the count is dropped with it.
 
+    ``dual_channel`` True treats stereo channels as two separate speakers: left is
+    the microphone ("Вы") and right is system audio ("Собеседник").
+
     The result is cached under the digest of the audio, so a second summary of
     the same recording -- a different focus, a tweaked instruction -- costs
     nothing but the model call itself.
@@ -516,7 +671,16 @@ def _analyse(audio: bytes, suffix: str, speakers: int | None = None, diarize: bo
     if not diarize:
         # The count only steers the diarizer, so without it the key must not split on it.
         speakers = None
-    key = analysis_cache.key_for(audio, suffix, speakers, diarize)
+    key = analysis_cache.key_for(
+        audio,
+        suffix,
+        speakers,
+        diarize,
+        dual_channel=dual_channel,
+        diarize_mic=diarize_mic,
+        mask_pii=settings.mask_pii(),
+    )
+    _save_audio(key, suffix, audio)
     cached = analysis_cache.get(key)
     if cached is not None:
         yield ("done", 100, "Расшифровка уже готова", {**cached, "cached": True})
@@ -524,63 +688,157 @@ def _analyse(audio: bytes, suffix: str, speakers: int | None = None, diarize: bo
 
     started = time.perf_counter()
     yield ("transcribe", 5, "Транскрибация аудио", None)
-    samples = Stt.decode(audio)
-    duration = len(samples) / TARGET_SAMPLE_RATE
     stt = get_stt()
     timings: dict[str, float] = {}
     segments: list[schemas.SpeakerSegment] = []
 
-    diarizer = get_diarizer() if diarize else None
-    if diarizer is not None:
-        yield ("diarize", 20, "Определение говорящих", None)
-        diarize_started = time.perf_counter()
-        turns = diarizer.diarize(samples, speakers=speakers)
-        # Timed apart from transcribe, for the same reason as in /api/process:
-        # the progress line names this stage "diarize", so an estimate for it
-        # needs a duration under that name.
-        timings["diarize"] = round(time.perf_counter() - diarize_started, 2)
-        if len({turn.speaker for turn in turns}) > 1:
-            # Recognised piece by piece, so the progress line keeps moving through
-            # the longest stage of the run; then each word goes to the turn it falls in.
+    if dual_channel:
+        left, right = Stt.decode_stereo(audio)
+        duration = max(len(left), len(right)) / TARGET_SAMPLE_RATE
+        raw_turns: list[tuple[int, str, float, float, str]] = []
+
+        def recognize_channel_words(ch_samples: np.ndarray, title: str, base_pct: int, span_pct: int):
+            chunks = stt.word_chunks(ch_samples)
             words = []
             offset = 0.0
-            chunks = stt.word_chunks(samples)
-            yield ("words", 20, "Распознавание речи", None)
+            yield ("words", base_pct, f"Распознавание: {title}", None)
             for number, chunk in enumerate(chunks, start=1):
                 words.extend(stt.words_in_chunk(chunk, offset))
                 offset += len(chunk) / TARGET_SAMPLE_RATE
                 yield (
                     "words",
-                    20 + round(25 * number / len(chunks)),
-                    f"Распознавание речи: фрагмент {number} из {len(chunks)}",
+                    base_pct + round(span_pct * number / len(chunks)),
+                    f"Распознавание ({title}): фрагмент {number} из {len(chunks)}",
                     None,
                 )
-            attributed = assign_words_to_turns(
-                words, [(turn.speaker, turn.start, turn.end) for turn in turns]
+            return words
+
+        if len(left) > 0 and int(np.max(np.abs(left))) > 50:
+            left_turns = []
+            if diarize and diarize_mic:
+                diarizer = get_diarizer()
+                if diarizer is not None:
+                    yield ("diarize", 9, "Определение говорящих у микрофона", None)
+                    diarize_started = time.perf_counter()
+                    try:
+                        left_turns = diarizer.diarize(left)
+                        timings["diarize_mic"] = round(time.perf_counter() - diarize_started, 2)
+                    except Exception as exc:
+                        log.warning("Left-channel diarization failed, falling back to single local label: %s", exc)
+                        left_turns = []
+            left_words = yield from recognize_channel_words(left, "микрофон", 10, 17)
+            added_left = False
+            if len({turn.speaker for turn in left_turns}) > 1:
+                attributed = assign_words_to_turns(
+                    left_words, [(turn.speaker + 1, turn.start, turn.end) for turn in left_turns]
+                )
+                for spk, start, end, turn_text in attributed:
+                    turn_text = turn_text.strip()
+                    if turn_text:
+                        raw_turns.append((100 + spk, f"У микрофона {spk}", start, end, turn_text))
+                        added_left = True
+            if not added_left:
+                for spk, start, end, turn_text in words_to_turns(left_words, 0):
+                    turn_text = turn_text.strip()
+                    if turn_text:
+                        raw_turns.append((spk, "Вы", start, end, turn_text))
+
+        if len(right) > 0 and int(np.max(np.abs(right))) > 50:
+            diarizer = get_diarizer() if diarize else None
+            right_turns = []
+            if diarizer is not None:
+                yield ("diarize", 27, "Определение собеседников", None)
+                diarize_started = time.perf_counter()
+                try:
+                    right_turns = diarizer.diarize(right, speakers=speakers)
+                    timings["diarize"] = round(time.perf_counter() - diarize_started, 2)
+                except Exception as exc:
+                    log.warning("Right-channel diarization failed, falling back to single remote label: %s", exc)
+                    right_turns = []
+            right_words = yield from recognize_channel_words(right, "собеседник", 28, 17)
+            added_right = False
+            if len({turn.speaker for turn in right_turns}) > 1:
+                attributed = assign_words_to_turns(
+                    right_words, [(turn.speaker + 1, turn.start, turn.end) for turn in right_turns]
+                )
+                for spk, start, end, turn_text in attributed:
+                    turn_text = turn_text.strip()
+                    if turn_text:
+                        raw_turns.append((spk, f"Собеседник {spk}", start, end, turn_text))
+                        added_right = True
+            if not added_right:
+                for spk, start, end, turn_text in words_to_turns(right_words, 1):
+                    turn_text = turn_text.strip()
+                    if turn_text:
+                        raw_turns.append((spk, "Собеседник", start, end, turn_text))
+
+        raw_turns.sort(key=lambda item: (item[2], item[0]))
+        for spk, label, start, end, turn_text in raw_turns:
+            segments.append(
+                schemas.SpeakerSegment(speaker=spk, label=label, start=start, end=end, text=turn_text)
             )
-            for speaker, start, end, turn_text in attributed:
-                turn_text = turn_text.strip()
-                if turn_text:
-                    # 0-based, like /api/process and like the schema says; the
-                    # "+1" that turns it into a label happens in speaker_line_prefix
-                    # and in the UI, so it must not happen here as well.
-                    segments.append(
-                        schemas.SpeakerSegment(
-                            speaker=speaker, start=start, end=end, text=turn_text
-                        )
+    else:
+        samples = Stt.decode(audio)
+        duration = len(samples) / TARGET_SAMPLE_RATE
+        diarizer = get_diarizer() if diarize else None
+        if diarizer is not None:
+            yield ("diarize", 20, "Определение говорящих", None)
+            diarize_started = time.perf_counter()
+            turns = diarizer.diarize(samples, speakers=speakers)
+            # Timed apart from transcribe, for the same reason as in /api/process:
+            # the progress line names this stage "diarize", so an estimate for it
+            # needs a duration under that name.
+            timings["diarize"] = round(time.perf_counter() - diarize_started, 2)
+            if len({turn.speaker for turn in turns}) > 1:
+                # Recognised piece by piece, so the progress line keeps moving through
+                # the longest stage of the run; then each word goes to the turn it falls in.
+                words = []
+                offset = 0.0
+                chunks = stt.word_chunks(samples)
+                yield ("words", 20, "Распознавание речи", None)
+                for number, chunk in enumerate(chunks, start=1):
+                    words.extend(stt.words_in_chunk(chunk, offset))
+                    offset += len(chunk) / TARGET_SAMPLE_RATE
+                    yield (
+                        "words",
+                        20 + round(25 * number / len(chunks)),
+                        f"Распознавание речи: фрагмент {number} из {len(chunks)}",
+                        None,
                     )
+                attributed = assign_words_to_turns(
+                    words, [(turn.speaker, turn.start, turn.end) for turn in turns]
+                )
+                for speaker, start, end, turn_text in attributed:
+                    turn_text = turn_text.strip()
+                    if turn_text:
+                        # 0-based, like /api/process and like the schema says; the
+                        # "+1" that turns it into a label happens in speaker_line_prefix
+                        # and in the UI, so it must not happen here as well.
+                        segments.append(
+                            schemas.SpeakerSegment(
+                                speaker=speaker, start=start, end=end, text=turn_text
+                            )
+                        )
 
     if segments:
         # The model is given the meeting as speaker turns, and it is this
         # labelled text that gets masked: who said what stays visible, the PII
         # in it does not.
         text, offsets = build_dialogue(
-            [(item.speaker, item.start, item.text) for item in segments]
+            [(item.speaker, item.start, item.text) for item in segments],
+            labels=[item.label for item in segments],
         )
         for segment, offset in zip(segments, offsets):
             segment.offset = offset
     else:
-        text = stt.transcribe_samples(samples)
+        if dual_channel:
+            n = min(len(left), len(right))
+            fallback_samples = np.clip(
+                left[:n].astype(np.int32) + right[:n].astype(np.int32), -32768, 32767
+            ).astype(np.int16)
+        else:
+            fallback_samples = samples
+        text = stt.transcribe_samples(fallback_samples)
     timings["transcribe"] = round(time.perf_counter() - started, 2)
 
     if not text.strip():
@@ -625,6 +883,8 @@ async def analyse(
     file: UploadFile = File(...),
     speakers: int | None = Form(None),
     diarize: bool = Form(True),
+    dual_channel: bool = Form(False),
+    diarize_mic: bool = Form(False),
 ) -> StreamingResponse:
     """Everything up to the masked text, as NDJSON. No model call happens here.
 
@@ -633,7 +893,8 @@ async def analyse(
 
     ``speakers`` is the participant count the person gave. Empty means the speaker
     count is left to the clustering. ``diarize`` False keeps the speaker model out of
-    the run even when it is installed, which saves its time and memory.
+    the run even when it is installed, which saves its time and memory. ``dual_channel``
+    True treats stereo channels as microphone ("Вы") and system audio ("Собеседник").
     """
     _licensed()
     if speakers is not None and not 1 <= speakers <= 10:
@@ -645,7 +906,9 @@ async def analyse(
 
     def stream():
         try:
-            for stage, pct, message, payload in _analyse(audio, suffix, speakers, diarize):
+            for stage, pct, message, payload in _analyse(
+                audio, suffix, speakers, diarize, dual_channel=dual_channel, diarize_mic=diarize_mic
+            ):
                 yield _analysis_line(stage, pct, message, payload)
         except HTTPException as error:
             yield _analysis_line("error", 100, str(error.detail))
@@ -879,6 +1142,73 @@ def _suffix(filename: str | None) -> str:
     if not filename or "." not in filename:
         return ".wav"
     return "." + filename.rsplit(".", 1)[1].lower()
+
+
+def _s3_config(override: schemas.S3Update | None = None) -> s3_store.S3Config:
+    stored = settings.read_s3()
+    if override is None:
+        return s3_store.S3Config(
+            endpoint=stored["S3_ENDPOINT"],
+            region=stored["S3_REGION"],
+            bucket=stored["S3_BUCKET"],
+            key_id=stored["S3_KEY_ID"],
+            secret_key=stored["S3_SECRET_KEY"],
+        )
+    return s3_store.S3Config(
+        endpoint=override.endpoint.strip().rstrip("/") or stored["S3_ENDPOINT"],
+        region=override.region.strip() or stored["S3_REGION"],
+        bucket=override.bucket.strip() or stored["S3_BUCKET"],
+        key_id=override.key_id.strip() or stored["S3_KEY_ID"],
+        secret_key=override.secret_key.strip() or stored["S3_SECRET_KEY"],
+    )
+
+
+def _s3_state() -> schemas.S3State:
+    cfg = _s3_config()
+    hint = settings.KeyHint.of(cfg.secret_key).masked if cfg.secret_key else ""
+    return schemas.S3State(
+        endpoint=cfg.endpoint,
+        region=cfg.region,
+        bucket=cfg.bucket,
+        key_id=cfg.key_id,
+        has_secret=bool(cfg.secret_key),
+        secret_hint=hint,
+        configured=cfg.configured,
+    )
+
+
+@app.get("/api/s3", response_model=schemas.S3State)
+def read_s3_settings() -> schemas.S3State:
+    return _s3_state()
+
+
+@app.post("/api/s3", response_model=schemas.S3State)
+def save_s3_settings(payload: schemas.S3Update) -> schemas.S3State:
+    if config.POLICY.lock_settings:
+        raise HTTPException(403, "Настройки задаёт организация.")
+    settings.write_s3(payload.endpoint, payload.region, payload.bucket, payload.key_id, payload.secret_key)
+    return _s3_state()
+
+
+@app.post("/api/s3/test")
+def test_s3_settings(payload: schemas.S3Update | None = None) -> dict[str, object]:
+    ok, detail = s3_store.test_connection(_s3_config(payload))
+    return {"ok": ok, "detail": detail}
+
+
+@app.post("/api/s3/upload")
+def upload_to_s3(payload: schemas.S3UploadRequest) -> dict[str, object]:
+    cfg = _s3_config()
+    if not cfg.configured:
+        raise HTTPException(400, "S3 не настроен. Укажите параметры в Настройках.")
+    date_prefix = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    safe_name = Path(payload.filename).name or "protocol.md"
+    key = f"meetings/{date_prefix}/{safe_name}"
+    try:
+        uri = s3_store.upload_text(cfg, key, payload.content)
+    except ValueError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    return {"ok": True, "uri": uri, "key": key}
 
 
 # Registered last so every /api route above wins over the SPA catch-all. This is

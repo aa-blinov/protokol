@@ -81,7 +81,7 @@ def _snils_valid(digits: str) -> bool:
 # is what stops "серия 4508 номер 123456" from falling straight through to the
 # model, which tags such numbers only partially.
 _PASSPORT_RE = re.compile(
-    r"\b(\d{2}\s?\d{2})\s*(?:№|no|n|номер)?\s*[-–—]?\s*(\d{6})\b",
+    r"\b(\d{2}\s?\d{2})(?:\s*[,.:;]?\s*(?:№|no|n|номер)\s*[-–—:,]?|\s*[-–—]?)\s*(\d{6})\b",
     re.IGNORECASE,
 )
 _IPV4_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
@@ -136,6 +136,14 @@ _PASSPORT_NUMBER_RE = re.compile(r"(?<![а-яёa-z])(?:номер|№|no)\.?\s*(
 # ОГРНИП, which the keyword rules mask as its own type.
 _REGISTRATION_NUMBER_RE = re.compile(
     r"(?<![а-яёa-z])регистрационн\w*\s+номер\w*" + _BETWEEN_WORDS + r"(?<!\d)(?P<number>\d{13})(?!\d)",
+    re.IGNORECASE,
+)
+# Twenty-digit Russian bank accounts ("р/с", "к/с", "л/с", "расчётный счёт", "корреспондентский счёт").
+# Without a keyword, 20 digits are left alone; with an account keyword they are masked as ORG_ID.
+_BANK_ACCOUNT_RE = re.compile(
+    r"(?<![а-яёa-z])(?:[ркл]/с|(?:расч[её]тн|корреспондентск|лицев|банковск)\w*\s+сч[её]т\w*|сч[её]т\w*)"
+    + _BETWEEN_WORDS
+    + r"(?<!\d)(?P<number>\d{20})(?!\d)",
     re.IGNORECASE,
 )
 # The three-digit code on the back of a card. A bare number names nothing, so the rule needs a word
@@ -403,6 +411,11 @@ def find_candidates(text: str) -> list[Span]:
         if free(start, end):
             spans.append(_span(start, end, "ORG_ID"))
             taken.append((start, end))
+    for match in _BANK_ACCOUNT_RE.finditer(text):
+        start, end = match.span("number")
+        if free(start, end):
+            spans.append(_span(start, end, "ORG_ID"))
+            taken.append((start, end))
     for span in _card_code_spans(text):
         if free(span.start, span.end):
             spans.append(span)
@@ -548,8 +561,30 @@ def fill_gaps(text: str, model_spans: list, rule_spans: list[Span], keep=None) -
     return result
 
 
+def _number_pieces(segment: str) -> list[tuple[int, int]]:
+    """Digit runs and spoken number words inside ``segment``, keeping connectors like 'номер' outside."""
+    tokens = [
+        (m.start(), m.end())
+        for m in re.finditer(r"\d+|[а-яё]+", segment, re.IGNORECASE)
+        if m.group().isdigit() or m.group().lower() in _NUMBER_WORDS
+    ]
+    if not tokens:
+        return []
+    groups: list[tuple[int, int]] = [tokens[0]]
+    for s, e in tokens[1:]:
+        gap = segment[groups[-1][1] : s]
+        if not re.search(r"[а-яёa-z]", gap, re.IGNORECASE):
+            groups[-1] = (groups[-1][0], e)
+        else:
+            groups.append((s, e))
+    return groups
+
+
 def _gaps(start: int, end: int, label: str, text: str, keep) -> list[Span]:
-    if keep(text[start:end]):
+    segment = text[start:end]
+    if keep is _holds_number:
+        return [_span(start + s, start + e, label) for s, e in _number_pieces(segment)]
+    if keep(segment):
         return [_span(start, end, label)]
     return []
 

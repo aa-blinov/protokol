@@ -39,6 +39,7 @@ class TranscribeResponse(BaseModel):
 
 class SpeakerSegment(BaseModel):
     speaker: int = Field(description="Speaker index, 0-based")
+    label: str | None = Field(default=None, description="Optional speaker label, e.g. 'Вы' or 'Собеседник'")
     start: float = Field(description="Turn start, seconds")
     end: float = Field(description="Turn end, seconds")
     text: str = Field(description="Transcript of this turn")
@@ -102,6 +103,8 @@ class SettingsState(BaseModel):
         description="Masked keys per API address, so switching service and back keeps each one",
     )
     retention_days: int = Field(default=0, description="Days of history to keep; 0 keeps everything")
+    mask_pii: bool = Field(default=True, description="Whether NER and rule-based PII masking is enabled")
+    theme: str = Field(default="light", description="UI theme: light or dark")
     policy: PolicyState = Field(default_factory=PolicyState, description="What the organisation fixed")
 
 
@@ -117,6 +120,8 @@ class SettingsUpdate(BaseModel):
     retention_days: int | None = Field(
         default=None, ge=0, le=3650, description="Days of history to keep; null keeps the stored value"
     )
+    mask_pii: bool | None = Field(default=None, description="Enable or disable NER/rule PII masking")
+    theme: str | None = Field(default=None, description="UI theme: light or dark")
 
 
 class SettingsResult(BaseModel):
@@ -229,4 +234,27 @@ class LocalModelsRequest(BaseModel):
 class LicenceActivate(BaseModel):
     """A licence file as the customer received it."""
 
-    text: str = Field(description="The licence document: JSON with payload and signature")
+    text: str
+
+
+class S3State(BaseModel):
+    endpoint: str = ""
+    region: str = ""
+    bucket: str = ""
+    key_id: str = ""
+    has_secret: bool = False
+    secret_hint: str = ""
+    configured: bool = False
+
+
+class S3Update(BaseModel):
+    endpoint: str = ""
+    region: str = ""
+    bucket: str = ""
+    key_id: str = ""
+    secret_key: str = ""
+
+
+class S3UploadRequest(BaseModel):
+    filename: str
+    content: str = Field(description="The licence document: JSON with payload and signature")

@@ -68,16 +68,35 @@ def assign_words_to_turns(
     return result
 
 
+def words_to_turns(
+    words: list[Word], speaker: int, pause_sec: float = 1.2
+) -> list[tuple[int, float, float, str]]:
+    """Group consecutive words of one channel into turns separated by ``pause_sec``."""
+    if not words:
+        return []
+    turns: list[tuple[int, float, float, str]] = []
+    for word in words:
+        if turns and (word.start - turns[-1][2]) < pause_sec:
+            prev = turns[-1]
+            turns[-1] = (speaker, prev[1], max(prev[2], word.end), f"{prev[3]} {word.text}".strip())
+        else:
+            turns.append((speaker, word.start, word.end, word.text))
+    return turns
+
+
 def format_clock(seconds: float) -> str:
     total = max(0, int(seconds))
     return f"{total // 60}:{total % 60:02d}"
 
 
-def speaker_line_prefix(speaker: int, start: float) -> str:
-    return f"{SPEAKER_LABEL} {speaker + 1} [{format_clock(start)}]: "
+def speaker_line_prefix(speaker: int, start: float, label: str | None = None) -> str:
+    name = label if label else f"{SPEAKER_LABEL} {speaker + 1}"
+    return f"{name} [{format_clock(start)}]: "
 
 
-def build_dialogue(turns: list[tuple[int, float, str]]) -> tuple[str, list[int]]:
+def build_dialogue(
+    turns: list[tuple[int, float, str]], labels: list[str | None] | None = None
+) -> tuple[str, list[int]]:
     """Join ``(speaker, start_seconds, text)`` turns into one labelled transcript.
 
     Returns the transcript and, for each turn, the character offset at which its
@@ -87,8 +106,9 @@ def build_dialogue(turns: list[tuple[int, float, str]]) -> tuple[str, list[int]]
     lines: list[str] = []
     offsets: list[int] = []
     cursor = 0
-    for speaker, start, text in turns:
-        prefix = speaker_line_prefix(speaker, start)
+    for index, (speaker, start, text) in enumerate(turns):
+        label = labels[index] if labels and index < len(labels) else None
+        prefix = speaker_line_prefix(speaker, start, label)
         offsets.append(cursor + len(prefix))
         line = prefix + text
         lines.append(line)

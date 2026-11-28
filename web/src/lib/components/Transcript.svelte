@@ -1,0 +1,121 @@
+<script lang="ts">
+  import { IconButton, SearchField } from "@monos/ui";
+  import { ChevronDown, ChevronUp } from "lucide-svelte";
+  import { afterUpdate } from "svelte";
+  import type { AnalysisResult } from "../../api";
+  import { clock } from "../format";
+  import { MAX_HITS, type Hit } from "../highlight";
+  import Highlight from "./Highlight.svelte";
+
+  export let analysis: AnalysisResult;
+  export let query = "";
+  export let hits: Hit[] = [];
+  export let cursor = 0;
+  export let showSearch = false;
+  export let onStep: (direction: 1 | -1) => void = () => {};
+  export let onSeek: ((seconds: number) => void) | null = null;
+  export let currentTime = -1;
+
+  let root: HTMLDivElement | null = null;
+
+  afterUpdate(() => {
+    if (!hits.length || !root) return;
+    const node = root.querySelector(`[data-hit="${cursor}"]`);
+    node?.scrollIntoView({ block: "center", behavior: "auto" });
+  });
+
+  function onSearchKeydown(event: KeyboardEvent) {
+    if (event.key === "Enter" && hits.length) {
+      onStep(event.shiftKey ? -1 : 1);
+    }
+  }
+</script>
+
+{#if showSearch}
+  <div class="flex flex-wrap items-center gap-2">
+    <div class="min-w-[12rem] flex-1">
+      <SearchField
+        bind:value={query}
+        placeholder="Поиск по расшифровке"
+        label="Поиск по расшифровке"
+        clearLabel="Очистить поиск"
+        on:keydown={onSearchKeydown}
+      />
+    </div>
+    {#if query}
+      <div class="flex items-center gap-1">
+        <span class="tabular-nums text-xs text-ink-soft">
+          {hits.length ? `${cursor + 1} из ${hits.length}` : "не найдено"}
+        </span>
+        <IconButton
+          label="Предыдущее совпадение"
+          size="sm"
+          disabled={!hits.length}
+          on:click={() => onStep(-1)}
+        >
+          <ChevronUp class="h-4 w-4" />
+        </IconButton>
+        <IconButton
+          label="Следующее совпадение"
+          size="sm"
+          disabled={!hits.length}
+          on:click={() => onStep(1)}
+        >
+          <ChevronDown class="h-4 w-4" />
+        </IconButton>
+      </div>
+    {/if}
+  </div>
+{:else}
+  <div bind:this={root}>
+    {#if query && hits.length >= MAX_HITS}
+      <p class="mb-3 text-xs text-ink-soft">
+        Показаны первые {MAX_HITS} совпадений. Дополните запрос, чтобы сузить поиск.
+      </p>
+    {/if}
+    {#if analysis.segments.length === 0}
+      <div class="max-w-[68ch] text-sm leading-relaxed text-ink">
+        <Highlight text={analysis.transcript} entities={analysis.entities} {hits} current={cursor} />
+      </div>
+    {:else}
+      <ul class="space-y-3">
+        {#each analysis.segments as segment, index (index)}
+          {@const from = segment.offset}
+          {@const to = segment.offset + segment.text.length}
+          {@const inside = hits
+            .map((hit, pos) => ({ ...hit, index: pos }))
+            .filter((hit) => hit.start >= from && hit.end <= to)
+            .map((hit) => ({ start: hit.start - from, end: hit.end - from, index: hit.index }))}
+          {@const segEntities = analysis.entities
+            .filter((ent) => ent.start >= from && ent.end <= to)
+            .map((ent) => ({ ...ent, start: ent.start - from, end: ent.end - from }))}
+          {@const isActive = currentTime >= 0 && currentTime >= segment.start && currentTime <= segment.end}
+          <li class={`grid grid-cols-[96px_1fr] gap-3 rounded-md px-1.5 py-0.5 transition-colors ${isActive ? "bg-surface/70" : ""}`}>
+            <div class="pt-0.5 leading-tight">
+              <div class={`text-xs font-semibold ${segment.label === "Вы" ? "text-accent-text" : "text-ink-soft"}`}>
+                {segment.label || `Спикер ${segment.speaker + 1}`}
+              </div>
+              {#if onSeek}
+                <button
+                  type="button"
+                  title="Перемотать к этой реплике"
+                  class={`mt-0.5 text-xs tabular-nums transition-colors hover:text-accent-text hover:underline ${isActive ? "font-semibold text-accent-text" : "text-ink-faint"}`}
+                  on:click={() => onSeek?.(segment.start)}
+                >
+                  {clock(segment.start)}
+                </button>
+              {:else}
+                <div class="mt-0.5 text-xs tabular-nums text-ink-faint">
+                  {clock(segment.start)}
+                </div>
+              {/if}
+            </div>
+            <div class="max-w-[68ch] text-sm leading-relaxed text-ink">
+              <Highlight text={segment.text} entities={segEntities} hits={inside} current={cursor} />
+            </div>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </div>
+{/if}

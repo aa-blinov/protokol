@@ -54,8 +54,25 @@ class TestPassportSpoken:
     def test_word_nomer_between_series_and_number(self):
         assert covered("Серия 4508 номер 123456") == ["4508 номер 123456"]
 
+    def test_comma_before_nomer_between_series_and_number(self):
+        assert covered("Серия 4508, номер 123456") == ["4508, номер 123456"]
+
     def test_series_and_number_adjacent(self):
         assert covered("паспорт 4508 123456") == ["4508 123456"]
+
+    def test_partial_model_spans_keep_nomer_unmasked(self):
+        text = "Серия 4508 номер 123456"
+        spans = fill_gaps(text, [model(6, 9, "PASSPORT"), model(17, 21, "PASSPORT")], find_candidates(text))
+        assert [text[s.start : s.end] for s in spans] == ["8", "56"]
+
+
+class TestBankAccount:
+    def test_settlement_account_is_masked(self):
+        assert covered("р/с 40702810900000012345") == ["40702810900000012345"]
+        assert covered("расчётный счёт 40702810900000012345") == ["40702810900000012345"]
+
+    def test_bare_20_digits_without_keyword_is_ignored(self):
+        assert covered("идентификатор 40702810900000012345") == []
 
 
 class TestGapFilling:
