@@ -124,29 +124,29 @@
       </div>
     {/if}
 
-    <div class="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
-      <div class="flex items-center gap-2">
+    <div class="flex items-center justify-between gap-3 border-t border-line pt-4">
+      <div class="shrink-0">
         {#if step > 0}
-          <Button variant="quiet" size="md" on:click={() => (step -= 1)}>Назад</Button>
+          <Button variant="secondary" size="md" on:click={() => (step -= 1)}>Назад</Button>
         {:else}
-          <Button variant="quiet" size="md" on:click={onFinish}>Пропустить</Button>
+          <Button variant="secondary" size="md" on:click={onFinish}>Пропустить</Button>
         {/if}
       </div>
 
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center justify-end gap-2">
         {#if step < 2}
           <Button variant="primary" size="md" on:click={() => (step += 1)}>
             <span>Далее</span>
             <ArrowRight class="ml-1 inline h-4 w-4" />
           </Button>
         {:else}
-          <Button variant="secondary" size="md" class="min-w-[168px] justify-center" on:click={() => { onFinish(); onOpenDictation(); }}>
-            Настроить диктовку
+          <Button variant="secondary" size="md" on:click={() => { onFinish(); onOpenDictation(); }}>
+            Диктовка
           </Button>
-          <Button variant="secondary" size="md" class="min-w-[168px] justify-center" on:click={() => { onFinish(); onOpenSettings(); }}>
-            Открыть настройки
+          <Button variant="secondary" size="md" on:click={() => { onFinish(); onOpenSettings(); }}>
+            Настройки
           </Button>
-          <Button variant="primary" size="md" class="min-w-[168px] justify-center" on:click={onFinish}>Начать работу</Button>
+          <Button variant="primary" size="md" on:click={onFinish}>Начать работу</Button>
         {/if}
       </div>
     </div>
