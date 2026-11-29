@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Card, Section, Separator } from "@monos/ui";
+  import { Button, Card, FilterChip, Section, Separator } from "@monos/ui";
   import { Check, Copy } from "lucide-svelte";
   import { onMount } from "svelte";
   import McpClientIcon from "./McpClientIcon.svelte";
@@ -256,42 +256,18 @@
         <p class="mb-3 text-xs text-danger">{mcpError}</p>
       {/if}
       <div class="mb-3 flex flex-wrap gap-1.5 border-b border-line pb-2">
-        <button
-          type="button"
-          class="rounded px-2.5 py-1 text-xs transition-colors {activeTab === 'standard'
-            ? 'bg-accent text-bg font-medium'
-            : 'text-ink-soft hover:bg-surface-2 hover:text-ink'}"
-          on:click={() => (activeTab = "standard")}
-        >
+        <FilterChip class="!text-xs py-1" active={activeTab === "standard"} on:click={() => (activeTab = "standard")}>
           Claude / Cursor / AGY / Windsurf / Gemini
-        </button>
-        <button
-          type="button"
-          class="rounded px-2.5 py-1 text-xs transition-colors {activeTab === 'codex'
-            ? 'bg-accent text-bg font-medium'
-            : 'text-ink-soft hover:bg-surface-2 hover:text-ink'}"
-          on:click={() => (activeTab = "codex")}
-        >
+        </FilterChip>
+        <FilterChip class="!text-xs py-1" active={activeTab === "codex"} on:click={() => (activeTab = "codex")}>
           Codex
-        </button>
-        <button
-          type="button"
-          class="rounded px-2.5 py-1 text-xs transition-colors {activeTab === 'opencode'
-            ? 'bg-accent text-bg font-medium'
-            : 'text-ink-soft hover:bg-surface-2 hover:text-ink'}"
-          on:click={() => (activeTab = "opencode")}
-        >
+        </FilterChip>
+        <FilterChip class="!text-xs py-1" active={activeTab === "opencode"} on:click={() => (activeTab = "opencode")}>
           OpenCode
-        </button>
-        <button
-          type="button"
-          class="rounded px-2.5 py-1 text-xs transition-colors {activeTab === 'vscode'
-            ? 'bg-accent text-bg font-medium'
-            : 'text-ink-soft hover:bg-surface-2 hover:text-ink'}"
-          on:click={() => (activeTab = "vscode")}
-        >
+        </FilterChip>
+        <FilterChip class="!text-xs py-1" active={activeTab === "vscode"} on:click={() => (activeTab = "vscode")}>
           VS Code
-        </button>
+        </FilterChip>
       </div>
       {#if activeTab === "standard"}
         <div class="mb-1.5 text-[11px] text-ink-faint">Команда для Claude Code CLI:</div>
