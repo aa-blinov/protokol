@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Button, Card, Checkbox, Progress, Select, TextField } from "@monos/ui";
   import { BookmarkPlus, Mic, Pause, Play, Square, X } from "lucide-svelte";
-  import { onDestroy, onMount } from "svelte";
+  import { onDestroy, onMount, afterUpdate } from "svelte";
   import type { MeetingNote } from "../../api";
   import { captionLines } from "../format";
   import { listMicrophones, type AudioDeviceOption, type RecorderLevels } from "../recorder";
@@ -30,6 +30,31 @@
   let liveOpen = true;
   let confirmCancel = false;
   let micOptions: AudioDeviceOption[] = [];
+
+  // The captions grow downward inside a fixed-height list, and each new sentence
+  // makes the list taller: without following the tail, the phrase a person is
+  // speaking right now scrolls out of the panel. Following stops as soon as they
+  // scroll up to reread something, so the view never fights the hand.
+  let liveList: HTMLUListElement | null = null;
+  let liveAtBottom = true;
+  let liveSeen = 0;
+  let liveOpenSeen = true;
+
+  function trackLiveScroll(event: Event) {
+    const list = event.currentTarget as HTMLUListElement;
+    liveAtBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 48;
+  }
+
+  afterUpdate(() => {
+    if (!liveList) return;
+    const grew = liveTurns.length !== liveSeen || liveOpen !== liveOpenSeen;
+    liveSeen = liveTurns.length;
+    liveOpenSeen = liveOpen;
+    if (!grew || !liveOpen) return;
+    if (liveAtBottom) {
+      liveList.scrollTop = liveList.scrollHeight;
+    }
+  });
 
   async function refreshDevices() {
     micOptions = await listMicrophones();
@@ -107,24 +132,24 @@
           <Button variant="secondary" size="md" on:click={() => (confirmCancel = false)}>Нет</Button>
         {:else}
           <Button variant="secondary" size="md" on:click={() => (confirmCancel = true)}>
-            <X class="mr-1 inline h-3.5 w-3.5" />
+            <X class="h-3.5 w-3.5" />
             Отмена
           </Button>
           <Button variant="secondary" size="md" on:click={() => (notesOpen = !notesOpen)}>
-            <BookmarkPlus class="mr-1 inline h-3.5 w-3.5" />
+            <BookmarkPlus class="h-3.5 w-3.5" />
             Пометка
           </Button>
           <Button variant="secondary" size="md" on:click={onPauseToggle}>
             {#if paused}
-              <Play class="mr-1.5 inline h-3.5 w-3.5" />
+              <Play class="h-3.5 w-3.5" />
               Продолжить
             {:else}
-              <Pause class="mr-1.5 inline h-3.5 w-3.5" />
+              <Pause class="h-3.5 w-3.5" />
               Пауза
             {/if}
           </Button>
           <Button variant="primary" size="md" on:click={onStop}>
-            <Square class="mr-1.5 inline h-3.5 w-3.5 fill-current" />
+            <Square class="h-3.5 w-3.5 fill-current" />
             Стоп и расшифровать
           </Button>
         {/if}
@@ -184,7 +209,11 @@
           </button>
         </div>
         {#if liveOpen}
-          <ul class="max-h-40 space-y-1.5 overflow-y-auto pr-1 text-xs leading-relaxed text-ink-soft">
+          <ul
+            bind:this={liveList}
+            on:scroll={trackLiveScroll}
+            class="max-h-40 space-y-1.5 overflow-y-auto pr-1 text-xs leading-relaxed text-ink-soft"
+          >
             {#each liveTurns as item, idx (idx)}
               <li class="flex gap-2">
                 <span class="shrink-0 tabular-nums text-ink-faint">{formatClock(item.timeSec)}</span>

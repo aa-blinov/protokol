@@ -35,16 +35,59 @@ export function clock(seconds: number): string {
 // A live caption arrives as one text for a whole twenty-second chunk, and two
 // people talking on the same channel land in it as one paragraph: "…хватит
 // денег. Ну, тут просто…" reads as a single run-on line in a panel meant to be
-// scanned. Each sentence therefore gets its own line, and the break is only
-// taken before a capital letter, a digit or an opening quote, so "т. е." and
-// "GTA 5" stay whole.
-const SENTENCE_BREAK = /(?<=[.!?…])\s+(?=[«"(—–]?[A-ZА-ЯЁ0-9])/;
+// scanned. Each sentence therefore gets its own line.
+//
+// The rule is deliberately timid, because a wrong break is worse than a missed
+// one, and the speech recognizer writes numbers as digits: «в 1830 г. Потом»,
+// «А. С. Пушкин», «руб. 15 марта» must not be torn apart. A break is taken after
+// a stop (with its closing quote or bracket) and a space when the next word
+// starts with a capital, and the word before the stop is neither an initial nor
+// a known abbreviation. A dash always starts a new line.
+//
+// The scan is written by hand rather than as one split: a lookbehind literal
+// would be shorter, but the interface is also served from a container to plain
+// browsers, and any engine older than Safari 16.4 throws on it at parse time,
+// taking the whole bundle down with it.
+const SENTENCE_STOP = /[.!?…]+[»”"')\]]*\s+/g;
+const NEXT_SENTENCE = /^[«"(—–]?[A-ZА-ЯЁ]/;
+const LEADING_DASH = /^[—–-]\s/;
+
+// Units and the usual Russian truncations. Anything else shorter than three
+// letters is treated as an initial.
+const ABBREVIATIONS = new Set([
+  "г", "гг", "стр", "рис", "см", "др", "пр", "руб", "коп", "им", "ул", "тыс",
+  "млн", "млрд", "мин", "сек", "напр", "тов", "проф", "акад", "доц",
+]);
+
+function lastWord(before: string): string {
+  const parts = before.trimEnd().split(/[\s«"'(\[]+/);
+  return (parts[parts.length - 1] ?? "").replace(/[.,!?…]+$/, "");
+}
+
+function endsSentence(line: string, after: string): boolean {
+  if (LEADING_DASH.test(after)) return true;
+  if (!NEXT_SENTENCE.test(after)) return false;
+  const word = lastWord(line);
+  if (word.length === 1) return false; // an initial: «А. С. Пушкин»
+  return !ABBREVIATIONS.has(word.toLowerCase());
+}
 
 export function captionLines(text: string): string[] {
-  return text
-    .split(SENTENCE_BREAK)
-    .map((line) => line.trim())
-    .filter(Boolean);
+  const lines: string[] = [];
+  let start = 0;
+  SENTENCE_STOP.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = SENTENCE_STOP.exec(text)) !== null) {
+    const stopEnd = match.index + match[0].trimEnd().length;
+    const after = text.slice(match.index + match[0].length);
+    if (!endsSentence(text.slice(start, match.index), after)) continue;
+    const line = text.slice(start, stopEnd).trim();
+    if (line) lines.push(line);
+    start = match.index + match[0].length;
+  }
+  const tail = text.slice(start).trim();
+  if (tail) lines.push(tail);
+  return lines;
 }
 
 export function transcriptText(analysis: AnalysisResult): string {
