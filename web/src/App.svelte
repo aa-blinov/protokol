@@ -812,11 +812,11 @@
         on:click={goHome}
       >
         <svg viewBox="0 0 32 32" class="h-6 w-6 shrink-0" role="img" aria-label={PRODUCT_NAME}>
-          <rect width="32" height="32" rx="7" fill="#214e3a" />
-          <rect x="8" y="6" width="16" height="20" rx="2.5" fill="#f6f2eb" />
-          <rect x="11" y="11" width="10" height="2" rx="1" fill="#a19788" />
-          <rect x="11" y="15" width="7" height="2" rx="1" fill="#a19788" />
-          <rect x="11" y="19" width="10" height="3" rx="0.75" fill="#132e23" />
+          <rect width="32" height="32" rx="7" fill="#141414" />
+          <rect x="8" y="6" width="16" height="20" rx="2.5" fill="#ebdbb2" />
+          <rect x="11" y="11" width="10" height="2" rx="1" fill="#7c6f64" />
+          <rect x="11" y="15" width="7" height="2" rx="1" fill="#7c6f64" />
+          <rect x="11" y="19" width="10" height="3" rx="0.75" fill="#141414" />
         </svg>
         <span class="whitespace-nowrap text-sm font-bold tracking-tight text-ink">{PRODUCT_NAME}</span>
       </button>
