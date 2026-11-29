@@ -11,7 +11,7 @@ This file is what you need to work on the project without reading all of it.
 cd api && python3.12 -m venv .venv      # not bare python3: on macOS that is Xcode's 3.9 or 3.10
 .venv/bin/pip install -r requirements.txt
 .venv/bin/pip install pytest            # the tests; requirements.txt does not carry it
-.venv/bin/python -m pytest tests -q     # 491 tests, no network and no model files
+.venv/bin/python -m pytest tests -q     # 559 tests, no network and no model files
 cd ../web && npm install && npm run dev # the interface on :3000, /api is proxied
 cd ../web && npm run build              # the interface the desktop app ships
 cd ../desktop && STTSHKA_PYTHON=python3 npx electron .
@@ -38,9 +38,11 @@ Python 3.11 or newer, Node 18 or newer. Always work inside a venv: pip refuses t
 | `api/policy.py` | The organisation's policy file, read once at start. |
 | `api/licensing.py`, `api/ed25519.py` | The trial, the licence file and its signature. |
 | `api/analysis_cache.py` | The eight cached analyses and the digest that keys them. |
+| `api/diagnostics.py` | Problems with a stage, a hint and redaction; the JSON-lines file, the report, and the resource figures. |
+| `api/presets.py` | The person's own summary focuses, in `presets.json` beside the settings file. |
 | `api/model_store.py` | The on-device models: pinned Hugging Face sources, the verified and resumable download, and delete. |
 | `api/storage.py` | The files written 0600, and the FileVault check. |
-| `api/tests/` | 491 tests in 36 files. Each test gets its own settings folder. |
+| `api/tests/` | 559 tests in 41 files. Each test gets its own settings folder. |
 | `desktop/main.js` | The shell: a free port, the sidecar, the window. |
 | `desktop/build.sh`, `desktop/verify.sh` | The bundle for this platform, and the check that runs on it. |
 | `web/src/` | The Svelte interface (`App.svelte` is the shell and the document). |
@@ -65,6 +67,15 @@ Python 3.11 or newer, Node 18 or newer. Always work inside a venv: pip refuses t
 - **The port changes on every launch.** `desktop/main.js` takes a free port, and Chromium scopes localStorage to the origin including the port. That is why the history lives in `sessions.json` beside the settings file and not in the browser.
 - **`ditto` into an existing bundle appends.** Installing over an old copy leaves files of the previous build inside, and the signature stops passing `codesign --verify`. Remove the old application first.
 - **PyInstaller onedir, not onefile.** A one-file bundle unpacks about 200 MB of native libraries into a temporary directory on every launch.
+- **An edited turn is masked by the API, never by the browser.** `POST /api/retranscript`
+  rebuilds the dialogue from the corrected turns and runs the same rule and model layer over
+  it. Patching the old masked text in the interface would put a hand-typed name on the wire
+  unmasked, which is the one defect this product exists to prevent.
+- **The interface scale is `zoom` on the document, not a larger font size.** Half the type in
+  `web/src` is in rem and half in pixels, and growing only the rem half left the small labels
+  behind at every size above the baseline.
+- **A summary is not rewritten when the transcript is corrected.** The reply came from the
+  text that was sent; the interface says so and offers to run it again.
 - **Do not rename `await fetch(` to `await request(` in `web/src/api.ts`.** A bulk rename once made the wrapper call itself, every request failed, the errors were swallowed and the history came out empty.
 - **The dictation sounds are two values, and `DICTATION_SOUND` is a mirror.**
   The pair lives in `sounds.json` beside the settings file (`api/sounds.py`); the env
