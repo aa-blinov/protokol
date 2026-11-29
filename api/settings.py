@@ -264,6 +264,18 @@ DICTATION_QUIET_HOURS_START_ENV = "DICTATION_QUIET_HOURS_START"
 DICTATION_QUIET_HOURS_END_ENV = "DICTATION_QUIET_HOURS_END"
 DICTATION_PASTE_DELAY_MS_ENV = "DICTATION_PASTE_DELAY_MS"
 START_AT_LOGIN_ENV = "START_AT_LOGIN"
+TEXT_SCALE_ENV = "UI_TEXT_SCALE"
+DICTATION_MAX_SECONDS_ENV = "DICTATION_MAX_SECONDS"
+
+#: The interface scale. 1.0 is the design baseline: below it the small labels
+#: stop being legible, and above 1.75 the type scale no longer fits the cards.
+TEXT_SCALE_MIN = 0.85
+TEXT_SCALE_MAX = 1.75
+
+#: A dictation that runs longer than this was forgotten, not spoken into. Five
+#: minutes is far past any single dictation and short enough that a key stuck
+#: under a palm does not leave an hour of the room on disk.
+DICTATION_MAX_SECONDS_DEFAULT = 300
 
 
 def _save_env_value(env_name: str, value: str) -> None:
@@ -333,12 +345,40 @@ def save_dictation_sound(sound: str) -> None:
     _save_env_value(DICTATION_SOUND_ENV, clean)
 
 
-def current_dictation_mic_id() -> str:
-    return (os.getenv(DICTATION_MIC_ID_ENV, "") or "").strip()
+def current_text_scale() -> float:
+    """The interface scale the person chose, clamped to something usable."""
+    try:
+        value = float(os.getenv(TEXT_SCALE_ENV, "1"))
+    except (TypeError, ValueError):
+        return 1.0
+    return round(min(TEXT_SCALE_MAX, max(TEXT_SCALE_MIN, value)), 2)
+
+
+def save_text_scale(value: float) -> None:
+    clean = round(min(TEXT_SCALE_MAX, max(TEXT_SCALE_MIN, float(value or 1))), 2)
+    _save_env_value(TEXT_SCALE_ENV, f"{clean:g}")
+
+
+def current_dictation_max_seconds() -> int:
+    """How long a dictation may run before it stops itself. Zero means no limit."""
+    raw = (os.getenv(DICTATION_MAX_SECONDS_ENV, str(DICTATION_MAX_SECONDS_DEFAULT)) or "").strip()
+    try:
+        value = int(raw)
+    except ValueError:
+        return DICTATION_MAX_SECONDS_DEFAULT
+    return value if 0 <= value <= 3600 else DICTATION_MAX_SECONDS_DEFAULT
+
+
+def save_dictation_max_seconds(seconds: int) -> None:
+    _save_env_value(DICTATION_MAX_SECONDS_ENV, str(max(0, min(3600, int(seconds or 0)))))
 
 
 def save_dictation_mic_id(mic_id: str) -> None:
     _save_env_value(DICTATION_MIC_ID_ENV, (mic_id or "").strip())
+
+
+def current_dictation_mic_id() -> str:
+    return (os.getenv(DICTATION_MIC_ID_ENV, "") or "").strip()
 
 
 def current_dictation_custom_prompt() -> str:

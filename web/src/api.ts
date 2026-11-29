@@ -33,6 +33,15 @@ declare global {
       onTrayAction: (callback: (action: "start" | "stop") => void) => () => void;
       onCallDetected?: (callback: (appName: string) => void) => () => void;
       onCallEnded?: (callback: (appName: string) => void) => () => void;
+      /** The engine process stopped: one sentence, a detail block and a restart. */
+      onSidecarDown?: (
+        callback: (payload: { message: string; detail: string }) => void,
+      ) => () => void;
+      restartSidecar?: () => void;
+      /** The dictation key is held by another application. */
+      onDictationHotkeyConflict?: (
+        callback: (payload: { hotkey: string; registered: boolean }) => void,
+      ) => () => void;
     };
   }
 }
@@ -385,6 +394,10 @@ export interface SettingsState {
   dictation_paste_delay_ms?: number;
   /** Launch app at login. */
   start_at_login?: boolean;
+  /** Interface scale, 1.0 is the design baseline. */
+  text_scale?: number;
+  /** A dictation stops itself after this many seconds; 0 is no limit. */
+  dictation_max_seconds?: number;
   /** What the organisation fixed on this Mac, if it deployed a policy. */
   policy: PolicyState;
 }
@@ -470,6 +483,7 @@ export async function saveSettings(
   dictationSound: string | null = null,
   dictationMicId: string | null = null,
   dictationCustomPrompt: string | null = null,
+  textScale: number | null = null,
 ): Promise<SettingsResult> {
   const response = await request("/api/settings", {
     method: "POST",
@@ -493,6 +507,7 @@ export async function saveSettings(
       ...(dictationSound !== null ? { dictation_sound: dictationSound } : {}),
       ...(dictationMicId !== null ? { dictation_mic_id: dictationMicId } : {}),
       ...(dictationCustomPrompt !== null ? { dictation_custom_prompt: dictationCustomPrompt } : {}),
+      ...(textScale !== null ? { text_scale: textScale } : {}),
     }),
   });
   if (!response.ok) await toError(response);
@@ -655,11 +670,70 @@ export async function restoreDictation(item: DictationItem): Promise<void> {
   if (!response.ok) await toError(response);
 }
 
-export async function getBackendLogs(): Promise<string[]> {
+/** One thing that went wrong: where, when, and what to do about it. */
+export interface ProblemRecord {
+  ts: string;
+  level: "info" | "warning" | "error";
+  /** The stage of the run: stt, masking, llm, storage... */
+  stage: string;
+  run: string;
+  message: string;
+  hint?: string;
+  error?: string;
+  detail?: string;
+  fields?: Record<string, string>;
+}
+
+export interface ProblemsState {
+  problems: ProblemRecord[];
+  counts: Record<string, number>;
+  /** The log file, for the vendor; never shown as text in the interface. */
+  file: string;
+  folder: string;
+}
+
+/** The records a person can act on, not a tail of log lines. */
+export async function getProblems(): Promise<ProblemsState> {
   const response = await request("/api/logs");
   if (!response.ok) await toError(response);
-  const body = await response.json();
-  return Array.isArray(body?.lines) ? body.lines : [];
+  return response.json();
+}
+
+/** One redacted text block to paste wherever support is being asked. */
+/** Load and footprint, so a slow run can be blamed on the right thing. */
+export interface ResourceState {
+  cores: number;
+  load1: number;
+  load5: number;
+  load15: number;
+  busy_percent: number;
+  rss_mb: number;
+}
+
+export async function getResources(): Promise<ResourceState> {
+  const response = await request("/api/diagnostics/resources");
+  if (!response.ok) await toError(response);
+  return response.json();
+}
+
+/** Whether an address is a server on this machine, asked as it is typed. */
+export interface AddressPrivacy {
+  url: string;
+  local: boolean;
+  valid: boolean;
+  message: string;
+}
+
+export async function checkAddress(address: string): Promise<AddressPrivacy> {
+  const response = await request(`/api/llm/privacy?url=${encodeURIComponent(address)}`);
+  if (!response.ok) await toError(response);
+  return response.json();
+}
+
+export async function getDiagnosticsReport(): Promise<string> {
+  const response = await request("/api/logs/report");
+  if (!response.ok) await toError(response);
+  return response.text();
 }
 
 export async function getHealth(): Promise<HealthState> {

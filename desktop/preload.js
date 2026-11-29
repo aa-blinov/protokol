@@ -51,6 +51,19 @@ contextBridge.exposeInMainWorld("protokolDesktop", {
     ipcRenderer.on("call-detected", handler);
     return () => ipcRenderer.removeListener("call-detected", handler);
   },
+  // The engine under the window stopped, or the dictation key belongs to someone
+  // else. Both are things the person can act on, so both are handed to the page.
+  onSidecarDown: (callback) => {
+    const handler = (_event, payload) => callback(payload);
+    ipcRenderer.on("sidecar-down", handler);
+    return () => ipcRenderer.removeListener("sidecar-down", handler);
+  },
+  restartSidecar: () => ipcRenderer.send("restart-sidecar"),
+  onDictationHotkeyConflict: (callback) => {
+    const handler = (_event, payload) => callback(payload);
+    ipcRenderer.on("dictation-hotkey-conflict", handler);
+    return () => ipcRenderer.removeListener("dictation-hotkey-conflict", handler);
+  },
   onCallEnded: (callback) => {
     const handler = (_event, appName) => callback(appName);
     ipcRenderer.on("call-ended", handler);

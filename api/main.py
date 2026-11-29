@@ -17,10 +17,10 @@ import sys
 import time
 import tomllib
 import uuid
-from collections import deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import Event, Lock, Thread
+from urllib.parse import urlparse
 
 import av
 import httpx
@@ -32,6 +32,7 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 
 import config
 import analysis_cache
+import diagnostics
 import ask as ask_mod
 import calendar_ics
 import licensing
@@ -54,6 +55,12 @@ from rules import fill_gaps, fill_word_gaps, find_candidates, find_word_candidat
 from stt import TARGET_SAMPLE_RATE, Stt
 
 log = logging.getLogger("protokol")
+diagnostics.install()
+
+# A long file pins one core for minutes. When the shell says this process may be
+# nudged back, do it: the person is working in other windows while it runs.
+if os.getenv("PROTOKOL_NICE", "0").strip().lower() in ("1", "true", "yes", "on"):
+    diagnostics.lower_priority(5)
 app = FastAPI(title="STT → PII → OpenRouter", version="0.1.0")
 
 # No CORS middleware on purpose. The interface is served by this same process in
@@ -72,6 +79,37 @@ TOKEN_HEADER = "x-protokol-token"
 # The health check is what the shell polls before it has a window to hand a token
 # to, and it says nothing about the recordings.
 TOKEN_EXEMPT = ("/api/health",)
+
+
+@app.middleware("http")
+async def _record_failures(request: Request, call_next):
+    """A 5xx is a defect; it goes into the problem log with the where and the why."""
+    diagnostics.enter_stage("http")
+    started = diagnostics.now()
+    try:
+        response = await call_next(request)
+    except Exception as error:  # noqa: BLE001 - the record is the point
+        diagnostics.error(
+            f"{request.method} {request.url.path} — необработанная ошибка",
+            error=error,
+            hint="Откройте «Настройки» → «Диагностика» и приложите отчёт.",
+            fields={"method": request.method, "path": request.url.path},
+        )
+        raise
+    elapsed = (diagnostics.now() - started) * 1000
+    if response.status_code >= 500:
+        diagnostics.error(
+            f"{request.method} {request.url.path} — {response.status_code}",
+            hint="Это сбой приложения, а не ваша ошибка. Приложите отчёт из «Диагностики».",
+            fields={"method": request.method, "path": request.url.path, "ms": round(elapsed)},
+        )
+    elif elapsed > 15000:
+        diagnostics.warning(
+            f"{request.method} {request.url.path} — {elapsed / 1000:.1f} с",
+            hint="Долгая операция. Если это повторяется, проверьте размер записи и модель.",
+            fields={"path": request.url.path},
+        )
+    return response
 
 
 @app.middleware("http")
@@ -320,6 +358,8 @@ def _settings_state() -> schemas.SettingsState:
         dictation_quiet_hours_end=settings.dictation_quiet_hours_end(),
         dictation_paste_delay_ms=settings.dictation_paste_delay_ms(),
         start_at_login=settings.start_at_login(),
+        text_scale=settings.current_text_scale(),
+        dictation_max_seconds=settings.current_dictation_max_seconds(),
         policy=_policy_state(),
     )
 
@@ -337,6 +377,7 @@ def _policy_state() -> schemas.PolicyState:
 
 
 def _licensed() -> None:
+    diagnostics.enter_stage("licence")
     """Transcription and summaries stop when the trial is over and no licence is installed."""
     if not config.LICENSING_ENABLED:
         return
@@ -490,6 +531,7 @@ def _migrate_session(session: dict) -> dict:
 @app.put("/api/sessions")
 def write_sessions(payload: list[dict]) -> dict[str, int]:
     """Replace the stored history. Written whole, so a crash cannot truncate it."""
+    diagnostics.enter_stage("storage")
     kept = _within_retention(payload[:50])
     storage.write_private(_sessions_path(), json.dumps(kept, ensure_ascii=False))
     # A recording that left the history takes its transcript off the disk with it.
@@ -633,6 +675,10 @@ def update_settings(request: schemas.SettingsUpdate) -> schemas.SettingsResult:
         settings.save_dictation_paste_delay_ms(request.dictation_paste_delay_ms)
     if request.start_at_login is not None:
         settings.save_start_at_login(request.start_at_login)
+    if request.text_scale is not None:
+        settings.save_text_scale(request.text_scale)
+    if request.dictation_max_seconds is not None:
+        settings.save_dictation_max_seconds(request.dictation_max_seconds)
     detail = "Сохранено" if not key else "Ключ проверен и сохранён"
     return schemas.SettingsResult(ok=True, detail=detail, settings=_settings_state())
 
@@ -1116,6 +1162,7 @@ def cancel_local_models() -> dict:
 
 @app.delete("/api/local-models/{model_id}")
 def delete_local_model(model_id: str) -> dict:
+    diagnostics.enter_stage("models")
     # A model that is loaded keeps its files open; removing them now would leave the
     # app half-working until a restart, so the request waits for the person to restart.
     active_stt = settings.current_stt_model()
@@ -1223,6 +1270,7 @@ def _apply_dictation_preset(raw_text: str, preset: str) -> str:
         instruction = _DICTATION_PRESETS.get(preset)
     if not instruction or not raw_text.strip():
         return raw_text
+    diagnostics.enter_stage("llm")
     try:
         client = get_llm()
         if masking_required():
@@ -1322,6 +1370,7 @@ def clear_dictations() -> dict:
 @app.get("/api/sounds")
 def read_sounds() -> dict:
     """The sets, the files of the person's own, and the pair in force."""
+    diagnostics.enter_stage("sounds")
     return sounds.state_out()
 
 
@@ -1350,6 +1399,7 @@ def save_sound_cue(payload: dict) -> dict:
 @app.post("/api/sounds/upload")
 def upload_sound(file: UploadFile = File(...)) -> dict:
     """Keep a WAV of the person's own beside the settings file."""
+    diagnostics.enter_stage("sounds")
     data = file.file.read(sounds.MAX_UPLOAD_BYTES + 1)
     try:
         return sounds.add_custom(file.filename or "", data)
@@ -1375,25 +1425,62 @@ def delete_sound(name: str) -> dict:
     return sounds.state_out()
 
 
-_log_ring: deque[str] = deque(maxlen=300)
-
-
-class _RingLogHandler(logging.Handler):
-    def emit(self, record: logging.LogRecord) -> None:
-        try:
-            _log_ring.append(self.format(record))
-        except Exception:
-            pass
-
-
-_ring_handler = _RingLogHandler()
-_ring_handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s", "%H:%M:%S"))
-logging.getLogger().addHandler(_ring_handler)
-
-
 @app.get("/api/logs")
-def backend_logs() -> dict:
-    return {"lines": list(_log_ring)}
+def read_problems() -> dict:
+    """What went wrong and what to do, not a tail of log lines.
+
+    The file holds the chatter and is rotated; this holds the records a person can
+    act on, with the stage they came from and the run they belong to.
+    """
+    return diagnostics.snapshot()
+
+
+@app.get("/api/diagnostics/resources")
+def read_resources() -> dict:
+    """Load and footprint, for the diagnostics block.
+
+    A slow run is usually the machine, and the interface can say so instead of
+    leaving the person to guess why the same file took twice as long today.
+    """
+    return diagnostics.resources()
+
+
+@app.get("/api/llm/privacy")
+def llm_privacy(url: str = "") -> dict:
+    """Is this address a server on this machine, and does it look like one at all.
+
+    The status line under the address field asks this on every keystroke: a typo
+    in a host name used to surface only when a whole transcription had already run.
+    """
+    raw = (url or "").strip() or settings.current_base_url()
+    parsed = urlparse(raw if "//" in raw else f"//{raw}")
+    host = (parsed.hostname or "").lower()
+    local = settings.is_local_llm(raw)
+    if not raw:
+        return {"url": raw, "local": False, "valid": False, "message": "Адрес не задан"}
+    if not host or (not parsed.port and "." not in host and not local):
+        return {"url": raw, "local": local, "valid": False, "message": "Это не похоже на адрес сервера"}
+    if parsed.scheme and parsed.scheme not in ("http", "https"):
+        return {"url": raw, "local": local, "valid": False, "message": "Поддерживаются только http и https"}
+    if local:
+        return {
+            "url": raw,
+            "local": True,
+            "valid": True,
+            "message": "Локальный сервер: запрос не уходит из машины",
+        }
+    return {
+        "url": raw,
+        "local": False,
+        "valid": True,
+        "message": "Внешний сервис: уходит только маскированный текст",
+    }
+
+
+@app.get("/api/logs/report")
+def read_report() -> Response:
+    """One redacted text block to paste wherever support is being asked."""
+    return Response(content=diagnostics.report(), media_type="text/plain; charset=utf-8")
 
 
 @app.get("/api/health")
@@ -1755,6 +1842,7 @@ async def analyse(
     suffix = _suffix(file.filename)
 
     def stream():
+        diagnostics.enter_stage("stt")
         try:
             for stage, pct, message, payload in _analyse(
                 audio, suffix, speakers, diarize, dual_channel=dual_channel, diarize_mic=diarize_mic
@@ -1774,6 +1862,7 @@ async def analyse(
 @app.post("/api/summarize", response_model=schemas.SummarizeResult)
 def summarize(request: schemas.SummarizeRequest) -> schemas.SummarizeResult:
     """The summary alone, over an already-analysed recording."""
+    diagnostics.enter_stage("llm")
     _licensed()
     cached = analysis_cache.get(request.cache_key)
     # The cache is bounded at eight entries, so a recording analysed last week is
@@ -1911,6 +2000,7 @@ async def process(
             diarizer = get_diarizer()
             segments: list[schemas.SpeakerSegment] = []
             if diarizer is not None:
+                diagnostics.enter_stage("diarization")
                 yield _line("diarize", 20, "Определение говорящих")
                 diarize_started = time.perf_counter()
                 turns = diarizer.diarize(samples)
@@ -1951,6 +2041,7 @@ async def process(
                 return
 
             started = time.perf_counter()
+            diagnostics.enter_stage("masking")
             yield _line("mask", 45, "Маскирование персональных данных")
             result = mask(text, _spans(text))
             timings["mask"] = round(time.perf_counter() - started, 2)

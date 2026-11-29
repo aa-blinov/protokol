@@ -24,6 +24,11 @@ const HEALTH_PATH = "/api/health";
 let sidecar = null;
 let sidecarPort = null;
 let sidecarLog = "";
+// The process whose exit still matters. A sidecar we killed ourselves during a
+// restart must not be reported as a crash.
+let currentSidecar = null;
+let restarting = false;
+let quitting = false;
 let mainWindow = null;
 let dictationOverlay = null;
 let tray = null;
@@ -389,17 +394,38 @@ function registerDictationHotkey(nextHotkey, nextMode = dictationMode) {
   dictationMode = modeClean;
 
   if (modeClean === "hold" && startKeymon(clean)) {
+    reportHotkey(clean, true);
     updateTrayMenu();
     return;
   }
+  let registered = false;
   try {
-    globalShortcut.register(clean, () => {
+    // register returns false when another application already owns the accelerator,
+    // and it does not throw. Ignoring the answer left the person with a hotkey the
+    // settings screen showed as active and a key that did nothing in the call they
+    // were taking.
+    registered = globalShortcut.register(clean, () => {
       void triggerDictation("toggle");
     });
   } catch {
-    /* ignore invalid accelerator */
+    /* an accelerator Chromium cannot parse is a conflict too */
   }
+  reportHotkey(clean, registered);
   updateTrayMenu();
+}
+
+/** Tell the window whether the dictation key is ours, so it can say so. */
+function reportHotkey(hotkey, registered) {
+  try {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("dictation-hotkey-conflict", {
+        hotkey,
+        registered: Boolean(registered),
+      });
+    }
+  } catch {
+    /* the window may be reloading */
+  }
 }
 
 function applyStartAtLogin(enabled) {
@@ -520,6 +546,9 @@ function sidecarEnv(port) {
     HOST: "127.0.0.1",
     PORT: String(port),
     PROTOKOL_VERSION: app.getVersion(),
+    // Long files pin one core for minutes. The window and whatever the person is
+    // doing beside it should keep their turn, so the sidecar runs a little lower.
+    PROTOKOL_NICE: "1",
     // The sidecar is a child of this process; if this process is killed with -9 the
     // child would keep serving on a port nobody owns, so it is told whose it is.
     PROTOKOL_PARENT_PID: String(process.pid),
@@ -576,6 +605,35 @@ function migrateLegacyEnv(target) {
   }
 }
 
+/** One sentence and a button, instead of an error box and a quit. */
+function reportSidecarDown(message) {
+  const detail = sidecarLog
+    .split("\n")
+    .filter((line) => line.trim())
+    .slice(-12)
+    .join("\n");
+  try {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("sidecar-down", { message, detail });
+    }
+  } catch {
+    /* the window may already be gone */
+  }
+}
+
+async function restartSidecar() {
+  if (restarting) return;
+  restarting = true;
+  try {
+    stopSidecar();
+    await createWindow();
+  } catch (error) {
+    reportSidecarDown(`Перезапуск не удался: ${error.message}`);
+  } finally {
+    restarting = false;
+  }
+}
+
 function stopSidecar() {
   if (sidecar && sidecar.exitCode === null) {
     const dying = sidecar;
@@ -602,30 +660,48 @@ async function createWindow() {
   sidecar.stdout.on("data", record);
   sidecar.stderr.on("data", record);
   sidecar.on("exit", (code) => {
-    if (code !== 0 && code !== null) {
-      dialog.showErrorBox("Сервер обработки завершился", `Код ${code}\n\n${sidecarLog.slice(-2000)}`);
-    }
+    const dying = sidecar;
     sidecar = null;
-    app.quit();
+    if (quitting || dying !== currentSidecar) return;
+    // The process that does the work is gone but the window is still up: every
+    // request from here on fails, and an error box followed by a quit took the
+    // history and the open transcript down with it. Say what happened and offer
+    // the restart instead.
+    reportSidecarDown(
+      code === 0 || code === null
+        ? "Обработка остановилась сама."
+        : `Обработка остановилась с кодом ${code}.`,
+    );
   });
+  currentSidecar = sidecar;
 
   try {
     await waitForHealth(port, STARTUP_TIMEOUT_MS);
   } catch (error) {
     stopSidecar();
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      reportSidecarDown(`Обработка не запустилась: ${error.message}`);
+      return;
+    }
     dialog.showErrorBox("Не удалось запустить обработку", `${error.message}\n\n${sidecarLog.slice(-2000)}`);
     app.quit();
-    return;
   }
 
   sidecarPort = port;
   console.log(`[protokol] sidecar ready on http://127.0.0.1:${port}`);
-  await openMainWindow(port);
+  await openMainWindow(port, { reload: true });
 }
 
-async function openMainWindow(port) {
-  if (mainWindow && !mainWindow.isDestroyed()) {
+async function openMainWindow(port, { reload = false } = {}) {
+  if (mainWindow && !mainWindow.isDestroyed() && !reload) {
     focusMainWindow();
+    return;
+  }
+  if (mainWindow && !mainWindow.isDestroyed() && reload) {
+    // Restarting the engine means a new port and a new token, so the page has to
+    // be loaded again rather than focused.
+    await mainWindow.loadURL(`${`http://127.0.0.1:${port}`}/?token=${encodeURIComponent(apiToken)}`);
+    syncDictationFromSidecar(port);
     return;
   }
   const origin = `http://127.0.0.1:${port}`;
@@ -701,6 +777,7 @@ app.on("activate", () => {
 });
 
 app.on("before-quit", () => {
+  quitting = true;
   stopKeymon();
   globalShortcut.unregisterAll();
   stopSidecar();
@@ -781,6 +858,10 @@ app.whenReady().then(() => {
     if (cfg && typeof cfg.startAtLogin === "boolean") {
       applyStartAtLogin(cfg.startAtLogin);
     }
+  });
+
+  ipcMain.on("restart-sidecar", () => {
+    void restartSidecar();
   });
 
   ipcMain.on("open-accessibility-settings", () => {

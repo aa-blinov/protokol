@@ -124,6 +124,8 @@ class SettingsState(BaseModel):
     dictation_quiet_hours_end: str = Field(default="08:00", description="Quiet hours end (HH:MM)")
     dictation_paste_delay_ms: int = Field(default=50, description="Delay before Cmd+V paste simulation (ms)")
     start_at_login: bool = Field(default=False, description="Launch app at login")
+    text_scale: float = Field(default=1.0, description="Interface scale, 1.0 is the design baseline")
+    dictation_max_seconds: int = Field(default=300, description="A dictation stops itself after this long; 0 is no limit")
     policy: PolicyState = Field(default_factory=PolicyState, description="What the organisation fixed")
 
 
@@ -160,6 +162,8 @@ class SettingsUpdate(BaseModel):
     dictation_quiet_hours_end: str | None = Field(default=None, description="Quiet hours end (HH:MM)")
     dictation_paste_delay_ms: int | None = Field(default=None, ge=0, le=1000, description="Delay before Cmd+V paste (ms)")
     start_at_login: bool | None = Field(default=None, description="Launch app at login")
+    text_scale: float | None = Field(default=None, ge=0.85, le=1.75, description="Interface scale, 1.0 is the design baseline")
+    dictation_max_seconds: int | None = Field(default=None, ge=0, le=3600, description="A dictation stops itself after this long; 0 is no limit")
 
 
 class SettingsResult(BaseModel):

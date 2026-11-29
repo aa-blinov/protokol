@@ -172,6 +172,26 @@
     toast({ title: "Диктовка восстановлена", tone: "success" });
   }
 
+  /** Every meeting in one file: the archive someone keeps, not one card at a time. */
+  function exportSessions(format: "md" | "json") {
+    const items = sessions.filter((session) => session.id);
+    if (items.length === 0) return;
+    const labels = Object.fromEntries((settings?.presets ?? []).map((item) => [item.key, item.label]));
+    const content =
+      format === "json"
+        ? JSON.stringify(items, null, 2)
+        : items.map((session) => buildMarkdownReport(session, labels)).join("\n\n---\n\n");
+    const blob = new Blob([content], {
+      type: format === "json" ? "application/json;charset=utf-8" : "text/markdown;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `protokol-history-${new Date().toISOString().slice(0, 10)}.${format}`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   function exportDictations(format: "txt" | "json") {
     if (dictations.length === 0) return;
     const content =
@@ -210,6 +230,25 @@
   let dragDepth = 0;
 
   let settings: SettingsState | null = null;
+
+  // The interface scale is a zoom, not a font size: half the type here is laid out
+  // in rem and half in pixels, and growing only the rem half leaves the small
+  // labels behind at every size above the baseline.
+  // Previewed at once and saved with the rest, so the choice is visible before it
+  // is committed: `pendingScale` is what the chips set, the settings value is what
+  // the file holds.
+  let pendingScale: number | null = null;
+  $: applyTextScale(pendingScale ?? settings?.text_scale ?? 1);
+  function applyTextScale(scale: number) {
+    if (typeof document === "undefined") return;
+    const clean = Math.min(1.75, Math.max(0.85, Number(scale) || 1));
+    document.documentElement.style.setProperty("zoom", String(clean));
+  }
+
+  // The engine under the window stopped. The window stays: the history and the
+  // open transcript are already on screen, and quitting took them down with it.
+  let engineDown: { message: string; detail: string } | null = null;
+  let engineRestarting = false;
   let preset = "";
   let shownMode: string | null = null;
   let settingsOpen = false;
@@ -476,6 +515,36 @@
       localModels = await getLocalModels();
     } catch {
       localModels = null;
+    }
+  }
+
+  // Dropped files wait their turn instead of being dropped on the floor: dropping
+  // two recordings quickly is the normal way to use this, and the second one used
+  // to be thrown away by the `busy` check below.
+  let fileQueue: Array<{ file: File; dualChannel: boolean; diarizeMic: boolean }> = [];
+  let queueRunning = false;
+
+  function enqueue(file: File, dualChannel = false, diarizeMic = false) {
+    fileQueue = [...fileQueue, { file, dualChannel, diarizeMic }];
+    void runQueue();
+  }
+
+  function cancelQueued(index: number) {
+    fileQueue = fileQueue.filter((_, i) => i !== index);
+  }
+
+  async function runQueue() {
+    if (queueRunning) return;
+    queueRunning = true;
+    try {
+      while (fileQueue.length > 0) {
+        if (recording) break;
+        const [next, ...rest] = fileQueue;
+        fileQueue = rest;
+        await analyse(next.file, next.dualChannel, next.diarizeMic);
+      }
+    } finally {
+      queueRunning = false;
     }
   }
 
@@ -881,16 +950,17 @@
     event.preventDefault();
     dragDepth = 0;
     dragging = false;
-    if (busy !== "none" || recording) return;
-    const file = event.dataTransfer?.files?.[0];
-    if (file) void analyse(file);
+    if (recording) return;
+    const files = Array.from(event.dataTransfer?.files ?? []);
+    for (const file of files) enqueue(file);
   }
 
   function onFileSelected(event: Event) {
     const input = event.currentTarget as HTMLInputElement;
-    const file = input.files?.[0];
+    const files = Array.from(input.files ?? []);
     input.value = "";
-    if (file && busy === "none" && !recording) void analyse(file);
+    if (recording || files.length === 0) return;
+    for (const file of files) enqueue(file);
   }
 
   function onRenameKey(id: string, event: KeyboardEvent) {
@@ -989,6 +1059,7 @@
 
   let unsubDictation: (() => void) | undefined;
   let unsubOpenFile: (() => void) | undefined;
+  let unsubSidecarDown: (() => void) | undefined;
 
   onMount(async () => {
     if (isDictationOverlay) return;
@@ -996,10 +1067,14 @@
     unsubDictation = window.protokolDesktop?.onDictationUpdated?.(() => {
       void refreshDictations();
     });
+    unsubSidecarDown = window.protokolDesktop?.onSidecarDown?.((payload) => {
+      engineDown = payload;
+      engineRestarting = false;
+    });
     unsubOpenFile = window.protokolDesktop?.onOpenAudioFile?.((payload) => {
       if (!payload?.name || !payload?.bytes) return;
       const file = new File([new Uint8Array(payload.bytes)], payload.name);
-      if (busy === "none" && !recording) void analyse(file);
+      if (!recording) enqueue(file);
     });
     if (typeof window !== "undefined" && window.matchMedia) {
       const mq = window.matchMedia("(prefers-color-scheme: dark)");
@@ -1072,7 +1147,18 @@
     unsubSystemTheme?.();
     unsubDictation?.();
     unsubOpenFile?.();
+    unsubSidecarDown?.();
   });
+
+  function restartEngine() {
+    engineRestarting = true;
+    window.protokolDesktop?.restartSidecar?.();
+    // No reply means no shell to ask: say so rather than spin forever.
+    if (!window.protokolDesktop?.restartSidecar) {
+      engineRestarting = false;
+      engineDown = { message: "Перезапуск доступен только в приложении", detail: "" };
+    }
+  }
 
   async function pushToS3() {
     if (!current || !settings) return;
@@ -1296,6 +1382,7 @@
         bind:this={fileInput}
         type="file"
         accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac,.mp4"
+        multiple
         class="hidden"
         on:change={onFileSelected}
       />
@@ -1316,7 +1403,9 @@
             onSaved={(saved) => {
               settings = saved;
               preset = saved.preset;
+              pendingScale = null;
             }}
+            onTextScaleChange={(scale) => (pendingScale = scale)}
             onModelsChanged={() => void refreshModels()}
             onS3Saved={(saved) => (s3State = saved)}
             {themeMode}
@@ -1513,15 +1602,41 @@
                   </div>
                   <button
                     type="button"
-                    disabled={busy !== "none" || recording}
+                    disabled={recording}
                     on:click={() => fileInput?.click()}
                     class="flex w-full flex-col items-center justify-center gap-1.5 rounded-md border border-dashed border-line-strong bg-canvas/50 px-4 py-6 text-center transition-colors hover:border-ink-soft hover:bg-canvas disabled:opacity-50"
                   >
-                    <span class="text-sm font-bold text-ink">Выбрать аудиофайл</span>
+                    <span class="text-sm font-bold text-ink">Выбрать аудиофайлы</span>
                     <span class="text-xs text-ink-soft">
-                      или перетащите WAV, MP3, M4A, OGG, FLAC, MP4 сюда
+                      или перетащите WAV, MP3, M4A, OGG, FLAC, MP4 сюда — можно несколько сразу
                     </span>
                   </button>
+
+                  {#if fileQueue.length > 0}
+                    <div class="rounded-md border border-line bg-canvas px-3 py-2">
+                      <p class="text-xs font-semibold uppercase tracking-wider text-ink-faint">
+                        В очереди: {fileQueue.length}
+                      </p>
+                      <ul class="mt-1 space-y-1">
+                        {#each fileQueue as item, index (item.file.name + index)}
+                          <li class="flex items-center justify-between gap-2 text-xs text-ink-soft">
+                            <span class="min-w-0 flex-1 truncate">{item.file.name}</span>
+                            <button
+                              type="button"
+                              aria-label="Убрать из очереди: {item.file.name}"
+                              class="text-ink-faint transition-colors hover:text-ink"
+                              on:click={() => cancelQueued(index)}
+                            >
+                              Убрать
+                            </button>
+                          </li>
+                        {/each}
+                      </ul>
+                      <p class="mt-1 text-[11px] text-ink-faint">
+                        Разбор идёт по одному файлу; следующие начнутся сами.
+                      </p>
+                    </div>
+                  {/if}
                   <div class="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs text-ink-soft">
                     <label for="diarize-cb" class="flex cursor-pointer items-center gap-2">
                       <Checkbox id="diarize-cb" bind:checked={separate} disabled={!speakersReady} ariaLabel="Разделять говорящих" />
@@ -1772,6 +1887,12 @@
                   <span class="text-xs tabular-nums text-ink-faint">
                     {visibleSessions.length} {pluralRu(visibleSessions.length, "запись", "записи", "записей")}
                   </span>
+                  <Button variant="secondary" size="sm" on:click={() => exportSessions("md")}>
+                    Экспорт всех .md
+                  </Button>
+                  <Button variant="secondary" size="sm" on:click={() => exportSessions("json")}>
+                    JSON
+                  </Button>
                 {/if}
               </div>
             </header>
@@ -2625,6 +2746,45 @@
   </div>
   {/if}
 </div>
+
+{#if engineDown && !isDictationOverlay}
+  <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+    <Card padding="lg" class="w-full max-w-lg space-y-4">
+      <div class="space-y-1">
+        <h2 class="text-lg font-bold text-ink">Движок обработки остановился</h2>
+        <p class="text-sm text-ink-soft">
+          {engineDown.message}
+        </p>
+        <p class="text-sm text-ink-soft">
+          Записи и расшифровки на диске целы. Перезапуск поднимает обработку снова — на том же
+          месте, с теми же настройками.
+        </p>
+      </div>
+      {#if engineDown.detail}
+        <details class="rounded-md border border-line bg-canvas px-3 py-2">
+          <summary class="cursor-pointer text-xs font-semibold uppercase tracking-wider text-ink-faint">
+            Что сказал движок
+          </summary>
+          <pre class="mt-2 max-h-40 overflow-auto whitespace-pre-wrap text-[11px] leading-relaxed text-ink-soft">{engineDown.detail}</pre>
+        </details>
+      {/if}
+      <div class="flex flex-wrap justify-end gap-2">
+        <Button variant="secondary" size="md" on:click={() => (engineDown = null)}>
+          Позже
+        </Button>
+        <Button
+          variant="primary"
+          size="md"
+          loading={engineRestarting}
+          disabled={engineRestarting}
+          on:click={restartEngine}
+        >
+          {engineRestarting ? "Перезапускаем…" : "Перезапустить"}
+        </Button>
+      </div>
+    </Card>
+  </div>
+{/if}
 
 <Toaster />
 {/if}

@@ -1,12 +1,15 @@
 <script lang="ts">
-  import { Button, Checkbox, FilterChip, Modal, Notice, NumberField, RadioGroup, Section, Select, Separator, TextArea, TextField } from "@monos/ui";
+  import { Badge, Button, Checkbox, FilterChip, Modal, Notice, NumberField, RadioGroup, Section, Select, Separator, TextArea, TextField } from "@monos/ui";
   import { onMount } from "svelte";
   import PermissionsStatus from "./PermissionsStatus.svelte";
   import {
     activateLicence,
     downloadLocalGguf,
-    getBackendLogs,
+    checkAddress,
+    getDiagnosticsReport,
+    getProblems,
     getHealth,
+    getResources,
     getLocalLlmRunner,
     getModels,
     getS3,
@@ -18,14 +21,18 @@
     stopLocalLlmRunner,
     testS3,
     verifyKey,
+    type AddressPrivacy,
     type HealthState,
+    type ResourceState,
     type LocalLlmProvider,
     type LocalLlmRunnerStatus,
     type ModelInfo,
+    type ProblemsState,
     type S3State,
     type SettingsState,
   } from "../../api";
   import LocalModels from "./LocalModels.svelte";
+  import { pluralRu } from "../format";
 
   export let initialState: SettingsState | null = null;
   export let initialS3: S3State | null = null;
@@ -35,11 +42,21 @@
   /** The theme is not part of this form: it applies the moment it is chosen. */
   export let themeMode: "system" | "light" | "dark" = "system";
   export let onThemeChange: (mode: "system" | "light" | "dark") => void = () => {};
+  export let onTextScaleChange: (scale: number) => void = () => {};
 
   const THEME_OPTIONS = [
     { value: "system" as const, label: "Системная" },
     { value: "light" as const, label: "Светлая" },
     { value: "dark" as const, label: "Тёмная" },
+  ];
+
+  const SCALE_OPTIONS = [
+    { value: 0.9, label: "Мельче" },
+    { value: 1, label: "Обычный" },
+    { value: 1.15, label: "Крупнее" },
+    { value: 1.3, label: "Крупно" },
+    { value: 1.5, label: "Очень крупно" },
+    { value: 1.75, label: "Максимум" },
   ];
 
   const OPENROUTER_URL = "https://openrouter.ai/api/v1";
@@ -66,26 +83,98 @@
   let calendarIcsUrl = initialState?.calendar_ics_url ?? "";
   let mcpAllowWrite = initialState?.mcp_allow_write ?? false;
   let startAtLogin = initialState?.start_at_login ?? false;
+  // 1.0 is the design baseline. The scale is a zoom of the whole interface, so a
+  // person who moved the display further away gets bigger everything, not only
+  // bigger paragraphs.
+  let textScale = initialState?.text_scale ?? 1;
 
-  let logsOpen = false;
-  let logsLoading = false;
-  let logsText = "";
-
-  async function openLogs() {
-    logsOpen = true;
-    logsLoading = true;
-    try {
-      const [backend, desktop] = await Promise.all([
-        getBackendLogs().catch(() => []),
-        window.protokolDesktop?.getDesktopLogs?.().catch(() => "") ?? Promise.resolve(""),
-      ]);
-      const parts: string[] = [];
-      if (backend.length) parts.push("=== Backend API ===\n" + backend.join("\n"));
-      if (desktop && desktop.trim()) parts.push("=== Desktop / Sidecar ===\n" + desktop.trim());
-      logsText = parts.join("\n\n") || "Логов пока нет.";
-    } finally {
-      logsLoading = false;
+  // The address is judged as it is typed. A typo in the host used to surface only
+  // after a whole transcription had already been recorded and masked.
+  let addressInfo: AddressPrivacy | null = null;
+  let addressTimer: ReturnType<typeof setTimeout> | undefined;
+  $: scheduleAddressCheck(effectiveUrl, providerMode);
+  function scheduleAddressCheck(url: string, mode: string) {
+    clearTimeout(addressTimer);
+    if (mode !== "custom") {
+      addressInfo = null;
+      return;
     }
+    addressTimer = setTimeout(() => {
+      void checkAddress(url)
+        .then((info) => (addressInfo = info))
+        .catch(() => (addressInfo = null));
+    }, 450);
+  }
+
+  // What the machine is doing while a file takes longer than yesterday.
+  let resources: ResourceState | null = null;
+  $: if (problemsOpen) void loadResources();
+
+  // Diagnostics are problems and their causes, not a log tail: a wall of lines is
+  // unreadable to the person reading it and shows whatever the last line happened
+  // to contain. The file is still written, rotated and redacted, for the report.
+  let problems: ProblemsState | null = null;
+  let problemsLoading = false;
+  let problemsOpen = false;
+  let reportBusy = false;
+
+  const STAGE_LABELS: Record<string, string> = {
+    app: "приложение",
+    http: "запросы",
+    stt: "распознавание",
+    diarization: "говорящие",
+    masking: "маскирование",
+    llm: "модель",
+    cache: "кэш",
+    storage: "файлы",
+    models: "модели",
+    licence: "лицензия",
+    sounds: "звуки",
+    mcp: "MCP",
+    desktop: "оболочка",
+  };
+
+  async function loadProblems() {
+    problemsLoading = true;
+    try {
+      problems = await getProblems();
+    } catch {
+      problems = null;
+    } finally {
+      problemsLoading = false;
+    }
+  }
+
+  async function loadResources() {
+    try {
+      resources = await getResources();
+    } catch {
+      resources = null;
+    }
+  }
+
+  async function copyReport() {
+    reportBusy = true;
+    try {
+      const report = await getDiagnosticsReport();
+      await navigator.clipboard.writeText(report);
+      status = "Отчёт скопирован — его можно отправить как есть";
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    } finally {
+      reportBusy = false;
+    }
+  }
+
+  function stageLabel(stage: string): string {
+    return STAGE_LABELS[stage] ?? stage;
+  }
+
+  function problemTime(ts: string): string {
+    const date = new Date(ts);
+    return Number.isNaN(date.getTime())
+      ? ts
+      : date.toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
   }
 
   let saving = false;
@@ -139,6 +228,7 @@
       calendarIcsUrl = loaded.calendar_ics_url ?? "";
       mcpAllowWrite = loaded.mcp_allow_write ?? false;
       startAtLogin = loaded.start_at_login ?? false;
+      textScale = loaded.text_scale ?? 1;
       if (loaded.has_key) {
         models = await getModels().catch(() => []);
       }
@@ -199,9 +289,14 @@
         null,
         null,
         startAtLogin,
+        null,
+        null,
+        null,
+        textScale,
       );
       window.protokolDesktop?.setDictationConfig?.({ startAtLogin });
       state = res.settings;
+      textScale = res.settings.text_scale ?? textScale;
       key = "";
       if (s3Dirty()) {
         const savedS3 = await saveS3({
@@ -412,6 +507,16 @@
                   Найти локальную LLM
                 </Button>
               </div>
+              {#if addressInfo}
+                <p class="text-xs {addressInfo.valid ? 'text-ink-soft' : 'text-danger'}">
+                  {#if addressInfo.local && addressInfo.valid}
+                    <Badge tone="success">локальный сервер</Badge>
+                  {:else if addressInfo.valid}
+                    <Badge tone="warning">внешний сервис</Badge>
+                  {/if}
+                  {addressInfo.message}
+                </p>
+              {/if}
               {#if localProviders.length > 0}
                 <div class="flex flex-wrap gap-1.5 text-xs">
                   {#each localProviders as lp (lp.base_url)}
@@ -649,6 +754,27 @@
               Чтобы быстрая диктовка по горячей клавише всегда работала в фоне.
             </p>
           </div>
+          <div>
+            <span class="mb-1.5 block text-sm text-ink">Размер интерфейса</span>
+            <div class="flex flex-wrap gap-2">
+              {#each SCALE_OPTIONS as option (option.value)}
+                <FilterChip
+                  active={textScale === option.value}
+                  on:click={() => {
+                    textScale = option.value;
+                    onTextScaleChange(option.value);
+                  }}
+                >
+                  {option.label}
+                </FilterChip>
+              {/each}
+            </div>
+            <p class="mt-1 text-xs text-ink-faint">
+              {textScale === 1
+                ? "Обычный размер. Выбор применяется сразу и сохраняется с остальными настройками."
+                : `${Math.round(textScale * 100)}% от обычного. Применяется сразу, сохраняется кнопкой «Сохранить настройки».`}
+            </p>
+          </div>
           <PermissionsStatus />
         </div>
       </Section>
@@ -724,10 +850,79 @@
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">Диагностика</h3>
-        <p class="mt-1 text-xs text-ink-soft">Журнал работы сайдкара и локального API.</p>
+        <p class="mt-1 text-xs text-ink-soft">
+          Что сломалось и на каком шаге. Полный журнал с вычищенными ключами — в отчёте.
+        </p>
+        {#if resources}
+          <p class="mt-1 text-xs tabular-nums text-ink-faint">
+            Машина: {resources.cores} {pluralRu(resources.cores, "ядро", "ядра", "ядер")},
+            загрузка {resources.busy_percent}%,
+            память процесса {resources.rss_mb.toFixed(0)} МБ
+            {#if resources.busy_percent > 85}
+              — занята другим, отсюда и медленно
+            {/if}
+          </p>
+        {/if}
       </div>
-      <Button variant="secondary" size="sm" on:click={() => void openLogs()}>Показать логи</Button>
+      <div class="flex flex-wrap items-center gap-2">
+        <Button variant="secondary" size="sm" disabled={reportBusy} on:click={() => void copyReport()}>
+          {reportBusy ? "Готовим…" : "Скопировать отчёт"}
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={problemsLoading}
+          on:click={() => {
+            problemsOpen = !problemsOpen;
+            void loadProblems();
+          }}
+        >
+          {problemsOpen ? "Скрыть проблемы" : "Показать проблемы"}
+        </Button>
+      </div>
     </div>
+
+    {#if problemsOpen}
+      <div class="mt-3 space-y-2">
+        {#if problemsLoading && !problems}
+          <p class="text-sm text-ink-soft">Читаем…</p>
+        {:else if !problems || problems.problems.length === 0}
+          <p class="text-sm text-ink-soft">
+            Проблем не зафиксировано. Сбоев распознавания, маскирования и запросов к модели не было.
+          </p>
+        {:else}
+          <p class="text-xs text-ink-faint">
+            {problems.problems.length}
+            {pluralRu(problems.problems.length, "запись", "записи", "записей")}:
+            {Object.entries(problems.counts)
+              .map(([stage, count]) => `${stageLabel(stage)} — ${count}`)
+              .join(", ")}
+          </p>
+          <ul class="divide-y divide-line rounded-md border border-line bg-canvas">
+            {#each problems.problems.slice(-6).reverse() as item (item.ts + item.message)}
+              <li class="space-y-1 px-3 py-2">
+                <div class="flex flex-wrap items-center gap-2">
+                  <Badge tone={item.level === "error" ? "danger" : "warning"}>
+                    {stageLabel(item.stage)}
+                  </Badge>
+                  <span class="text-xs tabular-nums text-ink-faint">{problemTime(item.ts)}</span>
+                  {#if item.run}
+                    <span class="text-[10px] tabular-nums text-ink-faint">{item.run}</span>
+                  {/if}
+                </div>
+                <p class="text-sm text-ink">{item.message}</p>
+                {#if item.detail}
+                  <p class="text-xs text-ink-soft">{item.detail}</p>
+                {/if}
+                {#if item.hint}
+                  <p class="text-xs text-ink-soft">Что делать: {item.hint}</p>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
+    {/if}
   </Section>
 
   {#if health?.license}
@@ -754,23 +949,3 @@
   {/if}
 </div>
 
-<Modal bind:open={logsOpen} title="Логи Протокола" size="lg" closeLabel="Закрыть">
-  {#if logsLoading}
-    <p class="text-sm text-ink-soft">Загружаем логи…</p>
-  {:else}
-    <pre class="max-h-96 overflow-auto rounded-md border border-line bg-canvas p-3 text-[11px] leading-relaxed text-ink">{logsText}</pre>
-  {/if}
-  <div slot="footer" class="flex justify-end gap-2">
-    <Button
-      variant="secondary"
-      size="sm"
-      on:click={async () => {
-        await navigator.clipboard.writeText(logsText);
-        status = "Логи скопированы в буфер";
-      }}
-    >
-      Копировать
-    </Button>
-    <Button variant="primary" size="sm" on:click={() => (logsOpen = false)}>Закрыть</Button>
-  </div>
-</Modal>

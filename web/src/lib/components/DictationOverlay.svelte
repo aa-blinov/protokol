@@ -19,6 +19,9 @@
   let chunks: Blob[] = [];
   let startedAtMs = 0;
   let minHoldMs = 200;
+  // Zero means no limit. A key held under a palm records the room for as long as
+  // the key stays down, and nobody reads an hour of it.
+  let maxSeconds = 300;
   // The pair the cues play from. Read once at mount and again on every start,
   // because the settings screen may have changed it while the overlay sat
   // hidden; `null` means the sounds endpoint did not answer, and then the
@@ -122,6 +125,7 @@
       prefetchSounds(loaded);
     }
     minHoldMs = typeof cfg?.dictation_min_hold_ms === "number" ? cfg.dictation_min_hold_ms : 200;
+    maxSeconds = typeof cfg?.dictation_max_seconds === "number" ? cfg.dictation_max_seconds : 300;
     const quiet = inQuietHours(
       cfg?.dictation_quiet_hours_enabled,
       cfg?.dictation_quiet_hours_start,
@@ -156,6 +160,12 @@
       }
       timer = setInterval(() => {
         seconds += 1;
+        // The limit ends the dictation the same way the key would, so the text
+        // already spoken is still transcribed instead of being thrown away.
+        if (maxSeconds > 0 && seconds >= maxSeconds) {
+          statusText = "Предел длительности — останавливаем";
+          stopRecording();
+        }
       }, 1000);
 
       try {

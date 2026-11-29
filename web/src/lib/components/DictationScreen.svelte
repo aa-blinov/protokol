@@ -45,6 +45,13 @@
   let customPrompt = initialState?.dictation_custom_prompt ?? "";
   let autoPaste = initialState?.dictation_auto_paste ?? true;
   let pasteDelayMs = initialState?.dictation_paste_delay_ms ?? 50;
+  // Zero is no limit. A dictation is seconds of speech; anything near the limit is
+  // a key that stayed down, and an hour of the room on disk helps nobody.
+  let maxSeconds = initialState?.dictation_max_seconds ?? 300;
+  // Set by the shell when another application already owns the accelerator. The
+  // chips used to show a key as chosen whether or not it could be registered.
+  let hotkeyConflict = "";
+  const unsubs: Array<() => void> = [];
 
   let capturingHotkey = false;
   let captureError = "";
@@ -219,6 +226,7 @@
     customPrompt = loaded.dictation_custom_prompt ?? "";
     autoPaste = loaded.dictation_auto_paste ?? true;
     pasteDelayMs = loaded.dictation_paste_delay_ms ?? 50;
+    maxSeconds = loaded.dictation_max_seconds ?? 300;
   }
 
   // --- sounds -------------------------------------------------------------
@@ -288,8 +296,10 @@
     try {
       const clampedHold = Math.max(0, Math.min(2000, Math.round(Number(minHoldMs) || 0)));
       const clampedDelay = Math.max(0, Math.min(1000, Math.round(Number(pasteDelayMs) || 0)));
+      const clampedMax = Math.max(0, Math.min(3600, Math.round(Number(maxSeconds) || 0)));
       minHoldMs = clampedHold;
       pasteDelayMs = clampedDelay;
+      maxSeconds = clampedMax;
 
       const res = await saveSettingsPatch({
         dictation_hotkey: hotkey,
@@ -306,6 +316,7 @@
         dictation_custom_prompt: customPrompt,
         dictation_auto_paste: autoPaste,
         dictation_paste_delay_ms: clampedDelay,
+        dictation_max_seconds: clampedMax,
       });
       syncFromState(res.settings);
       onSaved(res.settings);
@@ -327,6 +338,14 @@
   }
 
   onMount(async () => {
+    const unsubConflict = window.protokolDesktop?.onDictationHotkeyConflict?.((payload) => {
+      // The key is chosen but nobody owns it: another app took it first, and the
+      // press goes there instead of here.
+      hotkeyConflict = payload.registered
+        ? ""
+        : `Клавишу ${hotkeyParts(payload.hotkey).join(" + ")} уже заняло другое приложение — диктовка по ней не сработает. Выберите другую.`;
+    });
+    unsubs.push(() => unsubConflict?.());
     void loadMics();
     void loadSounds()
       .then(prefetchSounds)
@@ -341,6 +360,7 @@
 
   onDestroy(() => {
     stopMicTest();
+    for (const off of unsubs) off();
   });
 </script>
 
@@ -411,6 +431,9 @@
       {#if captureError}
         <p class="text-xs text-danger">{captureError}</p>
       {/if}
+      {#if hotkeyConflict}
+        <p class="text-xs text-danger">{hotkeyConflict}</p>
+      {/if}
       <p class="text-xs text-ink-faint">
         Сейчас выбрано:
         <span class="ml-1 inline-flex items-center gap-1">
@@ -469,6 +492,29 @@
         </div>
       </div>
     {/if}
+
+    <div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-canvas px-3.5 py-2.5">
+      <div class="min-w-0 flex-1">
+        <div class="text-xs font-medium text-ink">Останавливать диктовку через</div>
+        <p class="text-[11px] text-ink-faint">
+          {maxSeconds === 0
+            ? "Без предела: диктовка идёт, пока не отпустите клавишу. 0 — предела нет."
+            : "Забытая клавиша не запишет комнату на час: запись останавливается сама, сказанное распознаётся."}
+        </p>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <input
+          type="number"
+          min="0"
+          max="3600"
+          step="30"
+          bind:value={maxSeconds}
+          disabled={locked}
+          class="w-20 rounded border border-line bg-surface px-2 py-1 text-right text-xs tabular-nums text-ink focus:border-accent focus:outline-none"
+        />
+        <span class="text-xs text-ink-faint">{maxSeconds === 0 ? "без предела" : "с"}</span>
+      </div>
+    </div>
   </Card>
 
   <Card padding="lg" class="space-y-4">
