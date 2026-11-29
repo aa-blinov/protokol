@@ -71,12 +71,19 @@ def get_stt() -> Stt:
     if _stt is None:
         with _load_lock:
             if _stt is None:
+                active_id = settings.current_stt_model()
+                model_name, model_dir, quantization = model_store.stt_load_params(active_id)
                 try:
-                    _stt = Stt(config.GIGAAM_DIR, threads=config.INFERENCE_THREADS)
+                    _stt = Stt(
+                        model_dir,
+                        threads=config.INFERENCE_THREADS,
+                        model_name=model_name,
+                        quantization=quantization,
+                    )
                 except FileNotFoundError as error:
                     log.error("speech model unavailable: %s", error)
                     raise HTTPException(
-                        503, "Не найдена модель распознавания речи. Переустановите приложение."
+                        503, "Не найдена модель распознавания речи. Скачайте её в настройках."
                     ) from error
     return _stt
 
@@ -897,11 +904,26 @@ def _model_line(stage: str, payload: dict) -> str:
 def local_models() -> dict:
     items = model_store.status()
     return {
-        "ready": all(item["installed"] for item in items if item["required"]),
+        "ready": model_store.is_ready(items),
         "allowed": config.POLICY.allow_model_download,
         "folder": str(model_store.root()),
+        "active_stt": settings.current_stt_model(),
         "models": items,
     }
+
+
+@app.post("/api/local-models/stt")
+def select_stt_model(payload: dict | None = None) -> dict:
+    """Switch the active STT model from the catalog."""
+    global _stt
+    model_id = str((payload or {}).get("id") or "").strip()
+    valid_ids = {s.id for s in model_store.MODELS if s.group == "stt"}
+    if model_id not in valid_ids:
+        raise HTTPException(400, f"Неизвестная STT-модель: {model_id}")
+    settings.save_stt_model(model_id)
+    with _load_lock:
+        _stt = None
+    return {"ok": True, "active_stt": model_id}
 
 
 @app.post("/api/local-models/download")
@@ -951,7 +973,12 @@ def cancel_local_models() -> dict:
 def delete_local_model(model_id: str) -> dict:
     # A model that is loaded keeps its files open; removing them now would leave the
     # app half-working until a restart, so the request waits for the person to restart.
-    in_use = {"stt": _stt is not None, "pii": _ner is not None, "diarization": _diarizer is not None}
+    active_stt = settings.current_stt_model()
+    in_use = {
+        active_stt: _stt is not None,
+        "pii": _ner is not None,
+        "diarization": _diarizer is not None,
+    }
     if in_use.get(model_id):
         raise HTTPException(409, "Модель сейчас используется. Закройте приложение и попробуйте снова.")
     if not model_store.lock.acquire(blocking=False):

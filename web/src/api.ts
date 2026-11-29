@@ -455,12 +455,17 @@ export interface LocalModel {
   size: number;
   missing: number;
   partial_bytes: number;
+  group?: string | null;
+  description?: string;
+  source_label?: string;
+  digits_safe?: boolean;
 }
 
 export interface LocalModelsState {
   ready: boolean;
   allowed: boolean;
   folder: string;
+  active_stt?: string;
   models: LocalModel[];
 }
 
@@ -507,6 +512,16 @@ export async function deleteLocalModel(id: string): Promise<{ freed: number }> {
 
 export async function cancelLocalModels(): Promise<void> {
   await request("/api/local-models/cancel", { method: "POST" });
+}
+
+export async function selectSttModel(id: string): Promise<{ ok: boolean; active_stt: string }> {
+  const response = await request("/api/local-models/stt", {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ id }),
+  });
+  if (!response.ok) await toError(response);
+  return response.json();
 }
 
 export async function getHealth(): Promise<HealthState> {

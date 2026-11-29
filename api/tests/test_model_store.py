@@ -220,3 +220,59 @@ def test_a_policy_can_switch_downloads_off(api_client, monkeypatch):
 
 def test_deleting_an_unknown_model_is_a_clear_refusal(api_client):
     assert api_client.delete("/api/local-models/nope").status_code == 404
+
+
+def test_s3_stt_catalog_download_and_selection(tmp_path, monkeypatch):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    # Ensure S3_ROOT is used directly for hub="s3" files without falling back to HUB.
+    class _S3Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/org/repo/model.bin":
+                payload = CONTENT["model.bin"]
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+            else:
+                self.send_response(404)
+                self.end_headers()
+
+        def log_message(self, *_args):
+            pass
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _S3Handler)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        monkeypatch.setattr(model_store, "S3_ROOT", f"http://127.0.0.1:{srv.server_address[1]}")
+        s3_spec = model_store.ModelSpec(
+            id="stt-s3-test",
+            title="S3 Test",
+            required=False,
+            group="stt",
+            onnx_name="t-tech/t-one",
+            folder="t-one",
+            files=(
+                model_store.ModelFile(
+                    "t-one/model.bin",
+                    "org/repo",
+                    "rev",
+                    "model.bin",
+                    len(CONTENT["model.bin"]),
+                    _sha(CONTENT["model.bin"]),
+                    hub="s3",
+                ),
+            ),
+        )
+        monkeypatch.setattr(model_store, "MODELS", (s3_spec,))
+        list(model_store.download(["stt-s3-test"], threading.Event(), base=tmp_path))
+        items = model_store.status(tmp_path)
+        assert items[0]["installed"] is True
+        assert model_store.is_ready(items) is True
+        name, folder, quant = model_store.stt_load_params("stt-s3-test", base=tmp_path)
+        assert name == "t-tech/t-one"
+        assert folder == tmp_path / "t-one"
+        assert quant is None
+    finally:
+        srv.shutdown()

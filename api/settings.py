@@ -246,6 +246,25 @@ def current_extra() -> str:
 RETENTION_ENV = "RETENTION_DAYS"
 MASK_PII_ENV = "MASK_PII"
 THEME_ENV = "UI_THEME"
+STT_MODEL_ENV = "STT_MODEL"
+
+
+def current_stt_model() -> str:
+    return (os.getenv(STT_MODEL_ENV, "stt") or "stt").strip() or "stt"
+
+
+def save_stt_model(model_id: str) -> None:
+    clean = (model_id or "stt").strip() or "stt"
+    path = settings_path()
+    kept: list[str] = []
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            stripped = line.strip()
+            if stripped and not stripped.startswith("#") and stripped.partition("=")[0].strip() != STT_MODEL_ENV:
+                kept.append(stripped)
+    kept.append(f"{STT_MODEL_ENV}={clean}")
+    os.environ[STT_MODEL_ENV] = clean
+    write_private(path, "\n".join(kept) + "\n")
 
 
 def current_theme() -> str:

@@ -59,17 +59,23 @@ _HOP_MS = 10
 
 
 class Stt:
-    def __init__(self, model_dir: str | Path, threads: int = 4):
+    def __init__(
+        self,
+        model_dir: str | Path,
+        threads: int = 4,
+        model_name: str = MODEL_NAME,
+        quantization: str | None = QUANTIZATION,
+    ):
         self.model_dir = Path(model_dir)
         if not (self.model_dir / "config.json").is_file():
             raise FileNotFoundError(f"Missing model artifacts in {self.model_dir}")
         options = config.session_options(threads)
         self.model = onnx_asr.load_model(
-            MODEL_NAME,
+            model_name,
             path=self.model_dir,
             sess_options=options,
             providers=config.ort_providers(),
-            quantization=QUANTIZATION,
+            quantization=quantization,
         )
         # Same weights, but returning time per token — used to attribute words to
         # speaker turns instead of transcribing each turn blind.

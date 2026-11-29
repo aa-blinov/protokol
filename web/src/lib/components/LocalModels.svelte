@@ -1,11 +1,13 @@
 <script lang="ts">
-  import { Button, Notice, Progress } from "@monos/ui";
+  import { Badge, Button, Notice, Progress } from "@monos/ui";
+  import { Check } from "lucide-svelte";
   import { onMount } from "svelte";
   import {
     cancelLocalModels,
     deleteLocalModel,
     downloadLocalModels,
     getLocalModels,
+    selectSttModel,
     type LocalModelsState,
   } from "../../api";
 
@@ -18,7 +20,23 @@
   let error = "";
 
   function mb(bytes: number): string {
-    return `${Math.round(bytes / (1024 * 1024))} МБ`;
+    const val = bytes / (1024 * 1024);
+    if (val >= 1024) return `${(val / 1024).toFixed(2)} ГБ`;
+    return `${Math.max(1, Math.round(val))} МБ`;
+  }
+
+  async function chooseStt(id: string) {
+    busy = true;
+    error = "";
+    try {
+      await selectSttModel(id);
+      await refresh();
+      onChanged();
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    } finally {
+      busy = false;
+    }
   }
 
   async function refresh() {
@@ -74,13 +92,17 @@
   onMount(() => {
     void refresh();
   });
-  $: listItems =
-    state?.models.map((m) => ({
-      id: m.id,
-      label: m.title,
-      description: `${m.installed ? "Скачана" : "Не скачана"}, ${mb(m.size)}, ${m.required ? "обязательная" : "по желанию"}`,
-      model: m,
-    })) ?? [];
+  $: activeStt = state?.active_stt || "stt";
+  $: sttModels = state?.models.filter((m) => m.group === "stt") ?? [];
+  $: otherModels =
+    state?.models
+      .filter((m) => m.group !== "stt")
+      .map((m) => ({
+        id: m.id,
+        label: m.title,
+        description: `${m.installed ? "Скачана" : "Не скачана"}, ${mb(m.size)}, ${m.required ? "обязательная" : "по желанию"}`,
+        model: m,
+      })) ?? [];
 </script>
 
 <div class="space-y-3">
@@ -95,8 +117,57 @@
       </Notice>
     {/if}
 
+    <div class="space-y-2">
+      <div class="text-xs font-semibold uppercase tracking-wider text-ink-faint">Каталог моделей STT</div>
+      <ul class="divide-y divide-line border-y border-line">
+        {#each sttModels as model (model.id)}
+          {@const isActive = model.id === activeStt}
+          <li class="flex min-h-9 items-start justify-between gap-3 px-3 py-2.5">
+            <span class="min-w-0 flex-1">
+              <span class="flex flex-wrap items-center gap-1.5 text-sm text-ink">
+                <span>{model.title}</span>
+                {#if isActive}
+                  <Badge tone="success">
+                    <Check class="mr-1 inline h-3 w-3" />
+                    Активна
+                  </Badge>
+                {/if}
+                {#if model.source_label}
+                  <span class="rounded border border-line px-1.5 py-0.5 text-[10px] text-ink-faint">
+                    {model.source_label}
+                  </span>
+                {/if}
+                {#if model.digits_safe === false}
+                  <span class="rounded border border-warning/40 px-1.5 py-0.5 text-[10px] text-warning">
+                    числа словами
+                  </span>
+                {/if}
+              </span>
+              <span class="mt-0.5 block text-xs leading-relaxed text-ink-faint">
+                {model.description ? `${model.description} · ` : ""}{mb(model.size)}
+              </span>
+            </span>
+            <div class="flex shrink-0 items-center gap-2">
+              {#if !model.installed && state.allowed}
+                <Button variant="primary" size="sm" disabled={busy} on:click={() => void install([model.id])}>
+                  Скачать
+                </Button>
+              {:else if model.installed && !isActive}
+                <Button variant="secondary" size="sm" disabled={busy} on:click={() => void chooseStt(model.id)}>
+                  Выбрать
+                </Button>
+                <Button variant="danger" size="sm" disabled={busy} on:click={() => void remove(model.id)}>
+                  Удалить
+                </Button>
+              {/if}
+            </div>
+          </li>
+        {/each}
+      </ul>
+    </div>
+
     <ul class="divide-y divide-line border-y border-line">
-      {#each listItems as item (item.id)}
+      {#each otherModels as item (item.id)}
         <li class="flex min-h-9 items-start justify-between gap-3 px-3 py-2.5">
           <span class="min-w-0 flex-1">
             <span class="block text-sm text-ink">{item.label}</span>
