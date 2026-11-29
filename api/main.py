@@ -48,7 +48,7 @@ import s3_store
 from rules import fill_gaps, fill_word_gaps, find_candidates, find_word_candidates, relabel_by_name
 from stt import TARGET_SAMPLE_RATE, Stt
 
-log = logging.getLogger("sttshka")
+log = logging.getLogger("protokol")
 app = FastAPI(title="STT → PII → OpenRouter", version="0.1.0")
 
 app.add_middleware(
@@ -655,9 +655,9 @@ def _mcp_server_entry() -> dict[str, object]:
         command = sys.executable
         args = [str(Path(__file__).with_name("mcp_server.py"))]
     entry: dict[str, object] = {"command": command, "args": args}
-    env_file = os.getenv("STTSHKA_ENV_FILE", "").strip()
+    env_file = (os.getenv("PROTOKOL_ENV_FILE") or os.getenv("STTSHKA_ENV_FILE") or "").strip()
     if env_file:
-        entry["env"] = {"STTSHKA_ENV_FILE": env_file}
+        entry["env"] = {"PROTOKOL_ENV_FILE": env_file}
     return entry
 
 

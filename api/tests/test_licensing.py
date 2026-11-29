@@ -19,7 +19,7 @@ DAY = dt.timedelta(days=1)
 @pytest.fixture
 def home(tmp_path, monkeypatch):
     """A clean settings folder, and a test key in place of the vendor's."""
-    monkeypatch.setenv("STTSHKA_ENV_FILE", str(tmp_path / ".env"))
+    monkeypatch.setenv("PROTOKOL_ENV_FILE", str(tmp_path / ".env"))
     monkeypatch.setattr(licensing, "PUBLIC_KEY", TEST_PUBLIC)
     return tmp_path
 

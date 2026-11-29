@@ -1,6 +1,6 @@
 """The commercial rules as the API applies them: retention, cache purge, locked settings, licence gate.
 
-Every test runs against a scratch settings folder through STTSHKA_ENV_FILE, so the
+Every test runs against a scratch settings folder through PROTOKOL_ENV_FILE, so the
 user's own history and key are never touched.
 """
 
@@ -25,7 +25,7 @@ TEST_PUBLIC = ed25519.public_key(TEST_SEED)
 
 @pytest.fixture
 def scratch(tmp_path, monkeypatch):
-    monkeypatch.setenv("STTSHKA_ENV_FILE", str(tmp_path / ".env"))
+    monkeypatch.setenv("PROTOKOL_ENV_FILE", str(tmp_path / ".env"))
     monkeypatch.delenv("RETENTION_DAYS", raising=False)
     monkeypatch.setattr(config, "POLICY", policy.Policy())
     monkeypatch.setattr(licensing, "PUBLIC_KEY", TEST_PUBLIC)

@@ -27,7 +27,7 @@ class FakeNer:
 @pytest.fixture
 def pipeline(tmp_path, monkeypatch):
     """Fake the models, and record every time the speaker model is asked for."""
-    monkeypatch.setenv("STTSHKA_ENV_FILE", str(tmp_path / "settings.env"))
+    monkeypatch.setenv("PROTOKOL_ENV_FILE", str(tmp_path / "settings.env"))
     monkeypatch.setattr(api.Stt, "decode", staticmethod(lambda audio: np.zeros(16_000, dtype=np.float32)))
     monkeypatch.setattr(api, "get_stt", lambda: FakeStt())
     monkeypatch.setattr(api, "get_ner", lambda: FakeNer())

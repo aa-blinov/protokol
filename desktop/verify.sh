@@ -23,14 +23,14 @@ OS="$(uname -s)"
 ARCH="$(uname -m)"
 
 # Where the build actually lands. electron-builder names the bundle after the
-# package name (sttshka.app) and puts it in an arch folder; the "Протокол.app"
+# package name (protokol.app) and puts it in an arch folder; the "Протокол.app"
 # name only appears inside the .dmg, once a person drags it out. Checking
 # release/Протокол.app -- which is what this script used to do -- therefore
 # never found anything, and every check below it reported FAIL against a
 # perfectly good build.
 resolve_macos_app() {
   for candidate in \
-    "$ROOT/desktop/release/mac-arm64/sttshka.app" \
+    "$ROOT/desktop/release/mac-arm64/protokol.app" \
     "$ROOT/desktop/release/mac-arm64/$APP_NAME.app" \
     "$ROOT/desktop/release/$APP_NAME.app" \
     "/Applications/$APP_NAME.app"; do
@@ -48,8 +48,8 @@ if [ "$OS" = "Darwin" ]; then
   RESOURCES="$APP_DIR/Contents/Resources"
   # The app fetches its models on first launch into the user's data folder, which is
   # where a finished install keeps them. MODELS_DIR points the check elsewhere.
-  MODELS_DIR="${MODELS_DIR:-$HOME/Library/Application Support/sttshka-desktop/models}"
-  EXE="$RESOURCES/sidecar/sttshka-api/sttshka-api"
+  MODELS_DIR="${MODELS_DIR:-$HOME/Library/Application Support/protokol-desktop/models}"
+  EXE="$RESOURCES/sidecar/protokol-api/protokol-api"
   if [ "$ARCH" = "arm64" ]; then ok "Apple Silicon ($ARCH)"; else bad "Ожидался arm64, сейчас $ARCH."; fi
 elif [ "$OS" = "Linux" ]; then
   ok "Linux ($ARCH)"
@@ -57,8 +57,8 @@ elif [ "$OS" = "Linux" ]; then
   RESOURCES="$APP_DIR/resources"
   # The app fetches its models on first launch into the user's config folder (Electron's
   # userData on Linux). MODELS_DIR points the check elsewhere.
-  MODELS_DIR="${MODELS_DIR:-$HOME/.config/sttshka-desktop/models}"
-  EXE="$RESOURCES/sidecar/sttshka-api/sttshka-api"
+  MODELS_DIR="${MODELS_DIR:-$HOME/.config/protokol-desktop/models}"
+  EXE="$RESOURCES/sidecar/protokol-api/protokol-api"
   # CoreML exists only on Apple Silicon; on Linux CPU is the expected provider.
   if [ "$ARCH" = "x86_64" ] || [ "$ARCH" = "aarch64" ]; then ok "поддерживаемая архитектура ($ARCH)"; fi
 else
@@ -106,20 +106,20 @@ if [ -z "$EXE" ]; then
 fi
 
 PORT="$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()')"
-LOG="$(mktemp -t sttshka-verify.XXXXXX)"
+LOG="$(mktemp -t protokol-verify.XXXXXX)"
 
 # The sidecar reads its settings — and with them sessions.json — from whatever
-# STTSHKA_ENV_FILE points at. Launched bare it falls back to a path inside the
+# PROTOKOL_ENV_FILE points at. Launched bare it falls back to a path inside the
 # bundle, so the interface checks below used to run against an empty app: 94 text
 # pairs instead of ~790, and the document screen had no document to measure. The
 # packaged app points this at the user's own file, and so does verify.sh — that
 # is the state actually worth auditing. On a machine with no such file the
 # checks fall back to seeding a session of their own.
-USER_ENV="$HOME/Library/Application Support/sttshka-desktop/.env"
+USER_ENV="$HOME/Library/Application Support/protokol-desktop/.env"
 if [ -f "$USER_ENV" ]; then
   note "данные приложения: $USER_ENV"
-  STTSHKA_ENV_FILE="$USER_ENV"
-  export STTSHKA_ENV_FILE
+  PROTOKOL_ENV_FILE="$USER_ENV"
+  export PROTOKOL_ENV_FILE
 fi
 
 HOST=127.0.0.1 PORT="$PORT" MODELS_DIR="$MODELS_DIR" \

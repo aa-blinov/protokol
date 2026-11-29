@@ -11,7 +11,7 @@
     <script>
       // Apply the saved theme before first paint so dark users get no white flash.
       try {
-        var mode = localStorage.getItem("sttshka.theme") === "light" ? "light" : "dark";
+        var mode = (localStorage.getItem("protokol.theme") || localStorage.getItem("sttshka.theme")) === "light" ? "light" : "dark";
         document.documentElement.setAttribute("data-theme", "gruvbox");
         document.documentElement.setAttribute("data-mode", mode);
         document.documentElement.classList.toggle("dark", mode === "dark");

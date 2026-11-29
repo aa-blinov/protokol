@@ -22,7 +22,7 @@ import main as api  # noqa: E402
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("STTSHKA_ENV_FILE", str(tmp_path / "settings.env"))
+    monkeypatch.setenv("PROTOKOL_ENV_FILE", str(tmp_path / "settings.env"))
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     with TestClient(api.app) as test_client:
         yield test_client

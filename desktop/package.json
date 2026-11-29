@@ -1,11 +1,11 @@
 {
-  "name": "sttshka-desktop",
+  "name": "protokol-desktop",
   "private": true,
   "version": "0.4.2",
   "description": "Протокол — приватная расшифровка встреч (macOS, Apple Silicon)",
   "homepage": "https://github.com/aa-blinov/protokol",
   "main": "main.js",
-  "author": "sttshka",
+  "author": "protokol",
   "license": "MIT",
   "scripts": {
     "start": "electron .",
@@ -20,11 +20,11 @@
     "appId": "monster.blinov.protocol",
     "productName": "Протокол",
     "icon": "icon.png",
-    "executableName": "sttshka",
+    "executableName": "protokol",
     "directories": { "output": "release" },
     "files": ["main.js", "preload.js", "icon.png"],
     "extraResources": [
-      { "from": "../api/dist/sttshka-api", "to": "sidecar/sttshka-api", "filter": ["**/*"] },
+      { "from": "../api/dist/protokol-api", "to": "sidecar/protokol-api", "filter": ["**/*"] },
       { "from": "../web/dist", "to": "web", "filter": ["**/*"] }
     ],
     "mac": {
@@ -52,8 +52,8 @@
       "target": ["AppImage", "deb"],
       "category": "Office",
       "synopsis": "Протокол — приватная расшифровка встреч",
-      "maintainer": "sttshka",
-      "executableName": "sttshka"
+      "maintainer": "protokol",
+      "executableName": "protokol"
     }
   }
 }

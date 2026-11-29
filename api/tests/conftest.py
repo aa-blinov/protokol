@@ -10,5 +10,5 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def isolated_settings(tmp_path, monkeypatch):
-    monkeypatch.setenv("STTSHKA_ENV_FILE", str(tmp_path / ".env"))
+    monkeypatch.setenv("PROTOKOL_ENV_FILE", str(tmp_path / ".env"))
     yield tmp_path

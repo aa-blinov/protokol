@@ -73,7 +73,7 @@ def test_a_recording_analysed_with_a_count_is_cached_apart():
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("STTSHKA_ENV_FILE", str(tmp_path / "settings.env"))
+    monkeypatch.setenv("PROTOKOL_ENV_FILE", str(tmp_path / "settings.env"))
     with TestClient(main.app) as test_client:
         yield test_client
 

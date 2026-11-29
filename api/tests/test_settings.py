@@ -27,7 +27,7 @@ def store(tmp_path, monkeypatch):
     previous test's key is still in force and the next one asserts against it.
     """
     path = tmp_path / "settings.env"
-    monkeypatch.setenv("STTSHKA_ENV_FILE", str(path))
+    monkeypatch.setenv("PROTOKOL_ENV_FILE", str(path))
     for name in ("OPENROUTER_API_KEY", "LLM_MODEL", "OPENROUTER_BASE_URL", "LLM_PROVIDER_KEYS"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(config, "OPENROUTER_API_KEY", "")
@@ -60,7 +60,7 @@ class TestWriting:
 
     def test_creates_missing_parent_directory(self, tmp_path, monkeypatch):
         nested = tmp_path / "deep" / "deeper" / "settings.env"
-        monkeypatch.setenv("STTSHKA_ENV_FILE", str(nested))
+        monkeypatch.setenv("PROTOKOL_ENV_FILE", str(nested))
         settings.write_pair("sk-or-v1-x", "a/b")
         assert nested.is_file()
 

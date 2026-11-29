@@ -111,16 +111,16 @@ function waitForHealth(port, timeoutMs) {
 /** Sidecar as a packaged binary, or straight from source during development. */
 function sidecarCommand() {
   if (app.isPackaged) {
-    // PyInstaller onedir: resources/sidecar/sttshka-api/{sttshka-api,_internal/}
-    const exe = process.platform === "win32" ? "sttshka-api.exe" : "sttshka-api";
+    // PyInstaller onedir: resources/sidecar/protokol-api/{protokol-api,_internal/}
+    const exe = process.platform === "win32" ? "protokol-api.exe" : "protokol-api";
     return {
-      command: path.join(process.resourcesPath, "sidecar", "sttshka-api", exe),
+      command: path.join(process.resourcesPath, "sidecar", "protokol-api", exe),
       args: [],
-      cwd: path.join(process.resourcesPath, "sidecar", "sttshka-api"),
+      cwd: path.join(process.resourcesPath, "sidecar", "protokol-api"),
     };
   }
   return {
-    command: process.env.STTSHKA_PYTHON || "python3",
+    command: process.env.PROTOKOL_PYTHON || process.env.STTSHKA_PYTHON || "python3",
     args: [path.join(__dirname, "..", "api", "main.py")],
     cwd: path.join(__dirname, "..", "api"),
   };
@@ -147,32 +147,40 @@ function sidecarEnv(port) {
       ? path.join(process.resourcesPath, "web")
       : path.join(__dirname, "..", "web", "dist");
   }
-  if (!env.STTSHKA_ENV_FILE) {
-    // Secrets live outside the bundle — never packaged, never in git. A
-    // double-clicked app inherits no shell env, so the sidecar reads them here.
-    if (app.isPackaged) {
+  if (!env.PROTOKOL_ENV_FILE) {
+    if (env.STTSHKA_ENV_FILE) {
+      env.PROTOKOL_ENV_FILE = env.STTSHKA_ENV_FILE;
+    } else if (app.isPackaged) {
       const envFile = path.join(app.getPath("userData"), ".env");
       migrateLegacyEnv(envFile);
-      env.STTSHKA_ENV_FILE = envFile;
+      env.PROTOKOL_ENV_FILE = envFile;
     } else {
-      env.STTSHKA_ENV_FILE = path.join(__dirname, "..", ".env");
+      env.PROTOKOL_ENV_FILE = path.join(__dirname, "..", ".env");
     }
   }
   return env;
 }
 
 /**
- * The app used to be called "STT PII", so its userData folder still holds the
- * OpenRouter key. Copy it into the renamed folder once, before the sidecar
- * reads it, so an existing install does not silently lose its key.
+ * Copy settings/sessions/folders from earlier app names ("STT PII", "sttshka-desktop")
+ * into the current userData folder once, before the sidecar starts.
  */
 function migrateLegacyEnv(target) {
   try {
-    if (fs.existsSync(target)) return;
-    const legacy = path.join(app.getPath("appData"), "STT PII", ".env");
-    if (fs.existsSync(legacy)) fs.copyFileSync(legacy, target);
+    const targetDir = path.dirname(target);
+    fs.mkdirSync(targetDir, { recursive: true });
+    for (const legacyName of ["sttshka-desktop", "STT PII"]) {
+      const legacyDir = path.join(app.getPath("appData"), legacyName);
+      for (const file of [".env", "sessions.json", "folders.json"]) {
+        const src = path.join(legacyDir, file);
+        const dst = path.join(targetDir, file);
+        if (!fs.existsSync(dst) && fs.existsSync(src)) {
+          fs.copyFileSync(src, dst);
+        }
+      }
+    }
   } catch {
-    /* best effort: no legacy folder simply means a fresh install */
+    /* best effort */
   }
 }
 
@@ -211,7 +219,7 @@ async function createWindow() {
   }
 
   sidecarPort = port;
-  console.log(`[sttshka] sidecar ready on http://127.0.0.1:${port}`);
+  console.log(`[protokol] sidecar ready on http://127.0.0.1:${port}`);
   await openMainWindow(port);
 }
 
@@ -330,12 +338,12 @@ app.whenReady().then(() => {
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === "object") {
           const servers = parsed.mcpServers && typeof parsed.mcpServers === "object" ? parsed.mcpServers : {};
-          const binPath = path.join(process.resourcesPath, "sidecar", "sttshka-api", "sttshka-api");
-          if (!servers.protokol && fs.existsSync(binPath)) {
+          const binPath = path.join(process.resourcesPath, "sidecar", "protokol-api", "protokol-api");
+          if (fs.existsSync(binPath)) {
             servers.protokol = {
               command: binPath,
               args: ["--mcp"],
-              env: { STTSHKA_ENV_FILE: path.join(app.getPath("userData"), ".env") },
+              env: { PROTOKOL_ENV_FILE: path.join(app.getPath("userData"), ".env") },
             };
             parsed.mcpServers = servers;
             fs.writeFileSync(claudeCfg, JSON.stringify(parsed, null, 2) + "\n", "utf8");

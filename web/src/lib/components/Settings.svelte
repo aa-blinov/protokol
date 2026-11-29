@@ -609,7 +609,7 @@
             <span>Разрешить AI-приложениям (Claude / Cursor) менять названия, заметки и словарь</span>
           </label>
           <p class="pl-6 text-xs text-ink-soft">
-            По умолчанию MCP работает только на чтение (<code>sttshka-api --mcp</code> и <code>POST /mcp</code>).
+            По умолчанию MCP работает только на чтение (<code>protokol-api --mcp</code> и <code>POST /mcp</code>).
           </p>
           <div class="pl-6 pt-1">
             <Button

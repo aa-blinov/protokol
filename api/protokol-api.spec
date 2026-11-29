@@ -1,4 +1,4 @@
-# Build the Python sidecar for the desktop app: `pyinstaller sttshka-api.spec`
+# Build the Python sidecar for the desktop app: `pyinstaller protokol-api.spec`
 #
 # onedir, not onefile: a one-file bundle unpacks ~200 MB of native libraries to
 # a temp dir on every launch, which would add seconds to an app the user opens
@@ -42,7 +42,7 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name="sttshka-api",
+    name="protokol-api",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -61,7 +61,7 @@ coll = COLLECT(
     a.datas,
     strip=False,
     upx=False,
-    name="sttshka-api",
+    name="protokol-api",
 )
 # No BUNDLE: Electron owns the .app, this only needs to be a plain executable
 # directory that gets copied into the app's Resources.

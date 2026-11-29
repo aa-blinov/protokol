@@ -1,7 +1,7 @@
 import type { AnalysisResult, EstimateResult, Session } from "../api";
 
 export const PRODUCT_NAME = "Протокол";
-export const THEME_KEY = "sttshka.theme";
+export const THEME_KEY = "protokol.theme";
 
 export function cleanSessionTitle(name: string): string {
   return name.replace(/\.(wav|mp3|m4a|ogg|flac|mp4|webm)$/i, "");

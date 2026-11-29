@@ -65,7 +65,7 @@ def test_build_dialogue_uses_custom_labels():
 
 
 def test_analyse_dual_channel_endpoint(tmp_path, monkeypatch):
-    monkeypatch.setenv("STTSHKA_ENV_FILE", str(tmp_path / "settings.env"))
+    monkeypatch.setenv("PROTOKOL_ENV_FILE", str(tmp_path / "settings.env"))
 
     class FakeStt:
         def word_chunks(self, samples):
@@ -103,7 +103,7 @@ def test_analyse_dual_channel_endpoint(tmp_path, monkeypatch):
 
 
 def test_analyse_dual_channel_diarizes_multiple_remote_speakers(tmp_path, monkeypatch):
-    monkeypatch.setenv("STTSHKA_ENV_FILE", str(tmp_path / "settings.env"))
+    monkeypatch.setenv("PROTOKOL_ENV_FILE", str(tmp_path / "settings.env"))
 
     class FakeStt:
         def word_chunks(self, samples):
@@ -150,7 +150,7 @@ def test_analyse_dual_channel_diarizes_multiple_remote_speakers(tmp_path, monkey
 
 
 def test_analyse_dual_channel_survives_diarizer_failure(tmp_path, monkeypatch):
-    monkeypatch.setenv("STTSHKA_ENV_FILE", str(tmp_path / "settings.env"))
+    monkeypatch.setenv("PROTOKOL_ENV_FILE", str(tmp_path / "settings.env"))
 
     class FakeStt:
         def word_chunks(self, samples):

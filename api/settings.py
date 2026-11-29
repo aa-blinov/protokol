@@ -1,7 +1,7 @@
 """Runtime settings the user can change from the app: the OpenRouter key and the
 chat model.
 
-Both live in the same file the desktop shell already pointed STTSHKA_ENV_FILE at
+Both live in the same file the desktop shell already pointed PROTOKOL_ENV_FILE at
 (userData/.env), because that is what `config._load_env_file` reads on start.
 Keeping one file means an app that starts from the settings dialog and an app
 that starts from a shell behave the same.
@@ -44,7 +44,8 @@ DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
 
 def settings_path() -> Path:
     """Where the key, the model and the API address live on disk."""
-    return Path(os.getenv("STTSHKA_ENV_FILE", Path(__file__).resolve().parents[1] / ".env"))
+    raw = os.getenv("PROTOKOL_ENV_FILE") or os.getenv("STTSHKA_ENV_FILE")
+    return Path(raw) if raw else (Path(__file__).resolve().parents[1] / ".env")
 
 
 def current_base_url() -> str:

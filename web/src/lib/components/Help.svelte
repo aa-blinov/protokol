@@ -4,14 +4,14 @@
   import { onMount } from "svelte";
 
   let copiedMcp = false;
-  let claudeCli = 'claude mcp add --scope user protokol -- "/Applications/Протокол.app/Contents/Resources/sidecar/sttshka-api/sttshka-api" --mcp';
+  let claudeCli = 'claude mcp add --scope user protokol -- "/Applications/Протокол.app/Contents/Resources/sidecar/protokol-api/protokol-api" --mcp';
   let mcpInstalled: Record<string, boolean> = {};
   let mcpBusy = "";
   let mcpSnippet = JSON.stringify(
     {
       mcpServers: {
         protokol: {
-          command: "/Applications/Протокол.app/Contents/Resources/sidecar/sttshka-api/sttshka-api",
+          command: "/Applications/Протокол.app/Contents/Resources/sidecar/protokol-api/protokol-api",
           args: ["--mcp"],
         },
       },

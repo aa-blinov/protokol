@@ -8,8 +8,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const resources = path.join(repo, 'desktop/release/mac-arm64/sttshka.app/Contents/Resources');
-export const bundledSidecar = path.join(resources, 'sidecar/sttshka-api/sttshka-api');
+const resources = path.join(repo, 'desktop/release/mac-arm64/protokol.app/Contents/Resources');
+export const bundledSidecar = path.join(resources, 'sidecar/protokol-api/protokol-api');
 
 export function freePort() {
   return new Promise((resolve, reject) => {
@@ -50,7 +50,7 @@ export function startStub(port) {
 // The sidecar takes its service and key from OPENROUTER_* first, so the user's own values are
 // dropped here. A stub URL, when given, replaces them.
 export function startSidecar({ port, envFile, stubUrl = null, bundled = false }) {
-  const env = { ...process.env, HOST: '127.0.0.1', PORT: String(port), STTSHKA_ENV_FILE: envFile };
+  const env = { ...process.env, HOST: '127.0.0.1', PORT: String(port), PROTOKOL_ENV_FILE: envFile };
   for (const name of Object.keys(env)) {
     if (name.startsWith('OPENROUTER_')) delete env[name];
   }

@@ -33,7 +33,7 @@ command -v node >/dev/null || fail "Нужен Node.js: brew install node"
 command -v npm  >/dev/null || fail "Нужен npm"
 command -v python3 >/dev/null || fail "Нужен Python 3.11+"
 
-# Prefer an explicit interpreter (STTSHKA_PYTHON). Otherwise probe versioned
+# Prefer an explicit interpreter (PROTOKOL_PYTHON). Otherwise probe versioned
 # names first, newest ahead: on macOS `python3` is Xcode's 3.9/3.10, while
 # `brew install python@3.12` installs `python3.12` — so taking bare `python3`
 # would pick a Python that is too old. And pip into system/Homebrew Python fails
@@ -52,18 +52,18 @@ pick_python() {
   return 1
 }
 
-if [ -n "${STTSHKA_PYTHON:-}" ]; then
-  PYTHON="$STTSHKA_PYTHON"
+if [ -n "${PROTOKOL_PYTHON:-}" ]; then
+  PYTHON="$PROTOKOL_PYTHON"
   command -v "$PYTHON" >/dev/null 2>&1 \
-    || fail "STTSHKA_PYTHON=$PYTHON не найден — проверьте путь к интерпретатору."
+    || fail "PROTOKOL_PYTHON=$PYTHON не найден — проверьте путь к интерпретатору."
   "$PYTHON" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' >/dev/null 2>&1 \
-    || fail "STTSHKA_PYTHON=$PYTHON слишком старый: нужен Python 3.11+, а там $("$PYTHON" -V 2>&1 | head -1)"
+    || fail "PROTOKOL_PYTHON=$PYTHON слишком старый: нужен Python 3.11+, а там $("$PYTHON" -V 2>&1 | head -1)"
 else
   PYTHON="$(pick_python python3.14 python3.13 python3.12 python3.11 python3)" \
     || fail "Не найден Python 3.11+. Под macOS поставьте Homebrew-питон и повторите:
     brew install python@3.12
 Сборка сама найдёт python3.12. Либо укажите интерпретатор явно:
-    STTSHKA_PYTHON=/путь/к/python ./desktop/build.sh"
+    PROTOKOL_PYTHON=/путь/к/python ./desktop/build.sh"
 fi
 
 VENV="$ROOT/api/.venv"
@@ -110,8 +110,8 @@ cd "$ROOT/api"
 "$PYTHON" -c 'import PyInstaller' 2>/dev/null || "$PYTHON" -m pip install -q pyinstaller
 
 rm -rf dist build
-"$PYTHON" -m PyInstaller --noconfirm --clean sttshka-api.spec
-[ -x "dist/sttshka-api/sttshka-api" ] || fail "PyInstaller не собрал бинарь sidecar"
+"$PYTHON" -m PyInstaller --noconfirm --clean protokol-api.spec
+[ -x "dist/protokol-api/protokol-api" ] || fail "PyInstaller не собрал бинарь sidecar"
 
 # ----------------------------------------------------------- desktop bundle
 say "3/4  Сборка приложения (electron-builder)"
@@ -119,7 +119,7 @@ cd "$ROOT/desktop"
 # fpm/xz stages the whole ~2.2G payload inside TMPDIR while packing the deb.
 # Where /tmp is a small tmpfs that fails with a cryptic `tar failed (exit code
 # 2)`. Point staging at disk so the deb build never depends on tmpfs size.
-BUILD_TMPDIR="${XDG_CACHE_HOME:-$HOME/.cache}/sttshka-build-tmp"
+BUILD_TMPDIR="${XDG_CACHE_HOME:-$HOME/.cache}/protokol-build-tmp"
 mkdir -p "$BUILD_TMPDIR"
 export TMPDIR="$BUILD_TMPDIR"
 [ -d node_modules ] || npm install --no-audit --no-fund
@@ -144,7 +144,7 @@ if [ "$TARGET" = mac ]; then
   # and the checks that followed looked only at the unpacked copy.
   npx electron-builder --mac dir --arm64
 
-  APP_DIR="$ROOT/desktop/release/mac-arm64/sttshka.app"
+  APP_DIR="$ROOT/desktop/release/mac-arm64/protokol.app"
   [ -d "$APP_DIR" ] || fail "electron-builder не собрал $APP_DIR"
   # electron-builder's electronLanguages trims only the app's own Resources on macOS, so the
   # Chromium locale packs inside the framework (~41 MB, 55 languages) would stay. The window is

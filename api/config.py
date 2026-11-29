@@ -11,12 +11,13 @@ def _load_env_file() -> None:
     """Fill os.environ from a .env file without overriding real environment.
 
     A desktop app launched by double-click gets no shell environment at all, so
-    the OpenRouter key has to come from a file. STTSHKA_ENV_FILE picks which one
+    the OpenRouter key has to come from a file. PROTOKOL_ENV_FILE picks which one
     (the Electron shell points it at userData/.env); otherwise the repo-root
     .env is used. Values already present in the environment always win, matching
     how MODELS_DIR and WEB_DIST_DIR behave.
     """
-    path = Path(os.getenv("STTSHKA_ENV_FILE", Path(__file__).resolve().parents[1] / ".env"))
+    raw = os.getenv("PROTOKOL_ENV_FILE") or os.getenv("STTSHKA_ENV_FILE")
+    path = Path(raw) if raw else (Path(__file__).resolve().parents[1] / ".env")
     if not path.is_file():
         return
     for line in path.read_text(encoding="utf-8").splitlines():

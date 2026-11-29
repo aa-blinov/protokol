@@ -22,7 +22,7 @@ import settings  # noqa: E402
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("STTSHKA_ENV_FILE", str(tmp_path / "settings.env"))
+    monkeypatch.setenv("PROTOKOL_ENV_FILE", str(tmp_path / "settings.env"))
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     # The address too: any earlier test that saved a different service writes it
     # into the config module, and `base_url` is reported straight from there.

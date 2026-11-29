@@ -60,7 +60,7 @@ class TestSafetyCannotBeSwitchedOff:
 
 class TestStoredWithSettings:
     def test_preset_and_extra_persist(self, tmp_path, monkeypatch):
-        monkeypatch.setenv("STTSHKA_ENV_FILE", str(tmp_path / "s.env"))
+        monkeypatch.setenv("PROTOKOL_ENV_FILE", str(tmp_path / "s.env"))
         monkeypatch.delenv("LLM_PRESET", raising=False)
         monkeypatch.delenv("LLM_EXTRA", raising=False)
         settings.save("", "m/model", "", "agreements", "только суммы")
@@ -68,7 +68,7 @@ class TestStoredWithSettings:
         assert settings.current_extra() == "только суммы"
 
     def test_changing_the_model_keeps_the_preset(self, tmp_path, monkeypatch):
-        monkeypatch.setenv("STTSHKA_ENV_FILE", str(tmp_path / "s.env"))
+        monkeypatch.setenv("PROTOKOL_ENV_FILE", str(tmp_path / "s.env"))
         monkeypatch.delenv("LLM_PRESET", raising=False)
         monkeypatch.delenv("LLM_EXTRA", raising=False)
         settings.save("", "m/model", "", "agreements", "только суммы")
@@ -77,7 +77,7 @@ class TestStoredWithSettings:
         assert settings.current_extra() == "только суммы"
 
     def test_empty_extra_clears_it(self, tmp_path, monkeypatch):
-        monkeypatch.setenv("STTSHKA_ENV_FILE", str(tmp_path / "s.env"))
+        monkeypatch.setenv("PROTOKOL_ENV_FILE", str(tmp_path / "s.env"))
         monkeypatch.delenv("LLM_EXTRA", raising=False)
         settings.save("", "m/model", "", "custom", "что-то")
         settings.save("", "m/model", "", "", "")
