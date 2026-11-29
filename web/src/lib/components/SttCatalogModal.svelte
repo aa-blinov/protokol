@@ -82,7 +82,7 @@
               {/if}
             </div>
             <p class="mt-0.5 text-xs text-ink-soft">
-              {option.description ? `${option.description} · ` : ""}{formatSize(option.size)}
+              {option.description ? `${option.description}, ` : ""}{formatSize(option.size)}
             </p>
           </div>
           <div class="flex shrink-0 items-center gap-2">
