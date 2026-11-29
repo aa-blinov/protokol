@@ -15,11 +15,28 @@
   export let onStep: (direction: 1 | -1) => void = () => {};
   export let onSeek: ((seconds: number) => void) | null = null;
   export let onRenameSpeaker: ((oldLabel: string, newLabel: string) => void) | null = null;
+  // A correction the person knows is right: recognition gets names and numbers
+  // wrong, and the one reading the transcript is the one who was in the room.
+  export let onEditTurn: ((index: number, text: string) => void) | null = null;
   export let suggestedSpeakers: string[] = [];
   export let currentTime = -1;
 
   let editingSpeaker: string | null = null;
   let speakerDraft = "";
+  let editingTurn: number | null = null;
+  let turnDraft = "";
+
+  function startTurnEdit(index: number, text: string) {
+    if (!onEditTurn) return;
+    editingTurn = index;
+    turnDraft = text;
+  }
+
+  function commitTurnEdit(index: number, before: string) {
+    const next = turnDraft.trim();
+    editingTurn = null;
+    if (next && next !== before.trim()) onEditTurn?.(index, next);
+  }
 
   function startSpeakerEdit(label: string) {
     if (!onRenameSpeaker) return;
@@ -175,7 +192,49 @@
               {/if}
             </div>
             <div class="max-w-[68ch] text-sm leading-relaxed text-ink">
-              <Highlight text={segment.text} entities={segEntities} hits={inside} current={cursor} />
+              {#if editingTurn === index}
+                <div class="space-y-1">
+                  <textarea
+                    class="w-full rounded border border-line bg-canvas px-2 py-1 text-sm leading-relaxed text-ink focus:border-accent focus:outline-none"
+                    rows="3"
+                    bind:value={turnDraft}
+                    on:keydown={(e) => {
+                      if (e.key === "Escape") editingTurn = null;
+                      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) commitTurnEdit(index, segment.text);
+                    }}
+                  />
+                  <div class="flex flex-wrap items-center gap-2 text-[11px] text-ink-faint">
+                    <button
+                      type="button"
+                      class="rounded border border-line bg-surface px-2 py-0.5 text-ink hover:border-accent/50"
+                      on:click={() => commitTurnEdit(index, segment.text)}
+                    >
+                      Сохранить правку
+                    </button>
+                    <button type="button" class="hover:text-ink" on:click={() => (editingTurn = null)}>
+                      Отмена
+                    </button>
+                    <span>⌘↵ — сохранить, Esc — отмена. Текст заново обезличивается.</span>
+                  </div>
+                </div>
+              {:else}
+                <div class="flex items-start gap-2">
+                  <div class="min-w-0 flex-1">
+                    <Highlight text={segment.text} entities={segEntities} hits={inside} current={cursor} />
+                  </div>
+                  {#if onEditTurn}
+                    <button
+                      type="button"
+                      title="Поправить реплику"
+                      aria-label="Поправить реплику"
+                      class="mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[11px] text-ink-faint hover:text-ink"
+                      on:click={() => startTurnEdit(index, segment.text)}
+                    >
+                      править
+                    </button>
+                  {/if}
+                </div>
+              {/if}
             </div>
           </li>
         {/each}

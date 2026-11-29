@@ -46,6 +46,30 @@ class SpeakerSegment(BaseModel):
     offset: int = Field(default=0, description="Char offset of this turn's text in the full transcript")
 
 
+class DialogueTurn(BaseModel):
+    """One speaker turn as the person edited it."""
+
+    speaker: int = 0
+    start: float = 0.0
+    end: float = 0.0
+    label: str | None = None
+    text: str = ""
+
+
+class RetranscriptRequest(BaseModel):
+    turns: list[DialogueTurn]
+
+
+class RetranscriptResponse(BaseModel):
+    """The rebuilt transcript, masked again from the edited turns."""
+
+    transcript: str
+    masked_text: str
+    entity_map: dict[str, str]
+    entities: list[Entity] = Field(default_factory=list)
+    segments: list[SpeakerSegment] = Field(default_factory=list)
+
+
 class ProcessResult(BaseModel):
     transcript: str
     masked_text: str

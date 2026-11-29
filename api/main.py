@@ -1654,6 +1654,43 @@ async def transcribe_live_chunk(
     return {"turns": turns}
 
 
+@app.post("/api/retranscript", response_model=schemas.RetranscriptResponse)
+def retranscript(request: schemas.RetranscriptRequest) -> schemas.RetranscriptResponse:
+    """Rebuild the dialogue after a turn was corrected by hand.
+
+    Recognition gets names and numbers wrong, and the person reading the transcript
+    is the one who knows the truth. A correction must not become a way around the
+    masking, so the masked text is rebuilt here from the edited turns instead of
+    being carried over from before the edit: a name added by hand is masked exactly
+    like a name the model heard.
+    """
+    # An empty turn is a turn the person deleted: it leaves the dialogue entirely,
+    # and the surviving turns keep their own times and labels.
+    kept = [turn for turn in request.turns if turn.text.strip()]
+    turns = [(turn.speaker, turn.start, turn.text.strip()) for turn in kept]
+    labels = [turn.label for turn in kept]
+    transcript, offsets = build_dialogue(turns, labels)
+    result = mask(transcript, _spans(transcript))
+    segments = [
+        schemas.SpeakerSegment(
+            speaker=turn.speaker,
+            label=turn.label,
+            start=turn.start,
+            end=turn.end,
+            text=turn.text.strip(),
+            offset=offsets[index],
+        )
+        for index, turn in enumerate(kept)
+    ]
+    return schemas.RetranscriptResponse(
+        transcript=transcript,
+        masked_text=result.masked_text,
+        entity_map=result.entity_map,
+        entities=_entities_out(result),
+        segments=segments,
+    )
+
+
 @app.post("/api/mask", response_model=schemas.MaskResponse)
 def mask_text(request: schemas.MaskRequest) -> schemas.MaskResponse:
     spans = _spans(request.text)

@@ -65,6 +65,7 @@
     getSettings,
     getUpcomingCalendar,
     restoreDictation,
+    retranscript,
     saveFolders,
     saveSessions,
     saveTheme,
@@ -794,6 +795,56 @@
     };
     sessions = sessions.map((s) => (s.id === updated.id ? updated : s));
     current = updated;
+  }
+
+  /**
+   * A corrected turn, masked again from the correction.
+   *
+   * The masked text is rebuilt by the API from the edited turns rather than patched
+   * here: a name typed into a turn has to be masked exactly like a name the model
+   * heard, and doing that in the browser would mean trusting the browser to run the
+   * privacy rules.
+   */
+  async function editTurn(index: number, text: string) {
+    if (!current) return;
+    const edited = current.analysis.segments.map((segment, position) =>
+      position === index ? { ...segment, text } : segment,
+    );
+    try {
+      const rebuilt = await retranscript(
+        edited.map((segment) => ({
+          speaker: segment.speaker,
+          start: segment.start,
+          end: segment.end,
+          label: segment.label ?? null,
+          text: segment.text,
+        })),
+      );
+      const updated: Session = {
+        ...current,
+        analysis: {
+          ...current.analysis,
+          transcript: rebuilt.transcript,
+          masked_text: rebuilt.masked_text,
+          entity_map: rebuilt.entity_map,
+          entities: rebuilt.entities,
+          segments: rebuilt.segments,
+        },
+      };
+      sessions = sessions.map((item) => (item.id === updated.id ? updated : item));
+      current = updated;
+      // The summary was made from the text before the correction, and it stays as it
+      // is: silently rewriting it would put words in the model's mouth.
+      toast({
+        title: "Реплика исправлена",
+        description: Object.keys(current.summaries).length
+          ? "Выжимка не переписана — её можно сделать заново."
+          : "Текст заново обезличен.",
+        tone: "success",
+      });
+    } catch (e) {
+      toast({ title: e instanceof Error ? e.message : String(e), tone: "danger", duration: 0 });
+    }
   }
 
   function renameSession(id: string, name: string) {
@@ -2610,6 +2661,7 @@
                   onSeek={hasAudio ? seekTo : null}
                   onRenameSpeaker={renameSpeaker}
                   suggestedSpeakers={(current.attendees ?? []).map((a) => a.name).filter(Boolean)}
+                  onEditTurn={editTurn}
                   currentTime={audioPlaying ? audioTime : -1}
                 />
               {/if}

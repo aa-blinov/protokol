@@ -738,6 +738,34 @@ export async function getFormats(): Promise<FormatsState> {
   return response.json();
 }
 
+/** A speaker turn as the person corrected it. */
+export interface DialogueTurnInput {
+  speaker: number;
+  start: number;
+  end: number;
+  label?: string | null;
+  text: string;
+}
+
+/** The transcript rebuilt from corrected turns, and masked again from them. */
+export interface RetranscriptResult {
+  transcript: string;
+  masked_text: string;
+  entity_map: Record<string, string>;
+  entities: Entity[];
+  segments: SpeakerSegment[];
+}
+
+export async function retranscript(turns: DialogueTurnInput[]): Promise<RetranscriptResult> {
+  const response = await request("/api/retranscript", {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ turns }),
+  });
+  if (!response.ok) await toError(response);
+  return response.json();
+}
+
 /** One thing that went wrong: where, when, and what to do about it. */
 export interface ProblemRecord {
   ts: string;
