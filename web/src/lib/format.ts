@@ -54,9 +54,11 @@ const LEADING_DASH = /^[—–-]\s/;
 
 // Units and the usual Russian truncations. Anything else shorter than three
 // letters is treated as an initial.
+// Compared without the dots, so «т. д.», «т.д» and «тд» all count as one entry.
 const ABBREVIATIONS = new Set([
   "г", "гг", "стр", "рис", "см", "др", "пр", "руб", "коп", "им", "ул", "тыс",
-  "млн", "млрд", "мин", "сек", "напр", "тов", "проф", "акад", "доц",
+  "млн", "млрд", "мин", "сек", "напр", "тов", "проф", "акад", "доц", "ио",
+  "тд", "тп", "те", "тк",
 ]);
 
 function lastWord(before: string): string {
@@ -68,8 +70,8 @@ function endsSentence(line: string, after: string): boolean {
   if (LEADING_DASH.test(after)) return true;
   if (!NEXT_SENTENCE.test(after)) return false;
   const word = lastWord(line);
-  if (word.length === 1) return false; // an initial: «А. С. Пушкин»
-  return !ABBREVIATIONS.has(word.toLowerCase());
+  if (/^[A-Za-zА-ЯЁа-яё]$/.test(word)) return false; // an initial: «А. С. Пушкин»
+  return !ABBREVIATIONS.has(word.toLowerCase().replace(/\./g, ""));
 }
 
 export function captionLines(text: string): string[] {
