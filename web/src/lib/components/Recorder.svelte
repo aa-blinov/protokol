@@ -95,7 +95,7 @@
           <span class="text-xs text-ink-soft">Удалить запись?</span>
           <Button
             variant="danger"
-            size="sm"
+            size="md"
             on:click={() => {
               confirmCancel = false;
               onCancel();
@@ -103,17 +103,17 @@
           >
             Да, удалить
           </Button>
-          <Button variant="quiet" size="sm" on:click={() => (confirmCancel = false)}>Нет</Button>
+          <Button variant="secondary" size="md" on:click={() => (confirmCancel = false)}>Нет</Button>
         {:else}
-          <Button variant="quiet" size="sm" on:click={() => (confirmCancel = true)}>
+          <Button variant="secondary" size="md" on:click={() => (confirmCancel = true)}>
             <X class="mr-1 inline h-3.5 w-3.5" />
             Отмена
           </Button>
-          <Button variant="secondary" size="sm" on:click={() => (notesOpen = !notesOpen)}>
+          <Button variant="secondary" size="md" on:click={() => (notesOpen = !notesOpen)}>
             <BookmarkPlus class="mr-1 inline h-3.5 w-3.5" />
             Пометка
           </Button>
-          <Button variant="secondary" size="sm" on:click={onPauseToggle}>
+          <Button variant="secondary" size="md" on:click={onPauseToggle}>
             {#if paused}
               <Play class="mr-1.5 inline h-3.5 w-3.5" />
               Продолжить
