@@ -673,6 +673,9 @@ def _mcp_target_paths() -> dict[str, Path]:
         "codex": home / ".codex" / "config.toml",
         "opencode": opencode_jsonc if opencode_jsonc.is_file() else opencode_dir / "opencode.json",
         "agy": home / ".gemini" / "config" / "mcp_config.json",
+        "windsurf": home / ".codeium" / "windsurf" / "mcp_config.json",
+        "gemini-cli": home / ".gemini" / "settings.json",
+        "vscode": home / "Library" / "Application Support" / "Code" / "User" / "mcp.json",
     }
 
 
@@ -740,6 +743,18 @@ def _opencode_entry(entry: dict[str, object]) -> dict[str, object]:
     return out
 
 
+def _vscode_entry(entry: dict[str, object]) -> dict[str, object]:
+    out: dict[str, object] = {
+        "type": "stdio",
+        "command": str(entry["command"]),
+        "args": [str(a) for a in entry["args"]],  # type: ignore[union-attr]
+    }
+    env = entry.get("env")
+    if isinstance(env, dict) and env:
+        out["env"] = env
+    return out
+
+
 def _is_mcp_connected(name: str, path: Path) -> bool:
     if not path.is_file():
         return False
@@ -758,6 +773,9 @@ def _is_mcp_connected(name: str, path: Path) -> bool:
                 return True
             nested = mcp.get("servers")
             return isinstance(nested, dict) and "protokol" in nested
+        if name == "vscode":
+            data = json.loads(raw)
+            return isinstance(data, dict) and isinstance(data.get("servers"), dict) and "protokol" in data["servers"]
         data = json.loads(raw)
         return isinstance(data, dict) and isinstance(data.get("mcpServers"), dict) and "protokol" in data["mcpServers"]
     except (OSError, ValueError):
@@ -782,7 +800,7 @@ def _upsert_codex_toml(raw: str, block: str) -> str:
 
 @app.get("/api/mcp/config")
 def mcp_client_config() -> dict[str, object]:
-    """Return ready-to-paste MCP configs for Claude, Codex, Cursor, OpenCode, and AGY."""
+    """Return ready-to-paste MCP configs for Claude, Codex, Cursor, OpenCode, AGY, Windsurf, Gemini CLI, and VS Code."""
     entry = _mcp_server_entry()
     cmd = str(entry["command"])
     args = " ".join(str(a) for a in entry["args"])  # type: ignore[union-attr]
@@ -791,8 +809,10 @@ def mcp_client_config() -> dict[str, object]:
         "claude_cli": f'claude mcp add --scope user protokol -- "{cmd}" {args}',
         "codex_cli": f'codex mcp add protokol -- "{cmd}" {args}',
         "agy_cli": f'agy mcp add protokol -- "{cmd}" {args}',
+        "gemini_cli": f'gemini mcp add -s user protokol "{cmd}" {args}',
         "codex_toml": _codex_toml_block(entry).strip(),
         "opencode_json": {"mcp": {"protokol": _opencode_entry(entry)}},
+        "vscode_json": {"servers": {"protokol": _vscode_entry(entry)}},
     }
 
 
@@ -833,6 +853,12 @@ def mcp_install(payload: dict | None = None) -> dict[str, object]:
             mcp = {}
             data["mcp"] = mcp
         mcp["protokol"] = _opencode_entry(entry)
+    elif target == "vscode":
+        servers = data.setdefault("servers", {})
+        if not isinstance(servers, dict):
+            servers = {}
+            data["servers"] = servers
+        servers["protokol"] = _vscode_entry(entry)
     else:
         servers = data.setdefault("mcpServers", {})
         if not isinstance(servers, dict):

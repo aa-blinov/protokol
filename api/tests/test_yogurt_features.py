@@ -202,18 +202,18 @@ def test_mcp_install_for_all_agents(tmp_path: Path, monkeypatch):
     (codex_dir / "config.toml").write_text('model = "gpt-5"\n', encoding="utf-8")
 
     with TestClient(api.app) as client:
-        for target in ("claude-code", "cursor", "codex", "opencode", "agy"):
+        for target in ("claude-code", "cursor", "codex", "opencode", "agy", "windsurf", "gemini-cli", "vscode"):
             resp = client.post("/api/mcp/install", json={"target": target})
             assert resp.status_code == 200, (target, resp.text)
         status = client.get("/api/mcp/install").json()
-    assert status["claude-code"] is True
-    assert status["cursor"] is True
-    assert status["codex"] is True
-    assert status["opencode"] is True
-    assert status["agy"] is True
+    for target in ("claude-code", "cursor", "codex", "opencode", "agy", "windsurf", "gemini-cli", "vscode"):
+        assert status[target] is True
     assert "[mcp_servers.protokol]" in (codex_dir / "config.toml").read_text(encoding="utf-8")
     assert '"protokol"' in (opencode_dir / "opencode.jsonc").read_text(encoding="utf-8")
     assert '"protokol"' in (tmp_path / ".gemini" / "config" / "mcp_config.json").read_text(encoding="utf-8")
+    assert '"servers"' in (tmp_path / "Library" / "Application Support" / "Code" / "User" / "mcp.json").read_text(
+        encoding="utf-8"
+    )
 
 
 def test_local_llm_runner_status_and_update_semver():

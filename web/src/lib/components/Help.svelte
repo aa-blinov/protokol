@@ -2,9 +2,19 @@
   import { Button, Card, Section, Separator } from "@monos/ui";
   import { Check, Copy } from "lucide-svelte";
   import { onMount } from "svelte";
+  import McpClientIcon from "./McpClientIcon.svelte";
 
-  type McpTarget = "claude-code" | "claude-desktop" | "codex" | "cursor" | "opencode" | "agy";
-  type ConfigTab = "standard" | "codex" | "opencode";
+  type McpTarget =
+    | "claude-code"
+    | "claude-desktop"
+    | "codex"
+    | "cursor"
+    | "opencode"
+    | "agy"
+    | "windsurf"
+    | "gemini-cli"
+    | "vscode";
+  type ConfigTab = "standard" | "codex" | "opencode" | "vscode";
 
   const DEFAULT_CMD = "/Applications/Протокол.app/Contents/Resources/sidecar/protokol-api/protokol-api";
 
@@ -13,6 +23,7 @@
   let claudeCli = `claude mcp add --scope user protokol -- "${DEFAULT_CMD}" --mcp`;
   let codexCli = `codex mcp add protokol -- "${DEFAULT_CMD}" --mcp`;
   let agyCli = `agy mcp add protokol -- "${DEFAULT_CMD}" --mcp`;
+  let geminiCli = `gemini mcp add -s user protokol "${DEFAULT_CMD}" --mcp`;
   let mcpInstalled: Record<string, boolean> = {};
   let mcpBusy = "";
   let mcpError = "";
@@ -42,6 +53,19 @@
     null,
     2,
   );
+  let vscodeSnippet = JSON.stringify(
+    {
+      servers: {
+        protokol: {
+          type: "stdio",
+          command: DEFAULT_CMD,
+          args: ["--mcp"],
+        },
+      },
+    },
+    null,
+    2,
+  );
 
   const MCP_CLIENTS: { id: McpTarget; label: string }[] = [
     { id: "claude-code", label: "Claude Code" },
@@ -50,6 +74,9 @@
     { id: "cursor", label: "Cursor" },
     { id: "opencode", label: "OpenCode" },
     { id: "agy", label: "Antigravity (agy)" },
+    { id: "windsurf", label: "Windsurf" },
+    { id: "gemini-cli", label: "Gemini CLI" },
+    { id: "vscode", label: "VS Code" },
   ];
 
   async function refreshMcpStatus() {
@@ -90,9 +117,11 @@
         if (data.claude_cli) claudeCli = data.claude_cli;
         if (data.codex_cli) codexCli = data.codex_cli;
         if (data.agy_cli) agyCli = data.agy_cli;
+        if (data.gemini_cli) geminiCli = data.gemini_cli;
         if (data.mcpServers) mcpSnippet = JSON.stringify({ mcpServers: data.mcpServers }, null, 2);
         if (data.codex_toml) codexSnippet = data.codex_toml;
         if (data.opencode_json) opencodeSnippet = JSON.stringify(data.opencode_json, null, 2);
+        if (data.vscode_json) vscodeSnippet = JSON.stringify(data.vscode_json, null, 2);
       }
     } catch {
       /* keep default bundle snippet */
@@ -100,7 +129,13 @@
   });
 
   $: currentSnippet =
-    activeTab === "codex" ? codexSnippet : activeTab === "opencode" ? opencodeSnippet : mcpSnippet;
+    activeTab === "codex"
+      ? codexSnippet
+      : activeTab === "opencode"
+        ? opencodeSnippet
+        : activeTab === "vscode"
+          ? vscodeSnippet
+          : mcpSnippet;
 
   async function copyMcp() {
     try {
@@ -195,8 +230,8 @@
         </Button>
       </div>
       <p class="mb-3">
-        Подключите Claude Code, Claude Desktop, Codex, Cursor, OpenCode или Antigravity (agy) в один клик (без системного
-        Python) — при установке из DMG Claude Code подключается автоматически.
+        Подключите Claude Code, Claude Desktop, Codex, Cursor, OpenCode, Antigravity (agy), Windsurf, Gemini CLI или VS
+        Code в один клик (без системного Python) — при установке из DMG Claude Code подключается автоматически.
       </p>
       <div class="mb-3 flex flex-wrap gap-2">
         {#each MCP_CLIENTS as client (client.id)}
@@ -207,12 +242,13 @@
             disabled={mcpBusy !== ""}
             on:click={() => void installMcp(client.id)}
           >
-            {#if mcpInstalled[client.id]}
-              <Check class="mr-1 inline h-3.5 w-3.5" />
-              {client.label} подключён
-            {:else}
-              Подключить {client.label}
-            {/if}
+            <span class="inline-flex items-center gap-1.5">
+              <McpClientIcon client={client.id} />
+              <span>{client.label}</span>
+              {#if mcpInstalled[client.id]}
+                <Check class="h-3.5 w-3.5 text-accent" />
+              {/if}
+            </span>
           </Button>
         {/each}
       </div>
@@ -227,7 +263,7 @@
             : 'text-ink-soft hover:bg-surface-2 hover:text-ink'}"
           on:click={() => (activeTab = "standard")}
         >
-          Claude / Cursor / AGY
+          Claude / Cursor / AGY / Windsurf / Gemini
         </button>
         <button
           type="button"
@@ -247,14 +283,26 @@
         >
           OpenCode
         </button>
+        <button
+          type="button"
+          class="rounded px-2.5 py-1 text-xs transition-colors {activeTab === 'vscode'
+            ? 'bg-accent text-bg font-medium'
+            : 'text-ink-soft hover:bg-surface-2 hover:text-ink'}"
+          on:click={() => (activeTab = "vscode")}
+        >
+          VS Code
+        </button>
       </div>
       {#if activeTab === "standard"}
         <div class="mb-1.5 text-[11px] text-ink-faint">Команда для Claude Code CLI:</div>
         <pre class="mb-2.5 overflow-x-auto rounded-md border border-line bg-bg p-2.5 text-[11px] text-ink">{claudeCli}</pre>
         <div class="mb-1.5 text-[11px] text-ink-faint">Команда для Antigravity (agy) CLI:</div>
         <pre class="mb-2.5 overflow-x-auto rounded-md border border-line bg-bg p-2.5 text-[11px] text-ink">{agyCli}</pre>
+        <div class="mb-1.5 text-[11px] text-ink-faint">Команда для Gemini CLI:</div>
+        <pre class="mb-2.5 overflow-x-auto rounded-md border border-line bg-bg p-2.5 text-[11px] text-ink">{geminiCli}</pre>
         <div class="mb-1.5 text-[11px] text-ink-faint">
-          Конфиг для <code>~/.claude.json</code>, <code>~/.cursor/mcp.json</code>, <code>~/.gemini/config/mcp_config.json</code> или Claude Desktop:
+          Конфиг для <code>~/.claude.json</code>, <code>~/.cursor/mcp.json</code>, <code>~/.gemini/config/mcp_config.json</code>,
+          <code>~/.codeium/windsurf/mcp_config.json</code>, <code>~/.gemini/settings.json</code> или Claude Desktop:
         </div>
         <pre class="overflow-x-auto rounded-md border border-line bg-bg p-3 text-xs text-ink">{mcpSnippet}</pre>
       {:else if activeTab === "codex"}
@@ -262,11 +310,16 @@
         <pre class="mb-2.5 overflow-x-auto rounded-md border border-line bg-bg p-2.5 text-[11px] text-ink">{codexCli}</pre>
         <div class="mb-1.5 text-[11px] text-ink-faint">Блок для <code>~/.codex/config.toml</code>:</div>
         <pre class="overflow-x-auto rounded-md border border-line bg-bg p-3 text-xs text-ink">{codexSnippet}</pre>
-      {:else}
+      {:else if activeTab === "opencode"}
         <div class="mb-1.5 text-[11px] text-ink-faint">
           Блок для <code>~/.config/opencode/opencode.json</code> (или <code>opencode.jsonc</code>):
         </div>
         <pre class="overflow-x-auto rounded-md border border-line bg-bg p-3 text-xs text-ink">{opencodeSnippet}</pre>
+      {:else}
+        <div class="mb-1.5 text-[11px] text-ink-faint">
+          Блок для <code>~/Library/Application Support/Code/User/mcp.json</code> (или <code>.vscode/mcp.json</code>):
+        </div>
+        <pre class="overflow-x-auto rounded-md border border-line bg-bg p-3 text-xs text-ink">{vscodeSnippet}</pre>
       {/if}
     </Section>
   </Card>
