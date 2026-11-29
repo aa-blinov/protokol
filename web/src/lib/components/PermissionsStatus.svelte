@@ -75,11 +75,14 @@
         {#if !micOk}
           <div class="shrink-0">
             {#if micStatus === "not-determined"}
-              <Button variant="secondary" size="sm" on:click={requestMic}>Запросить</Button>
+              <Button variant="secondary" size="sm" class="w-40 justify-center" on:click={requestMic}>
+                Запросить
+              </Button>
             {:else}
               <Button
                 variant="secondary"
                 size="sm"
+                class="w-40 justify-center"
                 on:click={() => window.protokolDesktop?.openMicrophoneSettings?.()}
               >
                 Открыть настройки
@@ -102,6 +105,7 @@
             <Button
               variant="secondary"
               size="sm"
+              class="w-40 justify-center"
               on:click={() => window.protokolDesktop?.openAccessibilitySettings?.()}
             >
               Открыть настройки

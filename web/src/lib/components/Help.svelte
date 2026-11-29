@@ -162,7 +162,7 @@
         Быстрая диктовка
       </FilterChip>
       <FilterChip class="!text-xs py-1" active={topic === "meetings"} on:click={() => (topic = "meetings")}>
-        Встречи и 152-ФЗ
+        Встречи и приватность
       </FilterChip>
       <FilterChip class="!text-xs py-1" active={topic === "ai"} on:click={() => (topic = "ai")}>
         LLM, словарь и календарь
@@ -209,7 +209,7 @@
     <Card padding="lg" class="space-y-4 text-sm leading-relaxed text-ink-soft">
       <Section spacing="sm">
         <h3 class="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-faint">
-          Приватность и 152-ФЗ
+          Приватность и защита данных
         </h3>
         <p>
           Распознавание речи (GigaAM v3), разделение по говорящим и поиск персональных данных (ruBERT + правила для ФИО,

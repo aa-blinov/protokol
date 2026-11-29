@@ -37,7 +37,7 @@
       {:else if step === 1}
         Разрешения macOS для записи и диктовки
       {:else}
-        Приватность 152-ФЗ и готово к работе
+        Локальная приватность и готово к работе
       {/if}
     </h1>
   </header>
@@ -140,13 +140,13 @@
             <ArrowRight class="ml-1 inline h-4 w-4" />
           </Button>
         {:else}
-          <Button variant="secondary" size="md" on:click={() => { onFinish(); onOpenDictation(); }}>
+          <Button variant="secondary" size="md" class="min-w-[168px] justify-center" on:click={() => { onFinish(); onOpenDictation(); }}>
             Настроить диктовку
           </Button>
-          <Button variant="secondary" size="md" on:click={() => { onFinish(); onOpenSettings(); }}>
+          <Button variant="secondary" size="md" class="min-w-[168px] justify-center" on:click={() => { onFinish(); onOpenSettings(); }}>
             Открыть настройки
           </Button>
-          <Button variant="primary" size="md" on:click={onFinish}>Начать работу</Button>
+          <Button variant="primary" size="md" class="min-w-[168px] justify-center" on:click={onFinish}>Начать работу</Button>
         {/if}
       </div>
     </div>
