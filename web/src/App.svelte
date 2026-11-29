@@ -1148,7 +1148,7 @@
       <div class="mx-auto max-w-4xl">
 
       {#if settingsOpen}
-        <section id="settings-panel" aria-label="Настройки" class="max-w-2xl space-y-4">
+        <section id="settings-panel" aria-label="Настройки" class="space-y-4">
           <div>
             <h2 class="text-xl font-bold text-ink">Настройки</h2>
             <p class="mt-1 text-sm text-ink-soft">

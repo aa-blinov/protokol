@@ -274,7 +274,7 @@
 
 <svelte:window on:keydown={onCaptureKeydown} />
 
-<div class="max-w-2xl space-y-5">
+<div class="space-y-5">
   <PermissionsStatus compact />
 
   <Card padding="lg" class="space-y-4">
