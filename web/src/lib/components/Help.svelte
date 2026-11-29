@@ -4,6 +4,8 @@
   import { onMount } from "svelte";
   import McpClientIcon from "./McpClientIcon.svelte";
 
+  export let onStartOnboarding: () => void = () => {};
+
   type McpTarget =
     | "claude-code"
     | "claude-desktop"
@@ -298,5 +300,12 @@
         <pre class="overflow-x-auto rounded-md border border-line bg-bg p-3 text-xs text-ink">{vscodeSnippet}</pre>
       {/if}
     </Section>
+
+    <Separator />
+
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <span class="text-xs text-ink-soft">Хотите ещё раз пройти короткий обзор возможностей и прав macOS?</span>
+      <Button variant="secondary" size="sm" on:click={onStartOnboarding}>Открыть быстрый старт</Button>
+    </div>
   </Card>
 </div>

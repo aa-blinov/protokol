@@ -87,6 +87,7 @@
   import HelpPanel from "./lib/components/Help.svelte";
   import Highlight from "./lib/components/Highlight.svelte";
   import Markdown from "./lib/components/Markdown.svelte";
+  import Onboarding from "./lib/components/Onboarding.svelte";
   import Recorder from "./lib/components/Recorder.svelte";
   import Review from "./lib/components/Review.svelte";
   import SettingsPanel from "./lib/components/Settings.svelte";
@@ -119,6 +120,17 @@
   let sessions: Session[] = [];
   let dictations: DictationItem[] = [];
   let historyTab: "meetings" | "dictations" = "meetings";
+  let showOnboarding =
+    typeof window !== "undefined" && window.localStorage?.getItem("protokol.onboarded") !== "1";
+
+  function finishOnboarding() {
+    showOnboarding = false;
+    try {
+      window.localStorage?.setItem("protokol.onboarded", "1");
+    } catch {
+      /* ignore */
+    }
+  }
   let current: Session | null = null;
   let view: View = "empty";
   let busy: Busy = "none";
@@ -1091,6 +1103,19 @@
         </section>
       {:else if modelsMissing && localModels}
         <FirstRun state={localModels} onDone={() => void refreshModels()} />
+      {:else if showOnboarding}
+        <Onboarding
+          onFinish={finishOnboarding}
+          onOpenSettings={() => {
+            finishOnboarding();
+            openSettings();
+          }}
+          onOpenDictation={() => {
+            finishOnboarding();
+            settingsOpen = false;
+            view = "dictation";
+          }}
+        />
       {:else}
         {#if !recording && draftRecording && busy === "none"}
           <div class="no-print mb-6">
@@ -1379,7 +1404,13 @@
                 Как работают приватность, запись звонков, календарь, локальные LLM и MCP-сервер.
               </p>
             </header>
-            <HelpPanel />
+            <HelpPanel
+              onStartOnboarding={() => {
+                showOnboarding = true;
+                settingsOpen = false;
+                view = "empty";
+              }}
+            />
           </section>
         {:else if view === "ask"}
           <section aria-label="Спросить по встречам" class="space-y-5">
