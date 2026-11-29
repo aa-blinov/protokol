@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button } from "@monos/ui";
-  import { CheckCircle2, AlertTriangle } from "lucide-svelte";
+  import { AlertTriangle, CheckCircle2, Command } from "lucide-svelte";
   import { onDestroy, onMount } from "svelte";
 
   export let compact = false;
@@ -96,8 +96,12 @@
         <div class="min-w-0 flex-1 flex items-center gap-2">
           <span class="h-2 w-2 shrink-0 rounded-full {axOk ? 'bg-accent' : 'bg-danger'}"></span>
           <span class="font-medium text-ink">Универсальный доступ</span>
-          <span class="truncate text-ink-faint">
-            {axOk ? "доступ выдан" : "для Правый ⌘ и вставки ⌘V"}
+          <span class="truncate text-ink-faint inline-flex items-center gap-1">
+            {#if axOk}
+              доступ выдан
+            {:else}
+              для Правый <Command class="inline h-3 w-3 shrink-0" /> и вставки <Command class="inline h-3 w-3 shrink-0" />V
+            {/if}
           </span>
         </div>
         {#if !axOk}

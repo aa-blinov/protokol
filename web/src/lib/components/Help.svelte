@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button, Card, FilterChip, Section, Separator } from "@monos/ui";
-  import { Check, Copy } from "lucide-svelte";
+  import { Check, Command, Copy } from "lucide-svelte";
   import { onMount } from "svelte";
   import McpClientIcon from "./McpClientIcon.svelte";
 
@@ -181,8 +181,8 @@
       </h3>
       <ul class="list-disc space-y-1.5 pl-5">
         <li>
-          <strong class="text-ink">Как диктовать:</strong> по умолчанию зажмите <kbd class="rounded border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-ink">Правый ⌘</kbd>,
-          продиктуйте текст и отпустите — он сразу скопируется и вставится к курсору (<kbd class="text-[11px]">⌘V</kbd>) на любой раскладке.
+          <strong class="text-ink">Как диктовать:</strong> по умолчанию зажмите <kbd class="inline-flex items-center gap-1 rounded border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-ink">Правый <Command class="h-3 w-3" /></kbd>,
+          продиктуйте текст и отпустите — он сразу скопируется и вставится к курсору (<kbd class="inline-flex items-center gap-0.5 text-[11px]"><Command class="h-3 w-3" />V</kbd>) на любой раскладке.
           Для отмены нажмите <kbd class="text-[11px]">Esc</kbd>.
         </li>
         <li>
@@ -196,7 +196,7 @@
           время записи, тихие часы для звуковых сигналов и задержка автовставки.
         </li>
         <li>
-          <strong class="text-ink">Права macOS и история:</strong> для удержания <kbd class="text-[11px]">Правый ⌘</kbd> и
+          <strong class="text-ink">Права macOS и история:</strong> для удержания <kbd class="inline-flex items-center gap-1 text-[11px]">Правый <Command class="h-3 w-3" /></kbd> и
           автовставки нужны <strong class="text-ink">Микрофон</strong> и <strong class="text-ink">Универсальный доступ</strong>.
           Все диктовки (до 1000 записей) сохраняются в <strong class="text-ink">«История → Диктовки»</strong> с поиском,
           сравнением «Как сказано / Итог», отменой удаления и экспортом.

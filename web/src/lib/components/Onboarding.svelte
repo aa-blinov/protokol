@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button, Card } from "@monos/ui";
-  import { ArrowRight, Check, Mic, ShieldCheck, Sparkles } from "lucide-svelte";
+  import { ArrowRight, Check, Command, Mic, ShieldCheck, Sparkles } from "lucide-svelte";
   import PermissionsStatus from "./PermissionsStatus.svelte";
 
   export let onFinish: () => void = () => {};
@@ -52,7 +52,9 @@
           </div>
           <p class="text-xs leading-relaxed text-ink-soft">
             Зажмите
-            <kbd class="mx-0.5 rounded border border-line bg-surface px-1.5 py-0.5 text-[10px] text-ink">Правый ⌘</kbd>
+            <kbd class="mx-0.5 inline-flex items-center gap-1 rounded border border-line bg-surface px-1.5 py-0.5 text-[10px] text-ink">
+              Правый <Command class="h-3 w-3" />
+            </kbd>
             в любом приложении, продиктуйте текст и отпустите — он сразу вставится к курсору.
           </p>
         </div>
@@ -93,7 +95,7 @@
             <div class="min-w-0 flex-1">
               <div class="text-sm font-semibold text-ink">2. Универсальный доступ macOS</div>
               <p class="text-xs text-ink-soft">
-                Нужен, чтобы диктовка по удержанию и автовставка (<kbd class="text-[10px]">⌘V</kbd>) работали поверх
+                Нужен, чтобы диктовка по удержанию и автовставка (<kbd class="inline-flex items-center gap-0.5 text-[10px]"><Command class="h-3 w-3" />V</kbd>) работали поверх
                 любых приложений.
               </p>
             </div>

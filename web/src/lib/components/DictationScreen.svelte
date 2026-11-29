@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button, Card, Checkbox, Select } from "@monos/ui";
-  import { ArrowRight, Mic, Volume2 } from "lucide-svelte";
+  import { ArrowBigUp, ArrowRight, Command, Mic, Option, Volume2 } from "lucide-svelte";
   import { onDestroy, onMount } from "svelte";
   import { getSettings, saveSettingsPatch, type SettingsState } from "../../api";
   import PermissionsStatus from "./PermissionsStatus.svelte";
@@ -298,8 +298,20 @@
           >
             <span class="flex items-center gap-1">
               {#each opt.keys as key}
-                <kbd class="rounded border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink">
-                  {key}
+                <kbd class="inline-flex items-center gap-1 rounded border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink">
+                  {#if key === "⌘"}
+                    <Command class="h-3 w-3" />
+                  {:else if key === "⌥"}
+                    <Option class="h-3 w-3" />
+                  {:else if key === "⇧"}
+                    <ArrowBigUp class="h-3 w-3" />
+                  {:else if key === "Правый ⌘"}
+                    Правый <Command class="h-3 w-3" />
+                  {:else if key === "Правый ⌥"}
+                    Правый <Option class="h-3 w-3" />
+                  {:else}
+                    {key}
+                  {/if}
                 </kbd>
               {/each}
             </span>
@@ -331,8 +343,20 @@
         Сейчас выбрано:
         <span class="ml-1 inline-flex items-center gap-1">
           {#each hotkeyParts(hotkey) as key}
-            <kbd class="rounded border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-ink">
-              {key}
+            <kbd class="inline-flex items-center gap-1 rounded border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-ink">
+              {#if key === "⌘"}
+                <Command class="h-3 w-3" />
+              {:else if key === "⌥"}
+                <Option class="h-3 w-3" />
+              {:else if key === "⇧"}
+                <ArrowBigUp class="h-3 w-3" />
+              {:else if key === "Правый ⌘"}
+                Правый <Command class="h-3 w-3" />
+              {:else if key === "Правый ⌥"}
+                Правый <Option class="h-3 w-3" />
+              {:else}
+                {key}
+              {/if}
             </kbd>
           {/each}
         </span>
@@ -484,7 +508,9 @@
 
     <div class="space-y-2.5 border-t border-line pt-3">
       <Checkbox bind:checked={autoPaste} disabled={locked}>
-        <span class="text-sm text-ink">Автоматически вставлять текст в активное окно (⌘V)</span>
+        <span class="inline-flex items-center gap-1 text-sm text-ink">
+          Автоматически вставлять текст в активное окно (<Command class="inline h-3.5 w-3.5" />V)
+        </span>
       </Checkbox>
 
       {#if autoPaste}
