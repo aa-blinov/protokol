@@ -281,7 +281,11 @@
   $: docTokens = currentAnalysis ? Object.keys(currentAnalysis.entity_map).length : 0;
   $: docHits = currentAnalysis ? findHits(currentAnalysis.transcript, docQuery) : [];
   $: anyFolded = Object.values(folded).some(Boolean);
-  $: canResummarise = Boolean(currentAnalysis?.masked_text.trim() && settings?.has_key);
+  $: llmConfigured = Boolean(
+    settings?.has_key ||
+      (settings?.base_url && /\/\/(127\.0\.0\.1|localhost|\[::1\])/i.test(settings.base_url)),
+  );
+  $: canResummarise = Boolean(currentAnalysis?.masked_text.trim() && llmConfigured);
 
   $: {
     const chars = currentAnalysis?.masked_text.length ?? 0;
@@ -858,8 +862,11 @@
             </SidebarItem>
             <SidebarItem
               active={!settingsOpen && view === "ask"}
+              disabled={!llmConfigured}
+              title={!llmConfigured ? "Настройте ключ API или локальную LLM в Настройках" : undefined}
               label="Спросить"
               on:click={() => {
+                if (!llmConfigured) return;
                 settingsOpen = false;
                 view = "ask";
                 error = "";
