@@ -16,6 +16,7 @@
   export let speakersReady = true;
   export let levels: RecorderLevels = { mic: 0, system: 0 };
   export let notes: MeetingNote[] = [];
+  export let liveTurns: Array<{ timeSec: number; speaker: string; text: string }> = [];
   export let disabled = false;
   export let onPauseToggle: () => void = () => {};
   export let onStop: () => void = () => {};
@@ -25,6 +26,7 @@
 
   let noteDraft = "";
   let notesOpen = false;
+  let liveOpen = true;
   let confirmCancel = false;
   let micOptions: AudioDeviceOption[] = [];
 
@@ -162,6 +164,31 @@
             {#each notes as item, idx (idx)}
               <li class="rounded-md border border-line bg-bg px-2 py-0.5 tabular-nums">
                 <span class="font-semibold text-ink">{formatClock(item.timeSec)}</span> {item.text}
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
+    {/if}
+
+    {#if liveTurns.length > 0}
+      <div class="mt-4 space-y-2 border-t border-line pt-3">
+        <div class="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            class="text-xs font-semibold uppercase tracking-wider text-ink-faint hover:text-ink"
+            on:click={() => (liveOpen = !liveOpen)}
+          >
+            {liveOpen ? "▾" : "▸"} Живая расшифровка ({liveTurns.length})
+          </button>
+        </div>
+        {#if liveOpen}
+          <ul class="max-h-40 space-y-1.5 overflow-y-auto pr-1 text-xs leading-relaxed text-ink-soft">
+            {#each liveTurns as item, idx (idx)}
+              <li class="flex gap-2">
+                <span class="shrink-0 tabular-nums text-ink-faint">{formatClock(item.timeSec)}</span>
+                <span class="shrink-0 font-semibold text-ink">{item.speaker}:</span>
+                <span class="text-ink">{item.text}</span>
               </li>
             {/each}
           </ul>

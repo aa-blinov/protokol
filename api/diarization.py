@@ -366,7 +366,10 @@ class Diarizer:
         )
         self._fbank = KaldiPreprocessorNumpy("wespeaker")
         self._embedding = ort.InferenceSession(str(self.embedding_path), options, providers=providers)
-        self._lock = Lock()
+        # Separate locks for segmentation and embedding ONNX sessions so one
+        # request's embedding or clustering never blocks another's segmentation.
+        self._vad_lock = Lock()
+        self._emb_lock = Lock()
 
     def _frames(self, samples: np.ndarray) -> list[tuple[int, int]]:
         """Per-frame (sample position, local speaker) — ``-1`` for silence."""
@@ -405,28 +408,36 @@ class Diarizer:
         # Without CMN the same voice's turns drift apart and one speaker splits into several.
         return self._embedding.run(["embedding"], {"x": _cmn(features)})[0][0]
 
+    def extract_embeddings(self, samples: np.ndarray) -> tuple[list[Turn], list[Turn], np.ndarray]:
+        """Run segmentation and speaker embedding extraction, releasing locks before clustering."""
+        with self._vad_lock:
+            turns = self._turns(samples)
+        long_enough = [t for t in turns if (t.end - t.start) >= _MIN_EMBED_SECONDS]
+        if not long_enough:
+            return turns, [], np.empty((0, 0), dtype=np.float32)
+        with self._emb_lock:
+            embeddings = np.asarray(
+                [self._embed(samples[int(t.start * SAMPLE_RATE) : int(t.end * SAMPLE_RATE)]) for t in long_enough]
+            )
+        return turns, long_enough, embeddings
+
     def diarize(self, samples: np.ndarray, speakers: int | None = None) -> list[Turn]:
         """Return the speaker turns of a 16 kHz mono recording, or ``[]`` when
         there is no speech. ``speakers`` is the participant count the person gave,
         or ``None`` to let the clustering decide."""
         if len(samples) < _RECEPTIVE_FIELD:
             return []
-        with self._lock:
-            turns = self._turns(samples)
-            long_enough = [t for t in turns if (t.end - t.start) >= _MIN_EMBED_SECONDS]
-            if not long_enough:
-                return []
-            embeddings = np.asarray(
-                [self._embed(samples[int(t.start * SAMPLE_RATE) : int(t.end * SAMPLE_RATE)]) for t in long_enough]
-            )
-            seconds = [t.end - t.start for t in long_enough]
-            labels = cluster_embeddings(embeddings, self.cluster_threshold, speakers=speakers, seconds=seconds)
-            # A fragment is judged by its seconds of speech, not by how many speakers
-            # the clustering produced: a count gate let nine labels through as a
-            # "plausible meeting" when eight of them were slivers. A count the person
-            # named is final, so the fold is skipped then.
-            if speakers is None:
-                labels = fold_small_clusters(embeddings, labels, seconds)
-            labelled = [Turn(t.start, t.end, label) for t, label in zip(long_enough, labels)]
-            borrowed = _borrow_short_turns(turns, labelled)
+        turns, long_enough, embeddings = self.extract_embeddings(samples)
+        if not long_enough:
+            return []
+        seconds = [t.end - t.start for t in long_enough]
+        labels = cluster_embeddings(embeddings, self.cluster_threshold, speakers=speakers, seconds=seconds)
+        # A fragment is judged by its seconds of speech, not by how many speakers
+        # the clustering produced: a count gate let nine labels through as a
+        # "plausible meeting" when eight of them were slivers. A count the person
+        # named is final, so the fold is skipped then.
+        if speakers is None:
+            labels = fold_small_clusters(embeddings, labels, seconds)
+        labelled = [Turn(t.start, t.end, label) for t, label in zip(long_enough, labels)]
+        borrowed = _borrow_short_turns(turns, labelled)
         return merge_turns(sorted(labelled + borrowed, key=lambda t: t.start))

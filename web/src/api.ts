@@ -232,6 +232,24 @@ export async function analyseAudio(
   return result;
 }
 
+export interface LiveTurn {
+  speaker: string;
+  text: string;
+}
+
+/** Lightweight chunk transcription for live captions during a call. */
+export async function transcribeLiveChunk(
+  blob: Blob,
+  dualChannel: boolean,
+): Promise<{ turns: LiveTurn[] }> {
+  const form = new FormData();
+  form.append("file", blob, "chunk.wav");
+  if (dualChannel) form.append("dual_channel", "true");
+  const response = await request("/api/transcribe/live", { method: "POST", body: form });
+  if (!response.ok) return { turns: [] };
+  return response.json();
+}
+
 /** The summary alone, over a recording that has already been analysed.
  *
  *  Takes a cache key rather than audio: changing the focus re-runs this call

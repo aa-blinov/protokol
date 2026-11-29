@@ -629,6 +629,39 @@ async def transcribe(file: UploadFile = File(...)) -> schemas.TranscribeResponse
     return schemas.TranscribeResponse(text=text, duration_sec=round(duration, 2))
 
 
+@app.post("/api/transcribe/live")
+async def transcribe_live_chunk(
+    file: UploadFile = File(...),
+    dual_channel: bool = Form(False),
+) -> dict:
+    """Lightweight chunk transcription for live captions during recording."""
+    audio = await file.read()
+    if not audio:
+        return {"turns": []}
+    stt = get_stt()
+    turns: list[dict[str, str]] = []
+    try:
+        if dual_channel:
+            left, right = Stt.decode_stereo(audio)
+            if len(left) > 0 and int(np.max(np.abs(left))) > 50:
+                txt = stt.transcribe_samples(left).strip()
+                if txt:
+                    turns.append({"speaker": "Вы", "text": txt})
+            if len(right) > 0 and int(np.max(np.abs(right))) > 50:
+                txt = stt.transcribe_samples(right).strip()
+                if txt:
+                    turns.append({"speaker": "Собеседник", "text": txt})
+        else:
+            samples = Stt.decode(audio)
+            if len(samples) > 0 and int(np.max(np.abs(samples))) > 50:
+                txt = stt.transcribe_samples(samples).strip()
+                if txt:
+                    turns.append({"speaker": "Речь", "text": txt})
+    except ValueError:
+        return {"turns": []}
+    return {"turns": turns}
+
+
 @app.post("/api/mask", response_model=schemas.MaskResponse)
 def mask_text(request: schemas.MaskRequest) -> schemas.MaskResponse:
     spans = _spans(request.text)

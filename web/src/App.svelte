@@ -53,6 +53,7 @@
     saveSessions,
     saveTheme,
     summarize,
+    transcribeLiveChunk,
     uploadToS3,
     type AnalysisProgress,
     type AnalysisResult,
@@ -145,6 +146,9 @@
   let recLevels: RecorderLevels = { mic: 0, system: 0 };
   let recNotes: MeetingNote[] = [];
   let pendingNotes: MeetingNote[] = [];
+  let liveTurns: Array<{ timeSec: number; speaker: string; text: string }> = [];
+  let liveQueue: Promise<void> = Promise.resolve();
+  let liveSessionSeq = 0;
   let detectedCallApp = "";
   let s3State: S3State | null = null;
   let s3Uploading = false;
@@ -375,6 +379,10 @@
     if (recording || busy !== "none") return;
     error = "";
     try {
+      liveSessionSeq += 1;
+      const seq = liveSessionSeq;
+      liveTurns = [];
+      liveQueue = Promise.resolve();
       recorderHandle = await startMeetingRecorder({
         mic: recMic,
         system: recSystem,
@@ -388,6 +396,21 @@
                 : "Захват звука компьютера прервался.",
             tone: "danger",
             duration: 0,
+          });
+        },
+        onLiveChunk: (blob, dualChannel, timeSec) => {
+          liveQueue = liveQueue.then(async () => {
+            if (seq !== liveSessionSeq || !recording) return;
+            try {
+              const res = await transcribeLiveChunk(blob, dualChannel);
+              if (seq !== liveSessionSeq || !recording || !res.turns.length) return;
+              liveTurns = [
+                ...liveTurns,
+                ...res.turns.map((t) => ({ timeSec, speaker: t.speaker, text: t.text })),
+              ];
+            } catch {
+              // Live preview is best-effort; full local transcription runs on stop.
+            }
           });
         },
       });
@@ -427,6 +450,8 @@
     if (!recorderHandle) return;
     const handle = recorderHandle;
     recorderHandle = null;
+    liveSessionSeq += 1;
+    liveTurns = [];
     clearInterval(recTimer);
     recording = false;
     recPaused = false;
@@ -440,6 +465,8 @@
   function cancelRecording() {
     recorderHandle?.cancel();
     recorderHandle = null;
+    liveSessionSeq += 1;
+    liveTurns = [];
     clearInterval(recTimer);
     recording = false;
     recPaused = false;
@@ -904,6 +931,7 @@
             system={recSystem}
             levels={recLevels}
             notes={recNotes}
+            {liveTurns}
             onPauseToggle={togglePauseRecording}
             onStop={stopRecording}
             onCancel={cancelRecording}

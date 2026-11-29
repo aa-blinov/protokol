@@ -209,19 +209,19 @@ class Stt:
                 resampler = av.AudioResampler(
                     format=av.AudioFormat("s16"), layout=layout, rate=TARGET_SAMPLE_RATE
                 )
-                chunks = []
+                pcm_buf = bytearray()
                 for frame in container.decode(container.streams.audio[0]):
                     for output in resampler.resample(frame):
-                        chunks.append(output.to_ndarray().reshape(-1))
+                        pcm_buf.extend(output.to_ndarray().reshape(-1).astype(np.int16, copy=False).tobytes())
                 for output in resampler.resample(None):  # flush the resampler tail
-                    chunks.append(output.to_ndarray().reshape(-1))
+                    pcm_buf.extend(output.to_ndarray().reshape(-1).astype(np.int16, copy=False).tobytes())
         except FFmpegError as error:
             # main.py maps ValueError to a 400 with this message, so keep the type.
             raise ValueError(f"Cannot decode audio: {error}") from error
 
-        if not chunks:
+        if not pcm_buf:
             raise ValueError("Cannot decode audio: no samples decoded")
-        return np.concatenate(chunks).astype(np.int16, copy=False)
+        return np.frombuffer(pcm_buf, dtype=np.int16).copy()
 
     @staticmethod
     def _write_wav(samples: np.ndarray, target: Path) -> None:
