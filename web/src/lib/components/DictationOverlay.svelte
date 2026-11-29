@@ -2,6 +2,7 @@
   import { Mic, Square, X } from "lucide-svelte";
   import { onDestroy, onMount } from "svelte";
   import { dictateAudio, getSettings } from "../../api";
+  import { loadSounds, playCueKind, prefetchSounds, type SoundsState } from "../sounds";
 
   type Phase = "idle" | "recording" | "transcribing" | "done" | "error";
 
@@ -18,7 +19,12 @@
   let chunks: Blob[] = [];
   let startedAtMs = 0;
   let minHoldMs = 200;
-  let soundPreset: "none" | "soft" | "click" = "soft";
+  // The pair the cues play from. Read once at mount and again on every start,
+  // because the settings screen may have changed it while the overlay sat
+  // hidden; `null` means the sounds endpoint did not answer, and then the
+  // dictation stays silent rather than falling back to a tone nobody chose.
+  let cueSounds: SoundsState | null = null;
+  let silentNow = false;
   let unsubToggle: (() => void) | null = null;
   let unsubStart: (() => void) | null = null;
   let unsubStop: (() => void) | null = null;
@@ -39,38 +45,9 @@
     return cur >= start || cur < end;
   }
 
-  function playCue(kind: "start" | "stop", preset: "none" | "soft" | "click") {
-    if (preset === "none" || typeof AudioContext === "undefined") return;
-    try {
-      const ctx = new AudioContext();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      const now = ctx.currentTime;
-      if (preset === "click") {
-        osc.type = "triangle";
-        osc.frequency.setValueAtTime(kind === "start" ? 880 : 620, now);
-        gain.gain.setValueAtTime(0.08, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
-        osc.start(now);
-        osc.stop(now + 0.06);
-      } else {
-        osc.type = "sine";
-        const f1 = kind === "start" ? 520 : 660;
-        const f2 = kind === "start" ? 680 : 480;
-        osc.frequency.setValueAtTime(f1, now);
-        osc.frequency.exponentialRampToValueAtTime(f2, now + 0.09);
-        gain.gain.setValueAtTime(0.001, now);
-        gain.gain.linearRampToValueAtTime(0.06, now + 0.015);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
-        osc.start(now);
-        osc.stop(now + 0.12);
-      }
-      setTimeout(() => void ctx.close().catch(() => {}), 220);
-    } catch {
-      /* ignore audio cue errors */
-    }
+  function playCue(kind: "start" | "stop" | "cancel") {
+    if (silentNow || !cueSounds) return;
+    playCueKind(cueSounds, kind);
   }
 
   function clearTimers() {
@@ -125,14 +102,21 @@
     chunks = [];
     seconds = 0;
     bars = [0.2, 0.25, 0.3, 0.25, 0.2, 0.25, 0.2];
-    const cfg = await getSettings().catch(() => null);
+    const [cfg, loaded] = await Promise.all([
+      getSettings().catch(() => null),
+      loadSounds().catch(() => null),
+    ]);
+    if (loaded) {
+      cueSounds = loaded;
+      prefetchSounds(loaded);
+    }
     minHoldMs = typeof cfg?.dictation_min_hold_ms === "number" ? cfg.dictation_min_hold_ms : 200;
     const quiet = inQuietHours(
       cfg?.dictation_quiet_hours_enabled,
       cfg?.dictation_quiet_hours_start,
       cfg?.dictation_quiet_hours_end,
     );
-    soundPreset = quiet ? "none" : ((cfg?.dictation_sound as "none" | "soft" | "click") || "soft");
+    silentNow = quiet || loaded?.theme === "none";
     const micId = (cfg?.dictation_mic_id || "").trim();
 
     try {
@@ -152,7 +136,7 @@
       startedAtMs = Date.now();
       phase = "recording";
       statusText = "Идёт диктовка…";
-      playCue("start", soundPreset);
+      playCue("start");
       window.protokolDesktop?.setDictationState?.(true);
       timer = setInterval(() => {
         seconds += 1;
@@ -214,7 +198,7 @@
     clearTimers();
     window.protokolDesktop?.setDictationState?.(false);
     if (recorder && recorder.state !== "inactive") {
-      playCue("stop", soundPreset);
+      playCue("stop");
       phase = "transcribing";
       statusText = "Расшифровка…";
       recorder.stop();
@@ -225,6 +209,7 @@
     clearTimers();
     window.protokolDesktop?.setDictationState?.(false);
     if (recorder && recorder.state !== "inactive") {
+      playCue("cancel");
       recorder.onstop = null;
       recorder.stop();
     }
@@ -300,6 +285,14 @@
 
   onMount(() => {
     document.documentElement.style.background = "transparent";
+    // The window is created hidden at launch and shown on the key press, so
+    // the reading and the decoding both happen long before the first cue.
+    void loadSounds()
+      .then((state) => {
+        cueSounds = state;
+        prefetchSounds(state);
+      })
+      .catch(() => {});
     document.body.style.background = "transparent";
     unsubToggle = window.protokolDesktop?.onDictationToggle?.(handleToggle) ?? null;
     unsubStart = window.protokolDesktop?.onDictationStart?.(handleStart) ?? null;

@@ -11,7 +11,7 @@ This file is what you need to work on the project without reading all of it.
 cd api && python3.12 -m venv .venv      # not bare python3: on macOS that is Xcode's 3.9 or 3.10
 .venv/bin/pip install -r requirements.txt
 .venv/bin/pip install pytest            # the tests; requirements.txt does not carry it
-.venv/bin/python -m pytest tests -q     # 361 tests, no network and no model files
+.venv/bin/python -m pytest tests -q     # 469 tests, no network and no model files
 cd ../web && npm install && npm run dev # the interface on :3000, /api is proxied
 cd ../web && npm run build              # the interface the desktop app ships
 cd ../desktop && STTSHKA_PYTHON=python3 npx electron .
@@ -40,7 +40,7 @@ Python 3.11 or newer, Node 18 or newer. Always work inside a venv: pip refuses t
 | `api/analysis_cache.py` | The eight cached analyses and the digest that keys them. |
 | `api/model_store.py` | The on-device models: pinned Hugging Face sources, the verified and resumable download, and delete. |
 | `api/storage.py` | The files written 0600, and the FileVault check. |
-| `api/tests/` | 361 tests in 21 files. Each test gets its own settings folder. |
+| `api/tests/` | 469 tests in 22 files. Each test gets its own settings folder. |
 | `desktop/main.js` | The shell: a free port, the sidecar, the window. |
 | `desktop/build.sh`, `desktop/verify.sh` | The bundle for this platform, and the check that runs on it. |
 | `web/src/` | The React interface. |
@@ -66,6 +66,12 @@ Python 3.11 or newer, Node 18 or newer. Always work inside a venv: pip refuses t
 - **`ditto` into an existing bundle appends.** Installing over an old copy leaves files of the previous build inside, and the signature stops passing `codesign --verify`. Remove the old application first.
 - **PyInstaller onedir, not onefile.** A one-file bundle unpacks about 200 MB of native libraries into a temporary directory on every launch.
 - **Do not rename `await fetch(` to `await request(` in `web/src/api.ts`.** A bulk rename once made the wrapper call itself, every request failed, the errors were swallowed and the history came out empty.
+- **The dictation sounds are two values, and `DICTATION_SOUND` is a mirror.**
+  The pair lives in `sounds.json` beside the settings file (`api/sounds.py`); the env
+  key is written from it as the set id, `custom` or `none`. Authoring the env key from
+  the settings dialog makes the two disagree, and the pair wins — the switch would then
+  look broken. The presets are files in `web/public/sounds`, served from `/sounds/...`;
+  a set that names a file the bundle does not carry fails as silence and nothing else.
 - **The models are 696 MiB on disk.** gigaam 214 MB, rubert-pii 448 MB, diarization 33 MB. The figure of about 0.9 GB in `download_models.sh`, in the API Dockerfile and in `desktop/build.sh` is out of date.
 
 ## Style / safety rails

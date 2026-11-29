@@ -1,9 +1,21 @@
 <script lang="ts">
   import { Button, Card, Checkbox, Select } from "@monos/ui";
-  import { ArrowBigUp, ArrowRight, Command, Mic, Option, Volume2 } from "lucide-svelte";
+  import { ArrowBigUp, ArrowRight, Command, Mic, Option, Play, Volume2 } from "lucide-svelte";
   import { onDestroy, onMount } from "svelte";
   import { getSettings, saveSettingsPatch, type SettingsState } from "../../api";
   import PermissionsStatus from "./PermissionsStatus.svelte";
+  import {
+    chooseCue,
+    chooseTheme,
+    loadSounds,
+    playUrl,
+    prefetchSounds,
+    removeSound,
+    soundsState,
+    uploadSound,
+    type SoundSet,
+    type SoundsState,
+  } from "../sounds";
 
   export let initialState: SettingsState | null = null;
   export let onSaved: (next: SettingsState) => void = () => {};
@@ -25,7 +37,7 @@
   let micId = initialState?.dictation_mic_id ?? "";
   let vad = initialState?.dictation_vad ?? false;
   let muteOutput = initialState?.dictation_mute_output ?? false;
-  let sound = initialState?.dictation_sound ?? "soft";
+  let soundError = "";
   let quietHoursEnabled = initialState?.dictation_quiet_hours_enabled ?? false;
   let quietHoursStart = initialState?.dictation_quiet_hours_start ?? "22:00";
   let quietHoursEnd = initialState?.dictation_quiet_hours_end ?? "08:00";
@@ -67,10 +79,9 @@
     { value: "custom", label: "Свой промпт…" },
   ];
 
-  const SOUND_OPTIONS = [
-    { value: "soft", label: "Мягкий сигнал" },
-    { value: "click", label: "Щелчок" },
-    { value: "none", label: "Без звука" },
+  const CUES: Array<{ slot: "start" | "stop"; label: string }> = [
+    { slot: "start", label: "Звук старта" },
+    { slot: "stop", label: "Звук остановки" },
   ];
 
   $: locked = state?.policy?.lock_settings ?? false;
@@ -201,7 +212,6 @@
     micId = loaded.dictation_mic_id ?? "";
     vad = loaded.dictation_vad ?? false;
     muteOutput = loaded.dictation_mute_output ?? false;
-    sound = loaded.dictation_sound ?? "soft";
     quietHoursEnabled = loaded.dictation_quiet_hours_enabled ?? false;
     quietHoursStart = loaded.dictation_quiet_hours_start ?? "22:00";
     quietHoursEnd = loaded.dictation_quiet_hours_end ?? "08:00";
@@ -209,6 +219,66 @@
     customPrompt = loaded.dictation_custom_prompt ?? "";
     autoPaste = loaded.dictation_auto_paste ?? true;
     pasteDelayMs = loaded.dictation_paste_delay_ms ?? 50;
+  }
+
+  // --- sounds -------------------------------------------------------------
+  // Choosing a sound applies at once, like the rest of the cues: it is heard on
+  // the next key press, so a "save" button would be a step between the choice
+  // and the only way to judge it.
+
+  function cueOf(slot: "start" | "stop") {
+    return slot === "start" ? $soundsState.start : $soundsState.stop;
+  }
+
+  function soundFail(e: unknown) {
+    soundError = e instanceof Error ? e.message : String(e);
+  }
+
+  function previewPair(state: SoundsState) {
+    playUrl(state.start.url);
+    if (state.stop.url) setTimeout(() => playUrl(state.stop.url), 700);
+  }
+
+  function previewSet(set: SoundSet) {
+    playUrl(set.start_url);
+    setTimeout(() => playUrl(set.stop_url), 700);
+  }
+
+  async function pickSet(theme: string) {
+    if (locked) return;
+    soundError = "";
+    try {
+      previewPair(await chooseTheme(theme));
+    } catch (e) {
+      soundFail(e);
+    }
+  }
+
+  async function useFile(slot: "start" | "stop", event: Event) {
+    const input = event.currentTarget as HTMLInputElement | null;
+    const file = input?.files?.[0];
+    if (!file) return;
+    soundError = "";
+    try {
+      const added = await uploadSound(file);
+      await chooseCue(slot, added.value);
+      playUrl(added.url);
+    } catch (e) {
+      soundFail(e);
+    } finally {
+      if (input) input.value = "";
+    }
+  }
+
+  async function removeOwn(slot: "start" | "stop") {
+    const name = cueOf(slot).value.replace(/^custom:/, "");
+    if (!name) return;
+    soundError = "";
+    try {
+      await removeSound(name);
+    } catch (e) {
+      soundFail(e);
+    }
   }
 
   async function save() {
@@ -229,7 +299,6 @@
         dictation_mic_id: micId,
         dictation_vad: vad,
         dictation_mute_output: muteOutput,
-        dictation_sound: sound,
         dictation_quiet_hours_enabled: quietHoursEnabled,
         dictation_quiet_hours_start: quietHoursStart,
         dictation_quiet_hours_end: quietHoursEnd,
@@ -259,6 +328,9 @@
 
   onMount(async () => {
     void loadMics();
+    void loadSounds()
+      .then(prefetchSounds)
+      .catch(() => {});
     try {
       const loaded = await getSettings();
       syncFromState(loaded);
@@ -450,16 +522,133 @@
       </Checkbox>
     </div>
 
-    <div class="grid gap-4 border-t border-line pt-3 sm:grid-cols-2 sm:items-end">
-      <div class="space-y-1.5">
-        <span class="block text-xs font-semibold uppercase tracking-wider text-ink-faint">Звуковой отклик</span>
-        <Select bind:value={sound} options={SOUND_OPTIONS} disabled={locked} />
+    <div class="space-y-3 border-t border-line pt-3">
+      <div class="flex items-baseline justify-between gap-2">
+        <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">Звук</h3>
+        <span class="text-[11px] text-ink-faint">выбирается сразу</span>
       </div>
 
-      {#if sound !== "none"}
-        <div class="space-y-2">
+      <p class="text-xs text-ink-faint">
+        Набор — это пара: сигнал на старте и его окончание. Оба из одного семейства, чтобы не звучали как из разных мест.
+      </p>
+
+      <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        {#each $soundsState.sets as set (set.id)}
+          <div
+            class="flex items-center gap-1 rounded-md border px-2 py-1.5 transition-colors {$soundsState.theme === set.id
+              ? 'border-accent bg-accent/15'
+              : 'border-line bg-canvas hover:border-accent/50'}"
+          >
+            <button
+              type="button"
+              disabled={locked}
+              on:click={() => pickSet(set.id)}
+              aria-pressed={$soundsState.theme === set.id}
+              class="min-w-0 flex-1 text-left disabled:opacity-50"
+            >
+              <span class="block truncate text-sm text-ink">{set.label}</span>
+              <span class="block text-[11px] text-ink-faint">старт и стоп</span>
+            </button>
+            <button
+              type="button"
+              disabled={locked}
+              aria-label="Послушать: {set.label}"
+              title="Послушать"
+              on:click={() => previewSet(set)}
+              class="rounded p-2 text-ink-soft transition-colors hover:bg-surface-2 hover:text-ink disabled:opacity-40"
+            >
+              <Play class="h-3.5 w-3.5" />
+            </button>
+          </div>
+        {/each}
+
+        {#if $soundsState.theme === "custom"}
+          <div class="flex items-center rounded-md border border-accent bg-accent/15 px-2 py-1.5">
+            <span class="min-w-0 flex-1">
+              <span class="block truncate text-sm text-ink">Свои звуки</span>
+              <span class="block text-[11px] text-ink-faint">пара выбрана ниже</span>
+            </span>
+          </div>
+        {/if}
+
+        <div
+          class="flex items-center rounded-md border px-2 py-1.5 transition-colors {$soundsState.theme === 'none'
+            ? 'border-accent bg-accent/15'
+            : 'border-line bg-canvas hover:border-accent/50'}"
+        >
+          <button
+            type="button"
+            disabled={locked}
+            on:click={() => pickSet("none")}
+            aria-pressed={$soundsState.theme === "none"}
+            class="min-w-0 flex-1 text-left disabled:opacity-50"
+          >
+            <span class="block truncate text-sm text-ink">Без звука</span>
+            <span class="block text-[11px] text-ink-faint">тишина</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="grid gap-2 sm:grid-cols-2">
+        {#each CUES as cue (cue.slot)}
+          {@const current = cue.slot === "start" ? $soundsState.start : $soundsState.stop}
+          <div class="rounded-md border border-line bg-canvas px-3 py-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">{cue.label}</span>
+              <button
+                type="button"
+                disabled={locked || !current.url}
+                aria-label="Послушать: {cue.label}"
+                title="Послушать"
+                on:click={() => playUrl(current.url)}
+                class="rounded p-1.5 text-ink-soft transition-colors hover:text-ink disabled:opacity-40"
+              >
+                <Play class="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <p class="truncate text-sm text-ink" title={current.name}>{current.name}</p>
+            <div class="mt-1 flex items-center gap-3">
+              <label
+                class="cursor-pointer text-xs text-ink-soft transition-colors hover:text-ink {locked
+                  ? 'pointer-events-none opacity-40'
+                  : ''}"
+              >
+                Свой WAV…
+                <input
+                  type="file"
+                  accept=".wav,audio/wav"
+                  class="hidden"
+                  disabled={locked}
+                  on:change={(e) => useFile(cue.slot, e)}
+                />
+              </label>
+              {#if current.value.startsWith("custom:")}
+                <button
+                  type="button"
+                  disabled={locked}
+                  on:click={() => removeOwn(cue.slot)}
+                  class="text-xs text-danger transition-colors hover:underline disabled:opacity-40"
+                >
+                  Удалить
+                </button>
+              {/if}
+            </div>
+          </div>
+        {/each}
+      </div>
+
+      {#if soundError}
+        <p class="text-xs text-danger">{soundError}</p>
+      {/if}
+      <p class="text-[11px] text-ink-faint">
+        Свой файл: WAV без сжатия до 8 секунд. Копия хранится рядом с настройками приложения.
+      </p>
+
+      {#if $soundsState.theme !== "none"}
+        <div class="space-y-2 border-t border-line pt-3">
           <Checkbox bind:checked={quietHoursEnabled} disabled={locked}>
             <span class="text-sm text-ink">Тихие часы</span>
+            <span class="block text-xs text-ink-faint">Не играть сигналы в указанное время.</span>
           </Checkbox>
           {#if quietHoursEnabled}
             <div class="flex items-center gap-2 text-xs text-ink-soft">
@@ -483,6 +672,7 @@
         </div>
       {/if}
     </div>
+
   </Card>
 
   <Card padding="lg" class="space-y-4">

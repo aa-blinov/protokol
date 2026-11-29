@@ -48,6 +48,7 @@ from masking import UnboundRequirement, bind_requirements, mask, unknown_tokens,
 from ner import PiiNer
 import settings
 import s3_store
+import sounds
 from rules import fill_gaps, fill_word_gaps, find_candidates, find_word_candidates, relabel_by_name
 from stt import TARGET_SAMPLE_RATE, Stt
 
@@ -1236,6 +1237,62 @@ def clear_dictations() -> dict:
     with _dictations_lock:
         storage.write_private(_dictations_path(), "[]\n")
     return {"ok": True}
+
+
+@app.get("/api/sounds")
+def read_sounds() -> dict:
+    """The sets, the files of the person's own, and the pair in force."""
+    return sounds.state_out()
+
+
+@app.post("/api/sounds/theme")
+def save_sound_theme(payload: dict) -> dict:
+    """Set both cues to one set, so the start and its end stay one family."""
+    theme = str(payload.get("theme") or "").strip().lower()
+    if theme not in (*sounds.SET_IDS, sounds.CUSTOM, sounds.NONE):
+        raise HTTPException(400, "Неизвестный набор звуков.")
+    sounds.save_theme(theme)
+    return sounds.state_out()
+
+
+@app.post("/api/sounds/cue")
+def save_sound_cue(payload: dict) -> dict:
+    """Set one cue: a set, a file of the person's own, or silence."""
+    slot = str(payload.get("slot") or "").strip()
+    value = str(payload.get("value") or "").strip()
+    try:
+        sounds.save_cue(slot, value)
+    except ValueError as err:
+        raise HTTPException(400, str(err))
+    return sounds.state_out()
+
+
+@app.post("/api/sounds/upload")
+def upload_sound(file: UploadFile = File(...)) -> dict:
+    """Keep a WAV of the person's own beside the settings file."""
+    data = file.file.read(sounds.MAX_UPLOAD_BYTES + 1)
+    try:
+        return sounds.add_custom(file.filename or "", data)
+    except ValueError as err:
+        raise HTTPException(400, str(err))
+
+
+@app.get("/api/sounds/custom/{name}")
+def read_sound(name: str) -> FileResponse:
+    path = sounds.custom_path(name)
+    if path is None:
+        raise HTTPException(404, "Такого звука нет.")
+    return FileResponse(path, media_type="audio/wav")
+
+
+@app.delete("/api/sounds/custom/{name}")
+def delete_sound(name: str) -> dict:
+    """Delete a sound of the person's own; a cue that used it falls back."""
+    try:
+        sounds.remove_custom(name)
+    except ValueError as err:
+        raise HTTPException(404, str(err))
+    return sounds.state_out()
 
 
 _log_ring: deque[str] = deque(maxlen=300)

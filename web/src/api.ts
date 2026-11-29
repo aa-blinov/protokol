@@ -358,8 +358,9 @@ export interface SettingsState {
   dictation_mode?: "toggle" | "hold" | "silence";
   /** Optional LLM post-processing preset for dictation. */
   dictation_preset?: "none" | "clean" | "message" | "task" | "custom";
-  /** Audio feedback preset: none, soft, or click. */
-  dictation_sound?: "none" | "soft" | "click";
+  /** The id of the sound set the cues play, `custom`, or `none`. Chosen
+   *  through `/api/sounds`; written here so the key is not lost on save. */
+  dictation_sound?: string;
   /** Preferred microphone deviceId. */
   dictation_mic_id?: string;
   /** Custom LLM prompt for dictation when preset=custom. */

@@ -133,7 +133,7 @@ The example file is [docs/policy.example.json](docs/policy.example.json), and th
 cd api && python3.12 -m venv .venv         # not bare python3: on macOS that is Xcode's 3.9 or 3.10
 .venv/bin/pip install -r requirements.txt
 .venv/bin/pip install pytest               # for the tests; requirements.txt does not carry it
-.venv/bin/python -m pytest tests -q        # 361 tests
+.venv/bin/python -m pytest tests -q        # 469 tests
 cd ../web && npm install && npm run dev    # the interface on :3000, /api is proxied
 cd ../web && npm run build                 # the interface the desktop app ships
 cd ../desktop && STTSHKA_PYTHON=python3 npx electron .

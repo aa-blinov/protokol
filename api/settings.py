@@ -316,13 +316,19 @@ def save_dictation_preset(preset: str) -> None:
     _save_env_value(DICTATION_PRESET_ENV, clean)
 
 
+#: The id of a sound set, `custom` for a pair the person made, or `none`. `soft`
+#: and `click` are what earlier builds wrote; they are still read, and
+#: `sounds.py` maps them onto a set.
+SOUND_VALUES = ("none", "custom", "warm", "wood", "droplet", "chime", "chord", "tick", "glass", "soft", "click")
+
+
 def current_dictation_sound() -> str:
-    val = (os.getenv(DICTATION_SOUND_ENV, "soft") or "soft").strip().lower()
-    return val if val in ("none", "soft", "click") else "soft"
+    val = (os.getenv(DICTATION_SOUND_ENV, "warm") or "warm").strip().lower()
+    return val if val in SOUND_VALUES else "warm"
 
 
 def save_dictation_sound(sound: str) -> None:
-    clean = sound if sound in ("none", "soft", "click") else "soft"
+    clean = sound if sound in SOUND_VALUES else "warm"
     _save_env_value(DICTATION_SOUND_ENV, clean)
 
 
