@@ -144,7 +144,7 @@
                 <button
                   type="button"
                   title="Переименовать спикера"
-                  class={`text-left text-xs font-semibold hover:underline ${segment.label === "Вы" ? "text-accent-text" : "text-ink-soft"}`}
+                  class={`inline-flex min-h-7 items-center text-left text-xs font-semibold hover:underline ${segment.label === "Вы" ? "text-accent-text" : "text-ink-soft"}`}
                   on:click={() => startSpeakerEdit(segment.label || `Спикер ${segment.speaker + 1}`)}
                 >
                   {segment.label || `Спикер ${segment.speaker + 1}`}
@@ -158,7 +158,8 @@
                 <button
                   type="button"
                   title="Перемотать к этой реплике"
-                  class={`mt-0.5 text-xs tabular-nums transition-colors hover:text-accent-text hover:underline ${isActive ? "font-semibold text-accent-text" : "text-ink-faint"}`}
+                  aria-label={`Перемотать к ${clock(segment.start)}, ${segment.label || `Спикер ${segment.speaker + 1}`}`}
+                  class={`mt-0.5 inline-flex min-h-7 items-center text-xs tabular-nums transition-colors hover:text-accent-text hover:underline ${isActive ? "font-semibold text-accent-text" : "text-ink-faint"}`}
                   on:click={() => onSeek?.(segment.start)}
                 >
                   {clock(segment.start)}

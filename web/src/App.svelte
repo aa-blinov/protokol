@@ -4,6 +4,7 @@
     Button,
     Card,
     Checkbox,
+    ContextMenu,
     EmptyState,
     FilterChip,
     IconButton,
@@ -26,6 +27,7 @@
     Calendar,
     Check,
     ChevronDown,
+    ChevronLeft,
     FileAudio,
     Folder,
     FolderPlus,
@@ -45,7 +47,7 @@
     Trash2,
     X,
   } from "lucide-svelte";
-  import { onDestroy, onMount } from "svelte";
+  import { onDestroy, onMount, tick } from "svelte";
   import {
     analyseAudio,
     askMeetings,
@@ -671,6 +673,42 @@
     docRenaming = false;
   }
 
+  // Выход из документа обратно к списку: в шапке встречи его не было вовсе, и
+  // единственными путями оставались «Протокол» (уводил на Главную) и Esc, который
+  // документ не закрывает.
+  function backToHistory() {
+    settingsOpen = false;
+    historyTab = "meetings";
+    view = "history";
+  }
+
+  // Меню строки истории: одно и то же для правого клика и для Shift+F10 на
+  // выделенной строке. Папка и переименование раньше жили только в трёх иконках,
+  // которые видны всегда, а правый клик не делал ничего.
+  $: rowMenuItems = [
+    { value: "open", label: "Открыть", shortcut: "↵" },
+    { value: "rename", label: "Переименовать", shortcut: "F2" },
+    { value: "trash", label: "В корзину", shortcut: "⌫", danger: true },
+  ];
+
+  function onRowMenu(event: CustomEvent, session: Session) {
+    const value = (event.detail as { value?: string } | undefined)?.value;
+    if (value === "open") {
+      selectedFolder = selectedFolder === "__trash__" ? selectedFolder : selectedFolder;
+      current = session;
+      shownMode = null;
+      docQuery = "";
+      docCursor = 0;
+      view = "document";
+      error = "";
+    } else if (value === "rename") {
+      editingId = session.id;
+      draftName = session.name;
+    } else if (value === "trash") {
+      removeSession(session.id);
+    }
+  }
+
   function removeSession(id: string) {
     const now = new Date().toISOString();
     sessions = sessions.map((s) => (s.id === id ? { ...s, deletedAt: now } : s));
@@ -679,7 +717,12 @@
       view = "history";
     }
     confirmDeleteId = null;
-    toast({ title: "Запись перемещена в корзину", tone: "info", duration: 2500 });
+    toast({
+      title: "Запись перемещена в корзину",
+      tone: "info",
+      duration: 6000,
+      action: { label: "Отменить", onClick: () => restoreSession(id) },
+    });
   }
 
   function restoreSession(id: string) {
@@ -796,6 +839,11 @@
       if (busy === "none" && !recording) fileInput?.click();
       return;
     }
+    if ((event.metaKey || event.ctrlKey) && event.key === "[") {
+      event.preventDefault();
+      if (showDocument) backToHistory();
+      return;
+    }
     if (event.key === "/" && !inField && showDocument && !settingsOpen) {
       const el = document.querySelector<HTMLInputElement>('input[aria-label="Поиск по расшифровке"]');
       if (el) {
@@ -809,6 +857,19 @@
       event.preventDefault();
       stepDocSearch(event.shiftKey ? -1 : 1);
     }
+  }
+
+  // Переименование из строки: F2 и карандаш раньше открывали поле, но фокус
+  // оставался на body, и Esc поле не закрывал — клавиатурой переименовать было
+  // нельзя. Курсор ставим в само поле и выделяем старое название.
+  function startRename(id: string, name: string) {
+    editingId = id;
+    draftName = name;
+    void tick().then(() => {
+      const input = listEl?.querySelector<HTMLInputElement>(`li[data-id="${id}"] input`);
+      input?.focus();
+      input?.select();
+    });
   }
 
   function onHistoryKey(event: KeyboardEvent) {
@@ -825,8 +886,8 @@
       stepTo(at - 1);
     } else if (event.key === "F2" && at > -1) {
       event.preventDefault();
-      editingId = items[at].dataset.id ?? null;
-      draftName = items[at].dataset.name ?? "";
+      const id = items[at].dataset.id ?? "";
+      startRename(id, items[at].dataset.name ?? "");
     } else if ((event.key === "Delete" || event.key === "Backspace") && at > -1 && editingId === null) {
       event.preventDefault();
       confirmDeleteId = items[at].dataset.id ?? null;
@@ -867,6 +928,17 @@
     unsubTray = window.protokolDesktop?.onTrayAction((action) => {
       if (action === "start") void startRecording();
       else if (action === "stop") stopRecording();
+      // Пункты меню приложения приходят тем же каналом: «Настройки…» на ⌘,
+      // и «Открыть аудио…» на ⌘O, которые иначе живут только в окне.
+      else if (action === "settings") openSettings();
+      else if (action === "open-file") {
+        if (busy === "none" && !recording) fileInput?.click();
+      } else if (action === "history") backToHistory();
+      else if (action === "home") goHome();
+      else if (action === "help") {
+        settingsOpen = false;
+        view = "help";
+      }
     });
     unsubCall = window.protokolDesktop?.onCallDetected?.((appName) => {
       if (!recording && busy === "none") detectedCallApp = appName;
@@ -1009,10 +1081,10 @@
   <div
     class={(modelsMissing || showOnboarding) && !settingsOpen
       ? "mx-auto w-full max-w-6xl flex-1 px-4 py-6"
-      : "grid flex-1 grid-cols-1 lg:grid-cols-[270px_1fr] print:grid-cols-1"}
+      : "grid flex-1 grid-cols-1 min-[900px]:grid-cols-[270px_1fr] print:grid-cols-1"}
   >
     {#if !((modelsMissing || showOnboarding) && !settingsOpen)}
-    <div class="rail no-print order-2 border-t border-line bg-surface lg:order-1 lg:border-r lg:border-t-0">
+    <div class="rail no-print order-2 border-t border-line bg-surface min-[900px]:order-1 min-[900px]:border-r min-[900px]:border-t-0">
       <Sidebar label="Навигация" width="100%" bordered={false} scroll={false} class="!bg-surface">
         <div class="px-2 py-3">
           <nav aria-label="Разделы" class="space-y-1">
@@ -1887,14 +1959,32 @@
                     data-id={session.id}
                     data-name={session.name}
                     data-active={current?.id === session.id && !showReview}
-                    class="group flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-surface/80"
+                    class="group px-4 py-3 transition-colors hover:bg-surface/80"
                   >
+                    <!-- Строка собрана внутри ContextMenu: его обёртка и держит
+                         раскладку, иначе правый клик в промежутке между названием
+                         и иконками уходит мимо и меню не открывается. -->
+                    <ContextMenu
+                      class="flex items-center justify-between gap-3"
+                      items={rowMenuItems}
+                      label={`Действия с записью ${session.name}`}
+                      on:select={(event) => onRowMenu(event, session)}
+                    >
                     {#if editingId === session.id}
                       <div class="flex min-w-0 flex-1 items-center gap-2">
                         <div class="min-w-0 flex-1">
                           <TextField
                             bind:value={draftName}
                             size="sm"
+                            on:keydown={(event) => {
+                              if (event.key === "Escape") {
+                                event.stopPropagation();
+                                editingId = null;
+                              } else if (event.key === "Enter") {
+                                event.stopPropagation();
+                                renameSession(session.id, draftName);
+                              }
+                            }}
                             placeholder="Название записи"
                             on:keydown={(e) => onRenameKey(session.id, e)}
                           />
@@ -1986,10 +2076,7 @@
                           <IconButton
                             label={`Переименовать ${session.name}`}
                             size="sm"
-                            on:click={() => {
-                              editingId = session.id;
-                              draftName = session.name;
-                            }}
+                            on:click={() => startRename(session.id, session.name)}
                           >
                             <Pencil class="h-3.5 w-3.5" />
                           </IconButton>
@@ -2003,6 +2090,7 @@
                         {/if}
                       </div>
                     {/if}
+                    </ContextMenu>
                   </li>
                 {/each}
               </ul>
@@ -2040,6 +2128,14 @@
                   </IconButton>
                 </form>
               {:else}
+                <button
+                  type="button"
+                  class="mb-2 inline-flex min-h-7 items-center gap-1 rounded-ui px-1.5 text-xs text-ink-soft transition-colors hover:bg-surface hover:text-ink"
+                  on:click={() => backToHistory()}
+                >
+                  <ChevronLeft class="h-3.5 w-3.5" />
+                  История
+                </button>
                 <div class="flex items-start justify-between gap-3">
                   <h2 class="min-w-0 break-words text-xl font-bold tracking-tight text-ink">{current.name}</h2>
                   <IconButton
@@ -2188,7 +2284,8 @@
                 <div class="mb-3 flex items-baseline justify-between gap-4">
                   <button
                     type="button"
-                    class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-ink-faint hover:text-ink"
+                    class="inline-flex min-h-7 items-center gap-1.5 rounded-ui px-1 text-xs font-semibold uppercase tracking-wider text-ink-faint hover:text-ink"
+                    aria-expanded={!folded.summary}
                     on:click={() => (folded = { ...folded, summary: !folded.summary })}
                   >
                     <ChevronDown class={`h-3.5 w-3.5 transition-transform ${folded.summary ? "-rotate-90" : ""}`} />
@@ -2275,8 +2372,9 @@
               <div class="mb-3 flex items-baseline justify-between gap-4">
                 <button
                   type="button"
-                  class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-ink-faint hover:text-ink"
-                  on:click={() => (folded = { ...folded, transcript: !folded.transcript })}
+                  class="inline-flex min-h-7 items-center gap-1.5 rounded-ui px-1 text-xs font-semibold uppercase tracking-wider text-ink-faint hover:text-ink"
+                  aria-expanded={!folded.transcript}
+                    on:click={() => (folded = { ...folded, transcript: !folded.transcript })}
                 >
                   <ChevronDown
                     class={`h-3.5 w-3.5 transition-transform ${folded.transcript && !docQuery.trim() ? "-rotate-90" : ""}`}
@@ -2343,7 +2441,8 @@
                 <div class="mb-3 flex items-baseline justify-between gap-4">
                   <button
                     type="button"
-                    class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-ink-faint hover:text-ink"
+                    class="inline-flex min-h-7 items-center gap-1.5 rounded-ui px-1 text-xs font-semibold uppercase tracking-wider text-ink-faint hover:text-ink"
+                    aria-expanded={!folded.summary}
                     on:click={() => (folded = { ...folded, summary: !folded.summary })}
                   >
                     <ChevronDown class={`h-3.5 w-3.5 transition-transform ${folded.summary ? "-rotate-90" : ""}`} />
@@ -2414,8 +2513,9 @@
               <div class="mb-3 flex items-baseline justify-between gap-4">
                 <button
                   type="button"
-                  class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-ink-faint hover:text-ink"
-                  on:click={() => (folded = { ...folded, masked: !folded.masked })}
+                  class="inline-flex min-h-7 items-center gap-1.5 rounded-ui px-1 text-xs font-semibold uppercase tracking-wider text-ink-faint hover:text-ink"
+                  aria-expanded={!folded.masked}
+                    on:click={() => (folded = { ...folded, masked: !folded.masked })}
                 >
                   <ChevronDown class={`h-3.5 w-3.5 transition-transform ${folded.masked ? "-rotate-90" : ""}`} />
                   {settings.has_key ? "Что уходит в модель" : "Обезличенный текст"} ({docTokens} {pluralRu(docTokens, "подстановка", "подстановки", "подстановок")})

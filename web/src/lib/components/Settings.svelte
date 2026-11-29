@@ -191,7 +191,7 @@
       window.protokolDesktop?.setDictationConfig?.({ startAtLogin });
       state = res.settings;
       key = "";
-      if (s3Endpoint.trim() || s3Bucket.trim() || s3KeyId.trim() || s3SecretKey.trim()) {
+      if (s3Dirty()) {
         const savedS3 = await saveS3({
           endpoint: s3Endpoint,
           region: s3Region,
@@ -339,29 +339,19 @@
     }
   }
 
-  async function submitS3() {
-    s3Busy = true;
-    s3Error = "";
-    s3Status = "";
-    try {
-      const saved = await saveS3({
-        endpoint: s3Endpoint,
-        region: s3Region,
-        bucket: s3Bucket,
-        key_id: s3KeyId,
-        secret_key: s3SecretKey,
-      });
-      s3SecretKey = "";
-      s3Hint = saved.secret_hint;
-      s3HasSecret = saved.has_secret;
-      s3Status = "Настройки S3 сохранены";
-      onS3Saved(saved);
-    } catch (e) {
-      s3Error = e instanceof Error ? e.message : String(e);
-    } finally {
-      s3Busy = false;
-    }
+  // Полей S3 два десятка, и они живут в той же форме: отдельная кнопка «Сохранить
+  // S3» стояла ниже кнопки «Сохранить настройки», которая на самом деле уже
+  // писала эти поля, и человек либо сохранял дважды, либо не понимал, что уехало.
+  function s3Dirty(): boolean {
+    return (
+      s3Endpoint.trim() !== (initialS3?.endpoint ?? "") ||
+      s3Region.trim() !== (initialS3?.region ?? "") ||
+      s3Bucket.trim() !== (initialS3?.bucket ?? "") ||
+      s3KeyId.trim() !== (initialS3?.key_id ?? "") ||
+      s3SecretKey.trim() !== ""
+    );
   }
+
 </script>
 
 <div class="space-y-6">
@@ -665,7 +655,8 @@
   {/if}
 
   <Section spacing="sm">
-    <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">Резервное копирование в S3</h3>
+    <h3 class="mb-1 text-xs font-semibold uppercase tracking-wider text-ink-faint">Резервное копирование в S3</h3>
+    <p class="mb-4 text-xs text-ink-soft">Сохраняется той же кнопкой «Сохранить настройки», что и остальное на странице.</p>
     <div class="space-y-4">
       <TextField label="S3 Endpoint" bind:value={s3Endpoint} placeholder="https://s3.eu-central-003.backblazeb2.com" disabled={locked} />
       <div class="grid gap-4 sm:grid-cols-2">
@@ -691,9 +682,6 @@
       <div class="flex flex-wrap items-center justify-end gap-3 pt-1">
         <Button variant="secondary" size="md" disabled={s3Busy || locked} loading={s3Busy} on:click={() => void checkS3()}>
           Проверить S3
-        </Button>
-        <Button variant="primary" size="md" disabled={s3Busy || locked} loading={s3Busy} on:click={() => void submitS3()}>
-          Сохранить S3
         </Button>
       </div>
     </div>

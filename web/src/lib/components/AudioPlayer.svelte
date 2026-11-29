@@ -117,7 +117,8 @@
   <button
     type="button"
     title="Скорость воспроизведения"
-    class="shrink-0 rounded-ui px-1.5 py-0.5 tabular-nums text-xs font-medium text-ink-soft transition-colors hover:bg-canvas hover:text-ink"
+    aria-label={`Скорость воспроизведения ${RATES[rateIndex]}×, нажмите, чтобы сменить`}
+    class="inline-flex min-h-7 shrink-0 items-center rounded-ui px-1.5 tabular-nums text-xs font-medium text-ink-soft transition-colors hover:bg-canvas hover:text-ink"
     on:click={cycleRate}
   >
     {RATES[rateIndex]}×
@@ -127,6 +128,7 @@
     label={muted ? "Включить звук" : "Выключить звук"}
     size="sm"
     bare
+    class="!h-7 !w-7"
     on:click={toggleMute}
   >
     {#if muted}

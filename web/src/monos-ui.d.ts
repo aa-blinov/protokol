@@ -8,6 +8,7 @@ declare module "@monos/ui" {
   export const Checkbox: typeof SvelteComponent<any>;
   export const Chip: typeof SvelteComponent<any>;
   export const Container: typeof SvelteComponent<any>;
+  export const ContextMenu: typeof SvelteComponent<any>;
   export const EmptyState: typeof SvelteComponent<any>;
   export const FilterChip: typeof SvelteComponent<any>;
   export const IconButton: typeof SvelteComponent<any>;
@@ -33,5 +34,6 @@ declare module "@monos/ui" {
     description?: string;
     tone?: "neutral" | "success" | "warning" | "danger" | "info";
     duration?: number;
+    action?: { label: string; onClick?: () => void } | null;
   }): string;
 }

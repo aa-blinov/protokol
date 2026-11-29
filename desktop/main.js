@@ -71,11 +71,95 @@ if (!app.requestSingleInstanceLock()) {
   });
 }
 
+app.whenReady().then(() => {
+  buildApplicationMenu();
+});
+
 app.on("open-file", (event, filePath) => {
   event.preventDefault();
   focusMainWindow();
   queueAudioFile(filePath);
 });
+
+// Меню приложение собирает само. Без этого вызова macOS показывает меню
+// Electron: английское, с пунктами про DevTools и без «Настройки… ⌘,», хотя
+// весь интерфейс русский. Пункты, которым нужен рендерер, шлют tray-action —
+// тот же канал, которым уже пользуется меню в трее.
+function buildApplicationMenu() {
+  const send = (action) => {
+    focusMainWindow();
+    mainWindow?.webContents.send("tray-action", action);
+  };
+  const isMac = process.platform === "darwin";
+  const template = [
+    ...(isMac
+      ? [
+          {
+            label: "Протокол",
+            submenu: [
+              { role: "about", label: "О Протоколе" },
+              { type: "separator" },
+              { label: "Настройки…", accelerator: "CmdOrCtrl+,", click: () => send("settings") },
+              { type: "separator" },
+              { role: "services", label: "Службы" },
+              { type: "separator" },
+              { role: "hide", label: "Скрыть Протокол" },
+              { role: "hideOthers", label: "Скрыть остальные" },
+              { role: "unhide", label: "Показать все" },
+              { type: "separator" },
+              { role: "quit", label: "Завершить Протокол" },
+            ],
+          },
+        ]
+      : []),
+    {
+      label: "Файл",
+      submenu: [
+        { label: "Новая встреча", accelerator: "CmdOrCtrl+N", click: () => send("home") },
+        { label: "Открыть аудио…", accelerator: "CmdOrCtrl+O", click: () => send("open-file") },
+        { label: "История", accelerator: "CmdOrCtrl+1", click: () => send("history") },
+        ...(isMac ? [] : [{ type: "separator" }, { role: "quit", label: "Выход" }]),
+      ],
+    },
+    {
+      label: "Правка",
+      submenu: [
+        { role: "undo", label: "Отменить" },
+        { role: "redo", label: "Повторить" },
+        { type: "separator" },
+        { role: "cut", label: "Вырезать" },
+        { role: "copy", label: "Скопировать" },
+        { role: "paste", label: "Вставить" },
+        { role: "selectAll", label: "Выбрать всё" },
+      ],
+    },
+    {
+      label: "Вид",
+      submenu: [
+        { label: "Записать встречу", click: () => send("start") },
+        { label: "Стоп и расшифровать", click: () => send("stop") },
+        { type: "separator" },
+        { role: "reload", label: "Перезагрузить" },
+        { role: "togglefullscreen", label: "Полный экран" },
+      ],
+    },
+    {
+      role: "window",
+      label: "Окно",
+      submenu: [
+        { role: "minimize", label: "Свернуть" },
+        { role: "zoom", label: "Изменить масштаб" },
+        ...(isMac ? [{ type: "separator" }, { role: "front", label: "Все окна на передний план" }] : []),
+      ],
+    },
+    {
+      role: "help",
+      label: "Справка",
+      submenu: [{ label: "Открыть справку", click: () => send("help") }],
+    },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
 
 function focusMainWindow() {
   if (!mainWindow || mainWindow.isDestroyed()) return;

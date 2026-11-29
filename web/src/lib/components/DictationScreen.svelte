@@ -407,7 +407,7 @@
         <span class="block text-xs font-semibold uppercase tracking-wider text-ink-faint">Микрофон</span>
         <button
           type="button"
-          class="inline-flex items-center gap-1 text-xs text-ink-faint hover:text-ink"
+          class="inline-flex min-h-7 items-center gap-1 rounded-ui px-1 text-xs text-ink-faint hover:text-ink"
           on:click={toggleMicTest}
         >
           <Mic class="h-3.5 w-3.5" />
@@ -537,7 +537,7 @@
         <span>Чтобы диктовка работала сразу после включения Mac, включите автозапуск.</span>
         <button
           type="button"
-          class="inline-flex items-center gap-1 font-medium text-accent hover:underline"
+          class="inline-flex min-h-7 items-center gap-1 rounded-ui px-1 font-medium text-accent hover:underline"
           on:click={onOpenSettings}
         >
           <span>В Настройках</span>
@@ -560,7 +560,7 @@
 
     <button
       type="button"
-      class="inline-flex items-center gap-1.5 text-xs font-medium text-ink-soft hover:text-ink"
+      class="inline-flex min-h-7 items-center gap-1.5 rounded-ui px-1 text-xs font-medium text-ink-soft hover:text-ink"
       on:click={onOpenHistory}
     >
       <span>Вся история диктовок</span>

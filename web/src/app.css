@@ -17,6 +17,23 @@ body {
   scrollbar-gutter: stable;
 }
 
+/* Тема gruvbox приходит из набора, и в ней два токена совпадали: --ui-ink-soft и
+   --ui-ink-faint были одним цветом (#6a5e55 / #b1a491), поэтому мета-строка и
+   подписи разделов звучали одинаково — третьего уровня иерархии не было. От
+   --ui-ink-soft ещё и считается --ui-line-control (78% его цвета), а она давала
+   1.5:1: границу поля ввода было видно только приглядевшись. Здесь soft темнее,
+   faint остаётся прежним, и границы дотягивают до 3.8:1 на карточке и 4.3:1 на
+   странице — выше 3:1, которые HIG и WCAG просят для границ контролов. */
+/* Специфичность та же, что у набора: он объявляет тему двумя атрибутами,
+   и селектор с одним атрибутом ему проигрывал. */
+[data-theme="gruvbox"][data-mode="light"] {
+  --ui-ink-soft: #544b42;
+}
+
+[data-theme="gruvbox"][data-mode="dark"] {
+  --ui-ink-soft: #cdbda3;
+}
+
 /* Placeholder chips in the masked text. Colour maps to entity type. */
 .chip {
   font-family: var(--ui-font-mono);
@@ -93,7 +110,9 @@ body {
   color: #1c1917;
 }
 
-@media (min-width: 1024px) {
+/* Рейл закрепляется на той же ширине, на которой сетка ставит его слева:
+   окно приложения умеет быть 900 px, и до 1024 навигация уезжала под документ. */
+@media (min-width: 900px) {
   .rail {
     position: sticky;
     top: calc(var(--ui-bar-height, 52px) + 1px);
