@@ -11,6 +11,20 @@ All notable changes to protokol. Versions are ordered newest first.
   works on the code next.
 -->
 
+## [1.0.1] - 2026-11-30
+
+### Fixed
+
+- **The release files are named in Latin.** GitHub drops the Cyrillic part of an
+  uploaded asset name, so the 1.0.0 download arrived as `-1.0.0-arm64.dmg` and the
+  release page read like a broken upload. `build.artifactName` now names every build
+  `protokol-<version>-<arch>.<ext>`. The application is still «Протокол».
+
+### Changed
+
+- Releases before 1.0.0 are gone from the repository, with their tags: the changelog
+  below keeps the history and the code keeps it in git.
+
 ## [1.0.0] - 2026-11-30
 
 First release the owner can hand to someone else without a list of caveats. The
