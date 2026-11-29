@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button } from "@monos/ui";
-  import { AlertTriangle, CheckCircle2, Command } from "lucide-svelte";
+  import { AlertTriangle, CheckCircle2, Command, RefreshCw } from "lucide-svelte";
   import { onDestroy, onMount } from "svelte";
 
   export let compact = false;
@@ -67,7 +67,10 @@
           <span>Для работы диктовки нужны права macOS</span>
         {/if}
       </div>
-      <Button variant="quiet" size="sm" disabled={checking} on:click={refresh}>Обновить</Button>
+      <Button variant="secondary" size="sm" disabled={checking} on:click={refresh}>
+        <RefreshCw class="mr-1.5 inline h-3.5 w-3.5 {checking ? 'animate-spin' : ''}" />
+        <span>{checking ? "Проверяем…" : "Обновить"}</span>
+      </Button>
     </div>
 
     <div class="divide-y divide-line rounded-md border border-line bg-surface text-xs">
