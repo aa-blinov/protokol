@@ -10,15 +10,23 @@ declare global {
         hotkey?: string;
         mode?: string;
         autoPaste?: boolean;
+        muteOutput?: boolean;
+        minHoldMs?: number;
+        cancelKey?: string;
+        pasteDelayMs?: number;
         startAtLogin?: boolean;
       }) => void;
       openAccessibilitySettings?: () => void;
+      openMicrophoneSettings?: () => void;
+      getPermissionsStatus?: () => Promise<{ microphone: string; accessibility: boolean }>;
+      requestMicrophonePermission?: () => Promise<boolean>;
       getDesktopLogs?: () => Promise<string>;
       deliverDictation?: (text: string) => Promise<{ copied: boolean; pasted: boolean }>;
       onOpenAudioFile?: (callback: (payload: { name: string; bytes: Uint8Array }) => void) => () => void;
       onDictationToggle?: (callback: () => void) => () => void;
       onDictationStart?: (callback: () => void) => () => void;
       onDictationStop?: (callback: () => void) => () => void;
+      onDictationCancel?: (callback: () => void) => () => void;
       onDictationUpdated?: (callback: () => void) => () => void;
       onTrayAction: (callback: (action: "start" | "stop") => void) => () => void;
       onCallDetected?: (callback: (appName: string) => void) => () => void;
@@ -356,6 +364,22 @@ export interface SettingsState {
   dictation_mic_id?: string;
   /** Custom LLM prompt for dictation when preset=custom. */
   dictation_custom_prompt?: string;
+  /** Trim silence with VAD before dictation recognition. */
+  dictation_vad?: boolean;
+  /** Mute macOS system output while dictating. */
+  dictation_mute_output?: boolean;
+  /** Minimum hold duration (ms) for push-to-talk. */
+  dictation_min_hold_ms?: number;
+  /** Hotkey to cancel active dictation. */
+  dictation_cancel_key?: string;
+  /** Silence sound cues during quiet hours. */
+  dictation_quiet_hours_enabled?: boolean;
+  /** Quiet hours start (HH:MM). */
+  dictation_quiet_hours_start?: string;
+  /** Quiet hours end (HH:MM). */
+  dictation_quiet_hours_end?: string;
+  /** Delay before Cmd+V paste simulation (ms). */
+  dictation_paste_delay_ms?: number;
   /** Launch app at login. */
   start_at_login?: boolean;
   /** What the organisation fixed on this Mac, if it deployed a policy. */
@@ -464,6 +488,16 @@ export async function saveSettings(
       ...(dictationMicId !== null ? { dictation_mic_id: dictationMicId } : {}),
       ...(dictationCustomPrompt !== null ? { dictation_custom_prompt: dictationCustomPrompt } : {}),
     }),
+  });
+  if (!response.ok) await toError(response);
+  return response.json();
+}
+
+export async function saveSettingsPatch(patch: Record<string, unknown>): Promise<SettingsResult> {
+  const response = await request("/api/settings", {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify(patch),
   });
   if (!response.ok) await toError(response);
   return response.json();
@@ -603,6 +637,15 @@ export async function deleteDictation(id: string): Promise<void> {
 
 export async function clearDictations(): Promise<void> {
   const response = await request("/api/dictations", { method: "DELETE" });
+  if (!response.ok) await toError(response);
+}
+
+export async function restoreDictation(item: DictationItem): Promise<void> {
+  const response = await request("/api/dictations/restore", {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify(item),
+  });
   if (!response.ok) await toError(response);
 }
 

@@ -5,7 +5,7 @@
  * from 127.0.0.1, so the window is a plain local page — no CORS, no proxy, and
  * nothing listens outside the machine.
  */
-const { app, BrowserWindow, Menu, Notification, Tray, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, nativeImage, screen, session, shell } = require("electron");
+const { app, BrowserWindow, Menu, Notification, Tray, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, nativeImage, screen, session, shell, systemPreferences } = require("electron");
 const { execFile, spawn } = require("node:child_process");
 const fs = require("node:fs");
 const http = require("node:http");
@@ -26,6 +26,13 @@ let dictationActive = false;
 let dictationHotkey = "RightCmd";
 let dictationMode = "hold";
 let dictationAutoPaste = true;
+let dictationMuteOutput = false;
+let dictationMinHoldMs = 200;
+let dictationCancelKey = "Escape";
+let dictationPasteDelayMs = 50;
+let dictationHoldDownAt = 0;
+let mutedSystemForDictation = false;
+let cancelShortcutRegistered = false;
 let keymonProc = null;
 const pendingFiles = [];
 
@@ -154,16 +161,78 @@ async function ensureDictationOverlay() {
   return dictationOverlay;
 }
 
+function setSystemOutputMutedForDictation(shouldMute) {
+  if (process.platform !== "darwin") return;
+  if (shouldMute) {
+    if (!dictationMuteOutput || mutedSystemForDictation) return;
+    execFile("osascript", ["-e", "get volume settings"], { timeout: 1500 }, (err, stdout) => {
+      if (err || !String(stdout || "").includes("output muted:false")) return;
+      execFile("osascript", ["-e", "set volume with output muted"], { timeout: 1500 }, (muteErr) => {
+        if (!muteErr) mutedSystemForDictation = true;
+      });
+    });
+  } else if (mutedSystemForDictation) {
+    mutedSystemForDictation = false;
+    execFile("osascript", ["-e", "set volume without output muted"], { timeout: 1500 }, () => {});
+  }
+}
+
+function unregisterCancelShortcut() {
+  if (!cancelShortcutRegistered) return;
+  cancelShortcutRegistered = false;
+  if (dictationCancelKey) {
+    try {
+      globalShortcut.unregister(dictationCancelKey);
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+function registerCancelShortcut() {
+  unregisterCancelShortcut();
+  const key = String(dictationCancelKey || "").trim();
+  if (!key || key === dictationHotkey) return;
+  try {
+    cancelShortcutRegistered = globalShortcut.register(key, () => {
+      void triggerDictation("cancel");
+    });
+  } catch {
+    cancelShortcutRegistered = false;
+  }
+}
+
 async function triggerDictation(action = "toggle") {
   const win = await ensureDictationOverlay();
   if (!win || win.isDestroyed()) return;
-  if (action !== "stop") {
+  let effectiveAction = action;
+  if (action === "start") {
+    dictationHoldDownAt = Date.now();
+    setSystemOutputMutedForDictation(true);
+  } else if (action === "stop") {
+    const heldMs = dictationHoldDownAt > 0 ? Date.now() - dictationHoldDownAt : dictationMinHoldMs;
+    dictationHoldDownAt = 0;
+    setSystemOutputMutedForDictation(false);
+    if (dictationMode === "hold" && dictationMinHoldMs > 0 && heldMs < dictationMinHoldMs) {
+      effectiveAction = "cancel";
+    }
+  } else if (action === "cancel") {
+    dictationHoldDownAt = 0;
+    setSystemOutputMutedForDictation(false);
+  }
+  if (effectiveAction !== "stop" && effectiveAction !== "cancel") {
     positionDictationOverlay(win);
     win.showInactive();
   }
-  win.webContents.send(
-    action === "start" ? "dictation-start" : action === "stop" ? "dictation-stop" : "dictation-toggle",
-  );
+  const channel =
+    effectiveAction === "start"
+      ? "dictation-start"
+      : effectiveAction === "stop"
+        ? "dictation-stop"
+        : effectiveAction === "cancel"
+          ? "dictation-cancel"
+          : "dictation-toggle";
+  win.webContents.send(channel);
 }
 
 function stopKeymon() {
@@ -266,6 +335,10 @@ function syncDictationFromSidecar(port) {
           const hk = parsed?.dictation_hotkey || dictationHotkey;
           const mode = parsed?.dictation_mode || dictationMode;
           if (typeof parsed?.dictation_auto_paste === "boolean") dictationAutoPaste = parsed.dictation_auto_paste;
+          if (typeof parsed?.dictation_mute_output === "boolean") dictationMuteOutput = parsed.dictation_mute_output;
+          if (typeof parsed?.dictation_min_hold_ms === "number") dictationMinHoldMs = parsed.dictation_min_hold_ms;
+          if (typeof parsed?.dictation_cancel_key === "string") dictationCancelKey = parsed.dictation_cancel_key;
+          if (typeof parsed?.dictation_paste_delay_ms === "number") dictationPasteDelayMs = parsed.dictation_paste_delay_ms;
           registerDictationHotkey(hk, mode);
           if (typeof parsed?.start_at_login === "boolean" && app.isPackaged) {
             applyStartAtLogin(parsed.start_at_login);
@@ -556,6 +629,13 @@ app.whenReady().then(() => {
 
   ipcMain.on("dictation-state", (_event, active) => {
     dictationActive = Boolean(active);
+    if (dictationActive) {
+      setSystemOutputMutedForDictation(true);
+      registerCancelShortcut();
+    } else {
+      setSystemOutputMutedForDictation(false);
+      unregisterCancelShortcut();
+    }
     updateTrayMenu();
   });
 
@@ -570,6 +650,18 @@ app.whenReady().then(() => {
     if (cfg && typeof cfg.autoPaste === "boolean") {
       dictationAutoPaste = cfg.autoPaste;
     }
+    if (cfg && typeof cfg.muteOutput === "boolean") {
+      dictationMuteOutput = cfg.muteOutput;
+    }
+    if (cfg && typeof cfg.minHoldMs === "number") {
+      dictationMinHoldMs = cfg.minHoldMs;
+    }
+    if (cfg && typeof cfg.cancelKey === "string") {
+      dictationCancelKey = cfg.cancelKey;
+    }
+    if (cfg && typeof cfg.pasteDelayMs === "number") {
+      dictationPasteDelayMs = cfg.pasteDelayMs;
+    }
     if (cfg && typeof cfg.startAtLogin === "boolean") {
       applyStartAtLogin(cfg.startAtLogin);
     }
@@ -578,6 +670,26 @@ app.whenReady().then(() => {
   ipcMain.on("open-accessibility-settings", () => {
     if (process.platform === "darwin") {
       void shell.openExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility");
+    }
+  });
+
+  ipcMain.on("open-microphone-settings", () => {
+    if (process.platform === "darwin") {
+      void shell.openExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone");
+    }
+  });
+
+  ipcMain.handle("get-permissions-status", () => ({
+    microphone: process.platform === "darwin" ? systemPreferences.getMediaAccessStatus("microphone") : "granted",
+    accessibility: process.platform === "darwin" ? systemPreferences.isTrustedAccessibilityClient(false) : true,
+  }));
+
+  ipcMain.handle("request-microphone-permission", async () => {
+    if (process.platform !== "darwin") return true;
+    try {
+      return await systemPreferences.askForMediaAccess("microphone");
+    } catch {
+      return false;
     }
   });
 
@@ -591,15 +703,18 @@ app.whenReady().then(() => {
     if (!dictationAutoPaste || process.platform !== "darwin") {
       return { copied: true, pasted: false };
     }
+    const delay = Math.max(0, Math.min(1000, Number(dictationPasteDelayMs) || 0));
     return new Promise((resolve) => {
-      execFile(
-        "osascript",
-        ["-e", 'tell application "System Events" to keystroke "v" using command down'],
-        { timeout: 3000 },
-        (err) => {
-          resolve({ copied: true, pasted: !err });
-        },
-      );
+      setTimeout(() => {
+        execFile(
+          "osascript",
+          ["-e", 'tell application "System Events" to keystroke "v" using command down'],
+          { timeout: 3000 },
+          (err) => {
+            resolve({ copied: true, pasted: !err });
+          },
+        );
+      }, delay);
     });
   });
 

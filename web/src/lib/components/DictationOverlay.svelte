@@ -17,10 +17,27 @@
   let audioCtx: AudioContext | null = null;
   let chunks: Blob[] = [];
   let startedAtMs = 0;
+  let minHoldMs = 200;
   let soundPreset: "none" | "soft" | "click" = "soft";
   let unsubToggle: (() => void) | null = null;
   let unsubStart: (() => void) | null = null;
   let unsubStop: (() => void) | null = null;
+  let unsubCancel: (() => void) | null = null;
+
+  function inQuietHours(enabled: boolean | undefined, startStr: string | undefined, endStr: string | undefined): boolean {
+    if (!enabled) return false;
+    const parseMin = (v: string | undefined, fallback: number) => {
+      const m = /^(\d{1,2}):(\d{2})$/.exec((v || "").trim());
+      if (!m) return fallback;
+      return Math.min(23, Number(m[1])) * 60 + Math.min(59, Number(m[2]));
+    };
+    const start = parseMin(startStr, 22 * 60);
+    const end = parseMin(endStr, 8 * 60);
+    const now = new Date();
+    const cur = now.getHours() * 60 + now.getMinutes();
+    if (start <= end) return cur >= start && cur < end;
+    return cur >= start || cur < end;
+  }
 
   function playCue(kind: "start" | "stop", preset: "none" | "soft" | "click") {
     if (preset === "none" || typeof AudioContext === "undefined") return;
@@ -109,7 +126,13 @@
     seconds = 0;
     bars = [0.2, 0.25, 0.3, 0.25, 0.2, 0.25, 0.2];
     const cfg = await getSettings().catch(() => null);
-    soundPreset = (cfg?.dictation_sound as "none" | "soft" | "click") || "soft";
+    minHoldMs = typeof cfg?.dictation_min_hold_ms === "number" ? cfg.dictation_min_hold_ms : 200;
+    const quiet = inQuietHours(
+      cfg?.dictation_quiet_hours_enabled,
+      cfg?.dictation_quiet_hours_start,
+      cfg?.dictation_quiet_hours_end,
+    );
+    soundPreset = quiet ? "none" : ((cfg?.dictation_sound as "none" | "soft" | "click") || "soft");
     const micId = (cfg?.dictation_mic_id || "").trim();
 
     try {
@@ -256,11 +279,17 @@
 
   function handleStop() {
     if (phase !== "recording") return;
-    if (Date.now() - startedAtMs < 250) {
+    if (minHoldMs > 0 && Date.now() - startedAtMs < minHoldMs) {
       cancelRecording();
       return;
     }
     stopRecording();
+  }
+
+  function handleCancel() {
+    if (phase === "recording") {
+      cancelRecording();
+    }
   }
 
   function fmt(sec: number): string {
@@ -275,6 +304,7 @@
     unsubToggle = window.protokolDesktop?.onDictationToggle?.(handleToggle) ?? null;
     unsubStart = window.protokolDesktop?.onDictationStart?.(handleStart) ?? null;
     unsubStop = window.protokolDesktop?.onDictationStop?.(handleStop) ?? null;
+    unsubCancel = window.protokolDesktop?.onDictationCancel?.(handleCancel) ?? null;
   });
 
   onDestroy(() => {
@@ -283,6 +313,7 @@
     unsubToggle?.();
     unsubStart?.();
     unsubStop?.();
+    unsubCancel?.();
   });
 </script>
 

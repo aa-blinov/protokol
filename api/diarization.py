@@ -402,6 +402,12 @@ class Diarizer:
                 turns.append(Turn(position / SAMPLE_RATE, position / SAMPLE_RATE, speaker))
         return [t for t in turns if t.speaker >= 0 and t.end > t.start]
 
+    def speech_segments(self, samples: np.ndarray) -> list[tuple[float, float]]:
+        """Return ``(start_s, end_s)`` intervals containing speech using the segmentation VAD."""
+        with self._vad_lock:
+            turns = self._turns(samples)
+        return [(t.start, t.end) for t in turns]
+
     def _embed(self, chunk: np.ndarray) -> np.ndarray:
         waveform = chunk[None, :].astype(np.float32)
         features, _ = self._fbank(waveform, np.array([waveform.shape[1]], dtype=np.int64))

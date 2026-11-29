@@ -254,6 +254,14 @@ DICTATION_PRESET_ENV = "DICTATION_PRESET"
 DICTATION_SOUND_ENV = "DICTATION_SOUND"
 DICTATION_MIC_ID_ENV = "DICTATION_MIC_ID"
 DICTATION_CUSTOM_PROMPT_ENV = "DICTATION_CUSTOM_PROMPT"
+DICTATION_VAD_ENV = "DICTATION_VAD"
+DICTATION_MUTE_OUTPUT_ENV = "DICTATION_MUTE_OUTPUT"
+DICTATION_MIN_HOLD_MS_ENV = "DICTATION_MIN_HOLD_MS"
+DICTATION_CANCEL_KEY_ENV = "DICTATION_CANCEL_KEY"
+DICTATION_QUIET_HOURS_ENABLED_ENV = "DICTATION_QUIET_HOURS_ENABLED"
+DICTATION_QUIET_HOURS_START_ENV = "DICTATION_QUIET_HOURS_START"
+DICTATION_QUIET_HOURS_END_ENV = "DICTATION_QUIET_HOURS_END"
+DICTATION_PASTE_DELAY_MS_ENV = "DICTATION_PASTE_DELAY_MS"
 START_AT_LOGIN_ENV = "START_AT_LOGIN"
 
 
@@ -334,6 +342,88 @@ def save_dictation_custom_prompt(prompt: str) -> None:
     # Keep single-line in .env by escaping newlines.
     clean = (prompt or "").strip().replace("\r\n", "\n").replace("\n", "\\n")
     _save_env_value(DICTATION_CUSTOM_PROMPT_ENV, clean)
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
+def _env_int(name: str, default: int, lo: int, hi: int) -> int:
+    try:
+        val = int((os.getenv(name) or str(default)).strip())
+    except ValueError:
+        return default
+    return max(lo, min(hi, val))
+
+
+def dictation_vad() -> bool:
+    return _env_bool(DICTATION_VAD_ENV, False)
+
+
+def save_dictation_vad(enabled: bool) -> None:
+    _save_env_value(DICTATION_VAD_ENV, "1" if enabled else "0")
+
+
+def dictation_mute_output() -> bool:
+    return _env_bool(DICTATION_MUTE_OUTPUT_ENV, False)
+
+
+def save_dictation_mute_output(enabled: bool) -> None:
+    _save_env_value(DICTATION_MUTE_OUTPUT_ENV, "1" if enabled else "0")
+
+
+def dictation_min_hold_ms() -> int:
+    return _env_int(DICTATION_MIN_HOLD_MS_ENV, 200, 0, 2000)
+
+
+def save_dictation_min_hold_ms(ms: int) -> None:
+    _save_env_value(DICTATION_MIN_HOLD_MS_ENV, str(max(0, min(2000, int(ms)))))
+
+
+def dictation_cancel_key() -> str:
+    val = os.getenv(DICTATION_CANCEL_KEY_ENV)
+    if val is None:
+        return "Escape"
+    return val.strip()
+
+
+def save_dictation_cancel_key(key: str) -> None:
+    _save_env_value(DICTATION_CANCEL_KEY_ENV, (key or "").strip())
+
+
+def dictation_quiet_hours_enabled() -> bool:
+    return _env_bool(DICTATION_QUIET_HOURS_ENABLED_ENV, False)
+
+
+def save_dictation_quiet_hours_enabled(enabled: bool) -> None:
+    _save_env_value(DICTATION_QUIET_HOURS_ENABLED_ENV, "1" if enabled else "0")
+
+
+def dictation_quiet_hours_start() -> str:
+    return (os.getenv(DICTATION_QUIET_HOURS_START_ENV, "22:00") or "22:00").strip()
+
+
+def save_dictation_quiet_hours_start(value: str) -> None:
+    _save_env_value(DICTATION_QUIET_HOURS_START_ENV, (value or "22:00").strip() or "22:00")
+
+
+def dictation_quiet_hours_end() -> str:
+    return (os.getenv(DICTATION_QUIET_HOURS_END_ENV, "08:00") or "08:00").strip()
+
+
+def save_dictation_quiet_hours_end(value: str) -> None:
+    _save_env_value(DICTATION_QUIET_HOURS_END_ENV, (value or "08:00").strip() or "08:00")
+
+
+def dictation_paste_delay_ms() -> int:
+    return _env_int(DICTATION_PASTE_DELAY_MS_ENV, 50, 0, 1000)
+
+
+def save_dictation_paste_delay_ms(ms: int) -> None:
+    _save_env_value(DICTATION_PASTE_DELAY_MS_ENV, str(max(0, min(1000, int(ms)))))
 
 
 def start_at_login() -> bool:

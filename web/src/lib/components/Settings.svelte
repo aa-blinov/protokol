@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Button, Checkbox, FilterChip, Modal, Notice, NumberField, RadioGroup, Section, Select, Separator, TextArea, TextField } from "@monos/ui";
   import { onMount } from "svelte";
+  import PermissionsStatus from "./PermissionsStatus.svelte";
   import {
     activateLicence,
     downloadLocalGguf,
@@ -615,15 +616,23 @@
 
       <Section spacing="sm">
         <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">Система</h3>
-        <label for="start-login-cb" class="flex cursor-pointer items-center gap-2.5 text-sm text-ink">
-          <Checkbox
-            id="start-login-cb"
-            bind:checked={startAtLogin}
-            disabled={locked}
-            ariaLabel="Запускать Протокол при входе в систему"
-          />
-          <span>Запускать Протокол при входе в систему</span>
-        </label>
+        <div class="space-y-4">
+          <div>
+            <label for="start-login-cb" class="flex cursor-pointer items-center gap-2.5 text-sm text-ink">
+              <Checkbox
+                id="start-login-cb"
+                bind:checked={startAtLogin}
+                disabled={locked}
+                ariaLabel="Запускать Протокол при входе в систему"
+              />
+              <span>Запускать Протокол при входе в систему</span>
+            </label>
+            <p class="mt-1 pl-6 text-xs text-ink-faint">
+              Чтобы быстрая диктовка по горячей клавише всегда работала в фоне.
+            </p>
+          </div>
+          <PermissionsStatus />
+        </div>
       </Section>
 
       <Separator />

@@ -6,6 +6,9 @@ contextBridge.exposeInMainWorld("protokolDesktop", {
   hideDictationOverlay: () => ipcRenderer.send("dictation-hide"),
   setDictationConfig: (cfg) => ipcRenderer.send("dictation-config", cfg),
   openAccessibilitySettings: () => ipcRenderer.send("open-accessibility-settings"),
+  openMicrophoneSettings: () => ipcRenderer.send("open-microphone-settings"),
+  getPermissionsStatus: () => ipcRenderer.invoke("get-permissions-status"),
+  requestMicrophonePermission: () => ipcRenderer.invoke("request-microphone-permission"),
   getDesktopLogs: () => ipcRenderer.invoke("get-desktop-logs"),
   deliverDictation: (text) => ipcRenderer.invoke("dictation-deliver", String(text ?? "")),
   onOpenAudioFile: (callback) => {
@@ -27,6 +30,11 @@ contextBridge.exposeInMainWorld("protokolDesktop", {
     const handler = () => callback();
     ipcRenderer.on("dictation-stop", handler);
     return () => ipcRenderer.removeListener("dictation-stop", handler);
+  },
+  onDictationCancel: (callback) => {
+    const handler = () => callback();
+    ipcRenderer.on("dictation-cancel", handler);
+    return () => ipcRenderer.removeListener("dictation-cancel", handler);
   },
   onDictationUpdated: (callback) => {
     const handler = () => callback();

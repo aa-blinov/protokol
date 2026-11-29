@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Button, Card } from "@monos/ui";
   import { ArrowRight, Check, Mic, ShieldCheck, Sparkles } from "lucide-svelte";
+  import PermissionsStatus from "./PermissionsStatus.svelte";
 
   export let onFinish: () => void = () => {};
   export let onOpenSettings: () => void = () => {};
@@ -67,43 +68,47 @@
         </div>
       </div>
     {:else if step === 1}
-      <div class="space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-bg p-3.5">
-          <div class="min-w-0 flex-1">
-            <div class="text-sm font-semibold text-ink">1. Доступ к микрофону</div>
-            <p class="text-xs text-ink-soft">Нужен для диктовки и записи вашего голоса на встречах.</p>
+      {#if typeof window !== "undefined" && window.protokolDesktop?.getPermissionsStatus}
+        <PermissionsStatus />
+      {:else}
+        <div class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-bg p-3.5">
+            <div class="min-w-0 flex-1">
+              <div class="text-sm font-semibold text-ink">1. Доступ к микрофону</div>
+              <p class="text-xs text-ink-soft">Нужен для диктовки и записи вашего голоса на встречах.</p>
+            </div>
+            {#if micGranted === true}
+              <span class="inline-flex items-center gap-1 text-xs font-medium text-accent">
+                <Check class="h-3.5 w-3.5" />
+                Разрешён
+              </span>
+            {:else}
+              <Button variant="secondary" size="sm" loading={micBusy} on:click={() => void checkMic()}>
+                {micGranted === false ? "Повторить запрос" : "Проверить доступ"}
+              </Button>
+            {/if}
           </div>
-          {#if micGranted === true}
-            <span class="inline-flex items-center gap-1 text-xs font-medium text-accent">
-              <Check class="h-3.5 w-3.5" />
-              Разрешён
-            </span>
-          {:else}
-            <Button variant="secondary" size="sm" loading={micBusy} on:click={() => void checkMic()}>
-              {micGranted === false ? "Повторить запрос" : "Проверить доступ"}
-            </Button>
-          {/if}
-        </div>
 
-        <div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-bg p-3.5">
-          <div class="min-w-0 flex-1">
-            <div class="text-sm font-semibold text-ink">2. Универсальный доступ macOS</div>
-            <p class="text-xs text-ink-soft">
-              Нужен, чтобы диктовка по удержанию и автовставка (<kbd class="text-[10px]">⌘V</kbd>) работали поверх
-              любых приложений.
-            </p>
+          <div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-bg p-3.5">
+            <div class="min-w-0 flex-1">
+              <div class="text-sm font-semibold text-ink">2. Универсальный доступ macOS</div>
+              <p class="text-xs text-ink-soft">
+                Нужен, чтобы диктовка по удержанию и автовставка (<kbd class="text-[10px]">⌘V</kbd>) работали поверх
+                любых приложений.
+              </p>
+            </div>
+            {#if window.protokolDesktop?.openAccessibilitySettings}
+              <Button
+                variant="secondary"
+                size="sm"
+                on:click={() => window.protokolDesktop?.openAccessibilitySettings?.()}
+              >
+                Открыть настройки
+              </Button>
+            {/if}
           </div>
-          {#if window.protokolDesktop?.openAccessibilitySettings}
-            <Button
-              variant="secondary"
-              size="sm"
-              on:click={() => window.protokolDesktop?.openAccessibilitySettings?.()}
-            >
-              Открыть настройки
-            </Button>
-          {/if}
         </div>
-      </div>
+      {/if}
     {:else}
       <div class="space-y-3 text-sm leading-relaxed text-ink-soft">
         <p>
@@ -122,9 +127,9 @@
     <div class="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
       <div class="flex items-center gap-2">
         {#if step > 0}
-          <Button variant="quiet" size="sm" on:click={() => (step -= 1)}>Назад</Button>
+          <Button variant="quiet" size="md" on:click={() => (step -= 1)}>Назад</Button>
         {:else}
-          <Button variant="quiet" size="sm" on:click={onFinish}>Пропустить</Button>
+          <Button variant="quiet" size="md" on:click={onFinish}>Пропустить</Button>
         {/if}
       </div>
 
@@ -135,10 +140,10 @@
             <ArrowRight class="ml-1 inline h-4 w-4" />
           </Button>
         {:else}
-          <Button variant="secondary" size="sm" on:click={() => { onFinish(); onOpenDictation(); }}>
+          <Button variant="secondary" size="md" on:click={() => { onFinish(); onOpenDictation(); }}>
             Настроить диктовку
           </Button>
-          <Button variant="secondary" size="sm" on:click={() => { onFinish(); onOpenSettings(); }}>
+          <Button variant="secondary" size="md" on:click={() => { onFinish(); onOpenSettings(); }}>
             Открыть настройки
           </Button>
           <Button variant="primary" size="md" on:click={onFinish}>Начать работу</Button>

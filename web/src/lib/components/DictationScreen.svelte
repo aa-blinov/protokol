@@ -1,231 +1,255 @@
 <script lang="ts">
-  import { Badge, Button, Card, Checkbox, EmptyState, FilterChip, IconButton, Select, TextArea } from "@monos/ui";
-  import { Mic, Trash2 } from "lucide-svelte";
+  import { Button, Card, Checkbox, Select } from "@monos/ui";
+  import { ArrowRight, Mic, Volume2 } from "lucide-svelte";
   import { onDestroy, onMount } from "svelte";
-  import {
-    clearDictations,
-    deleteDictation,
-    getDictations,
-    getSettings,
-    saveSettings,
-    type DictationItem,
-    type SettingsState,
-  } from "../../api";
-  import { humanDuration } from "../../lib/format";
+  import { getSettings, saveSettingsPatch, type SettingsState } from "../../api";
+  import PermissionsStatus from "./PermissionsStatus.svelte";
 
   export let initialState: SettingsState | null = null;
   export let onSaved: (next: SettingsState) => void = () => {};
+  export let onOpenHistory: () => void = () => {};
+  export let onOpenSettings: () => void = () => {};
+
+  const HOTKEY_OPTIONS = [
+    { value: "RightCmd", keys: ["Правый ⌘"], hint: "по умолчанию" },
+    { value: "RightOption", keys: ["Правый ⌥"], hint: "удержание" },
+    { value: "CommandOrControl+Shift+Space", keys: ["⌘", "⇧", "Space"], hint: "переключатель" },
+    { value: "Alt+Space", keys: ["⌥", "Space"], hint: "быстро" },
+  ];
 
   let state: SettingsState | null = initialState;
   let hotkey = initialState?.dictation_hotkey ?? "RightCmd";
   let mode = initialState?.dictation_mode ?? "hold";
-  let preset = initialState?.dictation_preset ?? "none";
-  let sound = initialState?.dictation_sound ?? "soft";
+  let minHoldMs = initialState?.dictation_min_hold_ms ?? 200;
+  let cancelKey = initialState?.dictation_cancel_key ?? "Escape";
   let micId = initialState?.dictation_mic_id ?? "";
+  let vad = initialState?.dictation_vad ?? false;
+  let muteOutput = initialState?.dictation_mute_output ?? false;
+  let sound = initialState?.dictation_sound ?? "soft";
+  let quietHoursEnabled = initialState?.dictation_quiet_hours_enabled ?? false;
+  let quietHoursStart = initialState?.dictation_quiet_hours_start ?? "22:00";
+  let quietHoursEnd = initialState?.dictation_quiet_hours_end ?? "08:00";
+  let preset = initialState?.dictation_preset ?? "none";
   let customPrompt = initialState?.dictation_custom_prompt ?? "";
   let autoPaste = initialState?.dictation_auto_paste ?? true;
+  let pasteDelayMs = initialState?.dictation_paste_delay_ms ?? 50;
 
-  let recordingHotkey = false;
-  let hotkeyWarning = "";
+  let capturingHotkey = false;
+  let captureError = "";
   let saving = false;
-  let status = "";
+  let savedNote = "";
   let error = "";
 
-  let micDevices: { value: string; label: string }[] = [{ value: "", label: "Системный микрофон по умолчанию" }];
-  let micTesting = false;
+  let mics: Array<{ deviceId: string; label: string }> = [];
+  let testingMic = false;
   let micLevel = 0;
-  let micStream: MediaStream | null = null;
-  let micCtx: AudioContext | null = null;
-  let micTimer: ReturnType<typeof setInterval> | null = null;
+  let micTestError = "";
+  let micTestStream: MediaStream | null = null;
+  let micTestCtx: AudioContext | null = null;
+  let micTestTimer: ReturnType<typeof setInterval> | null = null;
 
-  let dictations: DictationItem[] = [];
-  let unsubUpdated: (() => void) | undefined;
-
-  const HOTKEYS = [
-    { value: "RightCmd", keys: ["Правый ⌘"], hint: "по умолчанию" },
-    { value: "CommandOrControl+Shift+Space", keys: ["⌘", "⇧", "Space"], hint: "" },
-    { value: "Alt+Space", keys: ["⌥", "Space"], hint: "" },
-    { value: "CommandOrControl+Shift+D", keys: ["⌘", "⇧", "D"], hint: "" },
+  const MODE_OPTIONS = [
+    { value: "hold", label: "По удержанию (держите клавишу — отпустите, чтобы вставить)" },
+    { value: "toggle", label: "Переключатель (нажал — говорю — нажал)" },
+    { value: "silence", label: "Автостоп по паузе (1,6 с тишины)" },
   ];
 
-  const MODES: { value: "hold" | "toggle" | "silence"; label: string; desc: string }[] = [
-    { value: "hold", label: "По удержанию", desc: "Держите клавишу — отпустили, текст вставился" },
-    { value: "toggle", label: "Переключатель", desc: "Нажали старт — сказали — нажали стоп" },
-    { value: "silence", label: "Автостоп по паузе", desc: "Останавливается сам через 1,6 с тишины" },
+  const CANCEL_OPTIONS = [
+    { value: "Escape", label: "Esc (отменить текущую диктовку)" },
+    { value: "", label: "Отключено" },
   ];
 
-  const SOUNDS = [
+  const PRESET_OPTIONS = [
+    { value: "none", label: "Без обработки (как сказано)" },
+    { value: "clean", label: "Почистить текст (убрать слова-паразиты)" },
+    { value: "message", label: "Оформить как сообщение" },
+    { value: "task", label: "Оформить как задачу" },
+    { value: "custom", label: "Свой промпт…" },
+  ];
+
+  const SOUND_OPTIONS = [
     { value: "soft", label: "Мягкий сигнал" },
-    { value: "click", label: "Чёткий клик" },
+    { value: "click", label: "Щелчок" },
     { value: "none", label: "Без звука" },
   ];
 
-  const PRESETS = [
-    { value: "none", label: "Без обработки (как сказано)" },
-    { value: "clean", label: "Исправить пунктуацию и опечатки (LLM)" },
-    { value: "message", label: "Оформить сообщением (LLM)" },
-    { value: "task", label: "Оформить задачей (LLM)" },
-    { value: "custom", label: "Свой промпт (LLM)" },
+  $: locked = state?.policy?.lock_settings ?? false;
+  $: micOptions = [
+    { value: "", label: "Системный микрофон по умолчанию" },
+    ...mics.map((m, i) => ({ value: m.deviceId, label: m.label || `Микрофон ${i + 1}` })),
   ];
 
-  const RESERVED_HOTKEYS = new Set([
-    "CommandOrControl+C",
-    "CommandOrControl+V",
-    "CommandOrControl+X",
-    "CommandOrControl+A",
-    "CommandOrControl+Z",
-    "CommandOrControl+Q",
-    "CommandOrControl+W",
-    "CommandOrControl+Space",
-  ]);
-
-  $: locked = state?.policy?.lock_settings ?? false;
-
-  function hotkeyParts(acc: string): string[] {
-    if (acc === "RightCmd") return ["Правый ⌘"];
-    if (acc === "RightOption") return ["Правый ⌥"];
-    return acc.split("+").map((p) => {
-      const low = p.trim().toLowerCase();
-      if (low === "commandorcontrol" || low === "command" || low === "cmd") return "⌘";
-      if (low === "shift") return "⇧";
-      if (low === "alt" || low === "option") return "⌥";
-      if (low === "control" || low === "ctrl") return "⌃";
-      if (low === "space") return "Space";
-      return p.trim().toUpperCase();
-    });
+  function hotkeyParts(accel: string): string[] {
+    if (accel === "RightCmd") return ["Правый ⌘"];
+    if (accel === "RightOption") return ["Правый ⌥"];
+    return accel
+      .split("+")
+      .map((part) => {
+        if (part === "CommandOrControl" || part === "Command") return "⌘";
+        if (part === "Shift") return "⇧";
+        if (part === "Alt" || part === "Option") return "⌥";
+        if (part === "Control" || part === "Ctrl") return "⌃";
+        return part;
+      });
   }
 
-  function onCaptureHotkey(event: KeyboardEvent) {
-    if (!recordingHotkey) return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (event.key === "Escape") {
-      recordingHotkey = false;
-      return;
-    }
-    if (["Meta", "Shift", "Alt", "Control"].includes(event.key)) return;
+  function eventToAccelerator(e: KeyboardEvent): string | null {
+    const modKeys = new Set(["Meta", "Shift", "Alt", "Control", "OS"]);
+    if (modKeys.has(e.key)) return null;
     const mods: string[] = [];
-    if (event.metaKey) mods.push("CommandOrControl");
-    if (event.ctrlKey) mods.push("Control");
-    if (event.altKey) mods.push("Alt");
-    if (event.shiftKey) mods.push("Shift");
-    if (mods.length === 0) {
-      hotkeyWarning = "Добавьте модификатор (⌘, ⌥, ⌃ или ⇧).";
-      return;
-    }
-    const keyName = event.code.startsWith("Key")
-      ? event.code.slice(3).toUpperCase()
-      : event.code.startsWith("Digit")
-        ? event.code.slice(5)
-        : event.key === " " || event.code === "Space"
-          ? "Space"
-          : event.key.length === 1
-            ? event.key.toUpperCase()
-            : event.key;
-    const acc = `${mods.join("+")}+${keyName}`;
-    hotkeyWarning = RESERVED_HOTKEYS.has(acc) ? `Сочетание ${hotkeyParts(acc).join(" ")} занято системой.` : "";
-    if (!RESERVED_HOTKEYS.has(acc)) {
-      hotkey = acc;
-      recordingHotkey = false;
-    }
+    if (e.metaKey || e.ctrlKey) mods.push("CommandOrControl");
+    if (e.altKey) mods.push("Alt");
+    if (e.shiftKey) mods.push("Shift");
+    if (mods.length === 0) return null;
+    let key = e.key;
+    if (key === " ") key = "Space";
+    else if (key.length === 1) key = key.toUpperCase();
+    else if (key === "ArrowUp") key = "Up";
+    else if (key === "ArrowDown") key = "Down";
+    else if (key === "ArrowLeft") key = "Left";
+    else if (key === "ArrowRight") key = "Right";
+    return [...mods, key].join("+");
   }
 
-  async function refreshMics() {
-    if (!navigator.mediaDevices?.enumerateDevices) return;
-    const devs = await navigator.mediaDevices.enumerateDevices().catch(() => []);
-    const inputs = devs.filter((d) => d.kind === "audioinput");
-    micDevices = [
-      { value: "", label: "Системный микрофон по умолчанию" },
-      ...inputs.map((d, idx) => ({ value: d.deviceId, label: d.label || `Микрофон ${idx + 1}` })),
-    ];
+  function onCaptureKeydown(e: KeyboardEvent) {
+    if (!capturingHotkey) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === "Escape") {
+      capturingHotkey = false;
+      captureError = "";
+      return;
+    }
+    const accel = eventToAccelerator(e);
+    if (!accel) {
+      captureError = "Нажмите комбинацию с ⌘, ⌥, ⌃ или ⇧.";
+      return;
+    }
+    hotkey = accel;
+    capturingHotkey = false;
+    captureError = "";
   }
 
   function stopMicTest() {
-    micTesting = false;
+    testingMic = false;
     micLevel = 0;
-    if (micTimer) {
-      clearInterval(micTimer);
-      micTimer = null;
+    if (micTestTimer) {
+      clearInterval(micTestTimer);
+      micTestTimer = null;
     }
-    if (micCtx) {
-      void micCtx.close().catch(() => {});
-      micCtx = null;
+    if (micTestCtx) {
+      void micTestCtx.close().catch(() => {});
+      micTestCtx = null;
     }
-    if (micStream) {
-      for (const t of micStream.getTracks()) t.stop();
-      micStream = null;
+    if (micTestStream) {
+      for (const track of micTestStream.getTracks()) track.stop();
+      micTestStream = null;
     }
   }
 
   async function toggleMicTest() {
-    if (micTesting) {
+    if (testingMic) {
       stopMicTest();
       return;
     }
+    micTestError = "";
     try {
-      micStream = await navigator.mediaDevices.getUserMedia(
+      micTestStream = await navigator.mediaDevices.getUserMedia(
         micId ? { audio: { deviceId: { exact: micId } } } : { audio: true },
       );
-      await refreshMics();
-      micCtx = new AudioContext();
-      const src = micCtx.createMediaStreamSource(micStream);
-      const analyser = micCtx.createAnalyser();
-      analyser.fftSize = 512;
-      src.connect(analyser);
-      const buf = new Uint8Array(analyser.fftSize);
-      micTesting = true;
-      micTimer = setInterval(() => {
-        analyser.getByteTimeDomainData(buf);
-        let sum = 0;
-        for (let i = 0; i < buf.length; i += 1) {
-          const v = (buf[i] - 128) / 128;
-          sum += v * v;
+      await loadMics();
+      micTestCtx = new AudioContext();
+      const source = micTestCtx.createMediaStreamSource(micTestStream);
+      const analyser = micTestCtx.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+      const data = new Uint8Array(analyser.fftSize);
+      testingMic = true;
+      micTestTimer = setInterval(() => {
+        analyser.getByteTimeDomainData(data);
+        let peak = 0;
+        for (let i = 0; i < data.length; i += 1) {
+          const amp = Math.abs(data[i] - 128) / 128;
+          if (amp > peak) peak = amp;
         }
-        micLevel = Math.min(100, Math.round(Math.sqrt(sum / buf.length) * 350));
-      }, 70);
+        micLevel = Math.min(1, peak * 2.2);
+      }, 60);
     } catch {
       stopMicTest();
+      micTestError = "Нет доступа к микрофону. Разрешите доступ в настройках macOS.";
     }
   }
 
-  async function refreshHistory() {
-    dictations = await getDictations().catch(() => []);
+  async function loadMics() {
+    if (!navigator.mediaDevices?.enumerateDevices) return;
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      mics = devices
+        .filter((d) => d.kind === "audioinput")
+        .map((d) => ({ deviceId: d.deviceId, label: d.label }));
+    } catch {
+      mics = [];
+    }
+  }
+
+  function syncFromState(loaded: SettingsState) {
+    state = loaded;
+    hotkey = loaded.dictation_hotkey ?? "RightCmd";
+    mode = loaded.dictation_mode ?? "hold";
+    minHoldMs = loaded.dictation_min_hold_ms ?? 200;
+    cancelKey = loaded.dictation_cancel_key ?? "Escape";
+    micId = loaded.dictation_mic_id ?? "";
+    vad = loaded.dictation_vad ?? false;
+    muteOutput = loaded.dictation_mute_output ?? false;
+    sound = loaded.dictation_sound ?? "soft";
+    quietHoursEnabled = loaded.dictation_quiet_hours_enabled ?? false;
+    quietHoursStart = loaded.dictation_quiet_hours_start ?? "22:00";
+    quietHoursEnd = loaded.dictation_quiet_hours_end ?? "08:00";
+    preset = loaded.dictation_preset ?? "none";
+    customPrompt = loaded.dictation_custom_prompt ?? "";
+    autoPaste = loaded.dictation_auto_paste ?? true;
+    pasteDelayMs = loaded.dictation_paste_delay_ms ?? 50;
   }
 
   async function save() {
     saving = true;
     error = "";
-    status = "";
+    savedNote = "";
     try {
-      const current = state ?? (await getSettings());
-      const res = await saveSettings(
-        "",
-        current.model,
-        current.base_url,
-        current.preset,
-        current.extra,
-        null,
-        null,
-        null,
-        null,
-        null,
-        hotkey,
-        autoPaste,
-        mode,
-        preset,
-        null,
-        sound,
-        micId,
-        customPrompt,
-      );
-      state = res.settings;
+      const clampedHold = Math.max(0, Math.min(2000, Math.round(Number(minHoldMs) || 0)));
+      const clampedDelay = Math.max(0, Math.min(1000, Math.round(Number(pasteDelayMs) || 0)));
+      minHoldMs = clampedHold;
+      pasteDelayMs = clampedDelay;
+
+      const res = await saveSettingsPatch({
+        dictation_hotkey: hotkey,
+        dictation_mode: mode,
+        dictation_min_hold_ms: clampedHold,
+        dictation_cancel_key: cancelKey,
+        dictation_mic_id: micId,
+        dictation_vad: vad,
+        dictation_mute_output: muteOutput,
+        dictation_sound: sound,
+        dictation_quiet_hours_enabled: quietHoursEnabled,
+        dictation_quiet_hours_start: quietHoursStart,
+        dictation_quiet_hours_end: quietHoursEnd,
+        dictation_preset: preset,
+        dictation_custom_prompt: customPrompt,
+        dictation_auto_paste: autoPaste,
+        dictation_paste_delay_ms: clampedDelay,
+      });
+      syncFromState(res.settings);
       onSaved(res.settings);
       window.protokolDesktop?.setDictationConfig?.({
         hotkey,
         mode,
         autoPaste,
+        muteOutput,
+        minHoldMs: clampedHold,
+        cancelKey,
+        pasteDelayMs: clampedDelay,
       });
-      status = "Настройки диктовки сохранены";
+      savedNote = "Настройки диктовки сохранены.";
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     } finally {
@@ -234,239 +258,287 @@
   }
 
   onMount(async () => {
-    void refreshHistory();
-    void refreshMics();
-    unsubUpdated = window.protokolDesktop?.onDictationUpdated?.(() => void refreshHistory());
+    void loadMics();
     try {
       const loaded = await getSettings();
-      state = loaded;
-      hotkey = loaded.dictation_hotkey ?? "RightCmd";
-      mode = loaded.dictation_mode ?? "hold";
-      preset = loaded.dictation_preset ?? "none";
-      sound = loaded.dictation_sound ?? "soft";
-      micId = loaded.dictation_mic_id ?? "";
-      customPrompt = loaded.dictation_custom_prompt ?? "";
-      autoPaste = loaded.dictation_auto_paste ?? true;
-    } catch (e) {
-      error = e instanceof Error ? e.message : String(e);
+      syncFromState(loaded);
+    } catch {
+      /* keep initial */
     }
   });
 
   onDestroy(() => {
     stopMicTest();
-    unsubUpdated?.();
   });
 </script>
 
-<svelte:window on:keydown={onCaptureHotkey} />
+<svelte:window on:keydown={onCaptureKeydown} />
 
-<div class="space-y-6">
-  <Card padding="lg" class="space-y-5">
+<div class="max-w-2xl space-y-5">
+  <PermissionsStatus compact />
+
+  <Card padding="lg" class="space-y-4">
+    <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">Клавиша и срабатывание</h3>
+
     <div class="space-y-2">
       <div class="text-xs font-semibold uppercase tracking-wider text-ink-faint">Горячая клавиша</div>
       <div class="flex flex-wrap gap-2">
-        {#each HOTKEYS as hk (hk.value)}
-          {@const active = hotkey === hk.value}
+        {#each HOTKEY_OPTIONS as opt (opt.value)}
           <button
             type="button"
             disabled={locked}
             on:click={() => {
-              recordingHotkey = false;
-              hotkeyWarning = "";
-              hotkey = hk.value;
+              hotkey = opt.value;
+              capturingHotkey = false;
+              captureError = "";
             }}
-            class="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs transition-colors {active
-              ? 'border-accent bg-surface-2 text-ink'
-              : 'border-line bg-bg text-ink-soft hover:border-ink-faint hover:text-ink'}"
+            class="flex items-center gap-2 rounded-md border px-3 py-2 text-xs transition-colors {hotkey === opt.value
+              ? 'border-accent bg-accent/15 text-ink'
+              : 'border-line bg-bg text-ink-soft hover:border-accent/50'}"
           >
-            <span class="inline-flex items-center gap-1">
-              {#each hk.keys as k (k)}
-                <kbd class="inline-flex min-h-6 items-center rounded border border-line bg-surface px-1.5 text-[11px] font-medium text-ink">
-                  {k}
+            <span class="flex items-center gap-1">
+              {#each opt.keys as key}
+                <kbd class="rounded border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink">
+                  {key}
                 </kbd>
               {/each}
             </span>
-            {#if hk.hint}
-              <span class="pl-1 text-[11px] text-ink-faint">{hk.hint}</span>
-            {/if}
+            <span class="text-[11px] text-ink-faint">{opt.hint}</span>
           </button>
         {/each}
-        {#if !HOTKEYS.some((h) => h.value === hotkey)}
-          <span class="inline-flex items-center gap-1 rounded-md border border-accent bg-surface-2 px-2.5 py-1.5 text-xs text-ink">
-            {#each hotkeyParts(hotkey) as k (k)}
-              <kbd class="inline-flex min-h-6 items-center rounded border border-line bg-surface px-1.5 text-[11px] font-medium text-ink">
-                {k}
-              </kbd>
-            {/each}
-          </span>
-        {/if}
-        <Button
-          variant={recordingHotkey ? "primary" : "secondary"}
-          size="sm"
+        <button
+          type="button"
           disabled={locked}
           on:click={() => {
-            hotkeyWarning = "";
-            recordingHotkey = !recordingHotkey;
+            capturingHotkey = !capturingHotkey;
+            captureError = "";
           }}
+          class="flex items-center gap-2 rounded-md border px-3 py-2 text-xs transition-colors {capturingHotkey
+            ? 'border-accent bg-accent/15 text-ink'
+            : 'border-dashed border-line bg-bg text-ink-soft hover:border-accent/50'}"
         >
-          {recordingHotkey ? "Нажмите клавиши… (Esc отмена)" : "Записать свою…"}
-        </Button>
+          {#if capturingHotkey}
+            <span class="font-medium text-accent">Нажмите комбинацию (Esc — отмена)…</span>
+          {:else}
+            <span>Записать свою…</span>
+          {/if}
+        </button>
       </div>
-      {#if hotkeyWarning}
-        <p class="text-xs text-warning">{hotkeyWarning}</p>
+      {#if captureError}
+        <p class="text-xs text-danger">{captureError}</p>
       {/if}
-    </div>
-
-    <div class="space-y-2">
-      <div class="text-xs font-semibold uppercase tracking-wider text-ink-faint">Режим работы</div>
-      <div class="grid gap-2 sm:grid-cols-3">
-        {#each MODES as item (item.value)}
-          {@const active = mode === item.value}
-          <button
-            type="button"
-            disabled={locked}
-            on:click={() => (mode = item.value)}
-            class="rounded-md border p-3 text-left transition-colors {active
-              ? 'border-accent bg-surface-2 text-ink'
-              : 'border-line bg-bg text-ink-soft hover:border-ink-faint hover:text-ink'}"
-          >
-            <div class="text-sm font-semibold text-ink">{item.label}</div>
-            <div class="mt-0.5 text-xs text-ink-soft">{item.desc}</div>
-          </button>
-        {/each}
-      </div>
-    </div>
-
-    <div class="grid gap-4 sm:grid-cols-2">
-      <Select label="Звуковой отклик" bind:value={sound} options={SOUNDS} disabled={locked} />
-      <Select label="Обработка текста (LLM)" bind:value={preset} options={PRESETS} disabled={locked} />
-    </div>
-
-    {#if preset === "custom"}
-      <TextArea
-        label="Свой промпт постобработки"
-        bind:value={customPrompt}
-        rows={2}
-        placeholder="Например: перепиши в деловом стиле и исправь опечатки."
-        disabled={locked}
-      />
-    {/if}
-
-    <div class="space-y-2">
-      <div class="flex flex-col gap-2 sm:flex-row sm:items-end">
-        <div class="min-w-0 flex-1">
-          <Select label="Микрофон" bind:value={micId} options={micDevices} disabled={locked} />
-        </div>
-        <Button variant="secondary" size="sm" on:click={() => void toggleMicTest()}>
-          <Mic class="mr-1 inline h-3.5 w-3.5" />
-          {micTesting ? "Остановить тест" : "Проверить микрофон"}
-        </Button>
-      </div>
-      {#if micTesting}
-        <div class="h-2 w-full overflow-hidden rounded-full bg-surface-2">
-          <div class="h-full rounded-full bg-accent transition-all duration-75" style="width: {micLevel}%"></div>
-        </div>
-      {/if}
-    </div>
-
-    <div class="space-y-2">
-      <label for="dict-autopaste-cb" class="flex cursor-pointer items-center gap-2.5 text-sm text-ink">
-        <Checkbox
-          id="dict-autopaste-cb"
-          bind:checked={autoPaste}
-          disabled={locked}
-          ariaLabel="Автоматически вставлять текст в активное окно"
-        />
-        <span>Автоматически вставлять распознанный текст в активное окно (⌘V)</span>
-      </label>
-      <p class="pl-6 text-xs text-ink-soft">
-        Для режима удержания и автовставки нужен доступ в Настройках macOS → Конфиденциальность → Универсальный доступ.
+      <p class="text-xs text-ink-faint">
+        Сейчас выбрано:
+        <span class="ml-1 inline-flex items-center gap-1">
+          {#each hotkeyParts(hotkey) as key}
+            <kbd class="rounded border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-ink">
+              {key}
+            </kbd>
+          {/each}
+        </span>
       </p>
     </div>
 
-    <div class="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
-      <div class="flex items-center gap-3">
-        {#if mode === "hold" && window.protokolDesktop?.openAccessibilitySettings}
-          <Button variant="secondary" size="sm" on:click={() => window.protokolDesktop?.openAccessibilitySettings?.()}>
-            Универсальный доступ macOS
-          </Button>
-        {/if}
-        {#if error}
-          <span class="text-xs text-danger">{error}</span>
-        {:else if status}
-          <span class="text-xs text-accent">{status}</span>
-        {/if}
+    <div class="grid gap-4 sm:grid-cols-2">
+      <div class="space-y-1.5">
+        <span class="block text-xs font-semibold uppercase tracking-wider text-ink-faint">Режим остановки</span>
+        <Select bind:value={mode} options={MODE_OPTIONS} disabled={locked} />
       </div>
-      <Button variant="primary" size="md" disabled={saving || locked} loading={saving} on:click={() => void save()}>
-        {saving ? "Сохраняем…" : "Сохранить"}
-      </Button>
+
+      <div class="space-y-1.5">
+        <span class="block text-xs font-semibold uppercase tracking-wider text-ink-faint">Отмена записи</span>
+        <Select bind:value={cancelKey} options={CANCEL_OPTIONS} disabled={locked} />
+      </div>
+    </div>
+
+    {#if mode === "hold"}
+      <div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-bg px-3.5 py-2.5">
+        <div class="min-w-0 flex-1">
+          <div class="text-xs font-medium text-ink">Минимальное удержание (защита от случайного нажатия)</div>
+          <p class="text-[11px] text-ink-faint">
+            Короткие касания быстрее этого порога сбрасываются без распознавания.
+          </p>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <input
+            type="number"
+            min="0"
+            max="2000"
+            step="50"
+            bind:value={minHoldMs}
+            disabled={locked}
+            class="w-20 rounded border border-line bg-surface px-2 py-1 text-right text-xs tabular-nums text-ink focus:border-accent focus:outline-none"
+          />
+          <span class="text-xs text-ink-faint">мс</span>
+        </div>
+      </div>
+    {/if}
+  </Card>
+
+  <Card padding="lg" class="space-y-4">
+    <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">Микрофон, звук и тишина</h3>
+
+    <div class="space-y-2">
+      <div class="flex items-center justify-between">
+        <span class="block text-xs font-semibold uppercase tracking-wider text-ink-faint">Микрофон</span>
+        <button
+          type="button"
+          class="inline-flex items-center gap-1 text-xs text-ink-faint hover:text-ink"
+          on:click={toggleMicTest}
+        >
+          <Mic class="h-3.5 w-3.5" />
+          {testingMic ? "Остановить тест" : "Проверить микрофон"}
+        </button>
+      </div>
+      <Select bind:value={micId} options={micOptions} disabled={locked} />
+      {#if testingMic}
+        <div class="space-y-1 rounded-md border border-line bg-bg px-3 py-2">
+          <div class="flex items-center justify-between text-[11px] text-ink-soft">
+            <span>Уровень сигнала</span>
+            <span class="tabular-nums">{Math.round(micLevel * 100)}%</span>
+          </div>
+          <div class="h-2 w-full overflow-hidden rounded-full bg-surface-2">
+            <div
+              class="h-full rounded-full bg-accent transition-[width] duration-75"
+              style="width: {Math.max(4, Math.round(micLevel * 100))}%"
+            ></div>
+          </div>
+        </div>
+      {/if}
+      {#if micTestError}
+        <p class="text-xs text-danger">{micTestError}</p>
+      {/if}
+    </div>
+
+    <div class="space-y-2.5 border-t border-line pt-3">
+      <Checkbox bind:checked={vad} disabled={locked}>
+        <span class="text-sm text-ink">Вырезать тишину до распознавания (VAD)</span>
+        <span class="block text-xs text-ink-faint">
+          Убирает длинные паузы и снижает риск лишних слов на тишине.
+        </span>
+      </Checkbox>
+
+      <Checkbox bind:checked={muteOutput} disabled={locked}>
+        <span class="text-sm text-ink">Приглушать системный звук на время диктовки</span>
+        <span class="block text-xs text-ink-faint">
+          На macOS временно отключает звук, пока вы удерживаете клавишу, чтобы музыка не попадала в микрофон.
+        </span>
+      </Checkbox>
+    </div>
+
+    <div class="grid gap-4 border-t border-line pt-3 sm:grid-cols-2 sm:items-end">
+      <div class="space-y-1.5">
+        <span class="block text-xs font-semibold uppercase tracking-wider text-ink-faint">Звуковой отклик</span>
+        <Select bind:value={sound} options={SOUND_OPTIONS} disabled={locked} />
+      </div>
+
+      {#if sound !== "none"}
+        <div class="space-y-2">
+          <Checkbox bind:checked={quietHoursEnabled} disabled={locked}>
+            <span class="text-sm text-ink">Тихие часы</span>
+          </Checkbox>
+          {#if quietHoursEnabled}
+            <div class="flex items-center gap-2 text-xs text-ink-soft">
+              <Volume2 class="h-3.5 w-3.5 text-ink-faint" />
+              <span>с</span>
+              <input
+                type="time"
+                bind:value={quietHoursStart}
+                disabled={locked}
+                class="rounded border border-line bg-bg px-2 py-1 text-xs text-ink focus:border-accent focus:outline-none"
+              />
+              <span>до</span>
+              <input
+                type="time"
+                bind:value={quietHoursEnd}
+                disabled={locked}
+                class="rounded border border-line bg-bg px-2 py-1 text-xs text-ink focus:border-accent focus:outline-none"
+              />
+            </div>
+          {/if}
+        </div>
+      {/if}
     </div>
   </Card>
 
   <Card padding="lg" class="space-y-4">
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <div class="flex items-center gap-2">
-        <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">Последние диктовки</h3>
-        <span class="text-xs tabular-nums text-ink-faint">{dictations.length}</span>
-      </div>
-      {#if dictations.length > 0}
-        <Button
-          variant="danger"
-          size="sm"
-          on:click={async () => {
-            await clearDictations();
-            dictations = [];
-          }}
-        >
-          Очистить всё
-        </Button>
+    <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">Текст и автовставка</h3>
+
+    <div class="space-y-1.5">
+      <span class="block text-xs font-semibold uppercase tracking-wider text-ink-faint">Обработка текста (LLM)</span>
+      <Select bind:value={preset} options={PRESET_OPTIONS} disabled={locked} />
+    </div>
+
+    {#if preset === "custom"}
+      <label class="block space-y-1.5">
+        <span class="block text-xs font-semibold uppercase tracking-wider text-ink-faint">Свой промпт</span>
+        <textarea
+          bind:value={customPrompt}
+          rows="2"
+          disabled={locked}
+          placeholder="Например: Переведи на деловой английский, сохраняя имена."
+          class="w-full rounded-md border border-line bg-bg px-3 py-2 text-sm text-ink placeholder:text-ink-faint focus:border-accent focus:outline-none"
+        ></textarea>
+      </label>
+    {/if}
+
+    <div class="space-y-2.5 border-t border-line pt-3">
+      <Checkbox bind:checked={autoPaste} disabled={locked}>
+        <span class="text-sm text-ink">Автоматически вставлять текст в активное окно (⌘V)</span>
+      </Checkbox>
+
+      {#if autoPaste}
+        <div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-bg px-3.5 py-2">
+          <span class="text-xs text-ink-soft">Задержка перед вставкой (если фокус переключается медленно)</span>
+          <div class="flex items-center gap-1.5">
+            <input
+              type="number"
+              min="0"
+              max="1000"
+              step="10"
+              bind:value={pasteDelayMs}
+              disabled={locked}
+              class="w-20 rounded border border-line bg-surface px-2 py-1 text-right text-xs tabular-nums text-ink focus:border-accent focus:outline-none"
+            />
+            <span class="text-xs text-ink-faint">мс</span>
+          </div>
+        </div>
       {/if}
     </div>
 
-    {#if dictations.length === 0}
-      <EmptyState
-        title="Диктовок пока нет"
-        description="Зажмите выбранное сочетание клавиш в любом приложении, продиктуйте текст и отпустите."
-      />
-    {:else}
-      <ul class="divide-y divide-line">
-        {#each dictations as item (item.id)}
-          <li class="flex items-start justify-between gap-4 py-3 first:pt-1 last:pb-1">
-            <div class="min-w-0 flex-1 space-y-1">
-              <div class="flex flex-wrap items-center gap-2 text-xs text-ink-faint">
-                <span>{new Date(item.created_at).toLocaleString("ru-RU")}</span>
-                <span class="tabular-nums">{humanDuration(item.duration)}</span>
-                {#if item.preset && item.preset !== "none"}
-                  <Badge tone="neutral">{item.preset}</Badge>
-                {/if}
-              </div>
-              <p class="whitespace-pre-wrap text-sm leading-relaxed text-ink">{item.text}</p>
-            </div>
-            <div class="flex shrink-0 items-center gap-1.5">
-              <Button
-                variant="secondary"
-                size="sm"
-                on:click={async () => {
-                  await navigator.clipboard.writeText(item.text);
-                  status = "Скопировано в буфер";
-                }}
-              >
-                Копировать
-              </Button>
-              <IconButton
-                label="Удалить диктовку"
-                size="sm"
-                on:click={async () => {
-                  await deleteDictation(item.id);
-                  dictations = dictations.filter((d) => d.id !== item.id);
-                }}
-              >
-                <Trash2 class="h-3.5 w-3.5" />
-              </IconButton>
-            </div>
-          </li>
-        {/each}
-      </ul>
+    {#if state && !state.start_at_login}
+      <div class="flex items-center justify-between border-t border-line pt-3 text-xs text-ink-faint">
+        <span>Чтобы диктовка работала сразу после включения Mac, включите автозапуск.</span>
+        <button
+          type="button"
+          class="inline-flex items-center gap-1 font-medium text-accent hover:underline"
+          on:click={onOpenSettings}
+        >
+          <span>В Настройках</span>
+          <ArrowRight class="h-3.5 w-3.5" />
+        </button>
+      </div>
     {/if}
   </Card>
+
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="flex flex-wrap items-center gap-3">
+      <Button variant="primary" size="md" loading={saving} disabled={locked} on:click={save}>Сохранить</Button>
+      {#if savedNote}
+        <span class="text-xs text-accent">{savedNote}</span>
+      {/if}
+      {#if error}
+        <span class="text-xs text-danger">{error}</span>
+      {/if}
+    </div>
+
+    <button
+      type="button"
+      class="inline-flex items-center gap-1.5 text-xs font-medium text-ink-soft hover:text-ink"
+      on:click={onOpenHistory}
+    >
+      <span>Вся история диктовок</span>
+      <ArrowRight class="h-3.5 w-3.5" />
+    </button>
+  </div>
 </div>

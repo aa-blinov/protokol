@@ -60,6 +60,7 @@
     getSessions,
     getSettings,
     getUpcomingCalendar,
+    restoreDictation,
     saveFolders,
     saveSessions,
     saveTheme,
@@ -119,7 +120,71 @@
 
   let sessions: Session[] = [];
   let dictations: DictationItem[] = [];
+  let dictationQuery = "";
+  let showRawIds: Record<string, boolean> = {};
+  let undoDictation: DictationItem | null = null;
+  let undoDictationTimer: ReturnType<typeof setTimeout> | null = null;
   let historyTab: "meetings" | "dictations" = "meetings";
+
+  function formatDictationHotkey(accel: string | undefined): string {
+    const raw = (accel || "RightCmd").trim();
+    if (raw === "RightCmd") return "Правый ⌘";
+    if (raw === "RightOption") return "Правый ⌥";
+    return raw
+      .replace(/CommandOrControl\+/g, "⌘")
+      .replace(/Shift\+/g, "⇧")
+      .replace(/Alt\+/g, "⌥")
+      .replace(/Control\+/g, "⌃");
+  }
+
+  $: filteredDictations = dictationQuery.trim()
+    ? dictations.filter((item) => {
+        const q = dictationQuery.trim().toLowerCase();
+        return (
+          item.text.toLowerCase().includes(q) ||
+          (item.raw_text || "").toLowerCase().includes(q)
+        );
+      })
+    : dictations;
+
+  async function removeDictationWithUndo(item: DictationItem) {
+    await deleteDictation(item.id);
+    dictations = dictations.filter((d) => d.id !== item.id);
+    undoDictation = item;
+    if (undoDictationTimer) clearTimeout(undoDictationTimer);
+    undoDictationTimer = setTimeout(() => {
+      undoDictation = null;
+    }, 7000);
+  }
+
+  async function handleUndoDictation() {
+    if (!undoDictation) return;
+    const item = undoDictation;
+    undoDictation = null;
+    if (undoDictationTimer) clearTimeout(undoDictationTimer);
+    await restoreDictation(item);
+    await refreshDictations();
+    toast({ title: "Диктовка восстановлена", tone: "success" });
+  }
+
+  function exportDictations(format: "txt" | "json") {
+    if (dictations.length === 0) return;
+    const content =
+      format === "json"
+        ? JSON.stringify(dictations, null, 2)
+        : dictations
+            .map((d) => `[${new Date(d.created_at).toLocaleString("ru-RU")}] (${humanDuration(d.duration)})\n${d.text}`)
+            .join("\n\n---\n\n");
+    const blob = new Blob([content], {
+      type: format === "json" ? "application/json;charset=utf-8" : "text/plain;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `dictations-${new Date().toISOString().slice(0, 10)}.${format}`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
   let showOnboarding =
     typeof window !== "undefined" && window.localStorage?.getItem("protokol.onboarded") !== "1";
 
@@ -1371,7 +1436,7 @@
             <header class="border-b border-line pb-4">
               <h2 class="text-xl font-bold tracking-tight text-ink">Диктовка</h2>
               <p class="mt-1 text-sm text-ink-soft">
-                Голосовой ввод по горячей клавише поверх любых приложений и история быстрых диктовок.
+                Голосовой ввод по горячей клавише поверх любых приложений.
               </p>
             </header>
             <DictationScreen
@@ -1379,6 +1444,13 @@
               onSaved={(next) => {
                 settings = next;
               }}
+              onOpenHistory={() => {
+                settingsOpen = false;
+                view = "history";
+                historyTab = "dictations";
+                void refreshDictations();
+              }}
+              onOpenSettings={openSettings}
             />
           </section>
         {:else if view === "vocabulary"}
@@ -1528,6 +1600,12 @@
                 {#if selectedFolder === "__trash__" && trashedSessions.length > 0}
                   <Button variant="danger" size="sm" on:click={emptyTrash}>Очистить корзину</Button>
                 {:else if historyTab === "dictations" && dictations.length > 0}
+                  <Button variant="secondary" size="sm" on:click={() => exportDictations("txt")}>
+                    Экспорт .txt
+                  </Button>
+                  <Button variant="secondary" size="sm" on:click={() => exportDictations("json")}>
+                    JSON
+                  </Button>
                   <Button
                     variant="danger"
                     size="sm"
@@ -1569,50 +1647,88 @@
             {/if}
 
             {#if historyTab === "dictations" && selectedFolder !== "__trash__"}
+              {#if undoDictation}
+                <div class="flex items-center justify-between gap-3 rounded-md border border-accent/40 bg-accent/10 px-4 py-2.5 text-sm">
+                  <span class="text-ink">Диктовка удалена</span>
+                  <Button variant="secondary" size="sm" on:click={handleUndoDictation}>Отменить</Button>
+                </div>
+              {/if}
+
               {#if dictations.length === 0}
                 <EmptyState
                   title="Диктовок пока нет"
-                  description="Нажмите ⌘⇧Space в любом приложении, чтобы продиктовать текст."
+                  description="Нажмите {formatDictationHotkey(settings?.dictation_hotkey)} в любом приложении, чтобы продиктовать текст."
                 />
               {:else}
-                <ul class="divide-y divide-line rounded-md border border-line bg-surface">
-                  {#each dictations as item (item.id)}
-                    <li class="flex items-start justify-between gap-4 p-4">
-                      <div class="min-w-0 flex-1 space-y-1">
-                        <div class="flex flex-wrap items-center gap-2 text-xs text-ink-faint">
-                          <span>{new Date(item.created_at).toLocaleString("ru-RU")}</span>
-                          <span class="tabular-nums">{humanDuration(item.duration)}</span>
-                          {#if item.preset && item.preset !== "none"}
-                            <Badge tone="neutral">{item.preset}</Badge>
-                          {/if}
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <input
+                    type="search"
+                    bind:value={dictationQuery}
+                    placeholder="Поиск по диктовкам…"
+                    class="w-full max-w-sm rounded-md border border-line bg-surface px-3 py-1.5 text-sm text-ink placeholder:text-ink-faint focus:border-accent focus:outline-none"
+                  />
+                  <span class="text-xs tabular-nums text-ink-faint">
+                    Показано {filteredDictations.length} из {dictations.length}
+                  </span>
+                </div>
+
+                {#if filteredDictations.length === 0}
+                  <EmptyState
+                    title="Ничего не найдено"
+                    description="Попробуйте другой запрос для поиска по диктовкам."
+                  />
+                {:else}
+                  <ul class="divide-y divide-line rounded-md border border-line bg-surface">
+                    {#each filteredDictations as item (item.id)}
+                      {@const hasRawDiff = Boolean(item.raw_text && item.raw_text !== item.text)}
+                      {@const showingRaw = Boolean(showRawIds[item.id])}
+                      <li class="flex items-start justify-between gap-4 p-4">
+                        <div class="min-w-0 flex-1 space-y-1.5">
+                          <div class="flex flex-wrap items-center gap-2 text-xs text-ink-faint">
+                            <span>{new Date(item.created_at).toLocaleString("ru-RU")}</span>
+                            <span class="tabular-nums">{humanDuration(item.duration)}</span>
+                            {#if item.preset && item.preset !== "none"}
+                              <Badge tone="neutral">{item.preset}</Badge>
+                            {/if}
+                            {#if hasRawDiff}
+                              <button
+                                type="button"
+                                class="rounded border border-line px-1.5 py-0.5 text-[11px] text-ink-soft hover:border-accent/50 hover:text-ink"
+                                on:click={() => {
+                                  showRawIds = { ...showRawIds, [item.id]: !showingRaw };
+                                }}
+                              >
+                                {showingRaw ? "Показать итог" : "Как сказано"}
+                              </button>
+                            {/if}
+                          </div>
+                          <p class="whitespace-pre-wrap text-sm leading-relaxed text-ink">
+                            {showingRaw ? item.raw_text : item.text}
+                          </p>
                         </div>
-                        <p class="whitespace-pre-wrap text-sm leading-relaxed text-ink">{item.text}</p>
-                      </div>
-                      <div class="flex shrink-0 items-center gap-1.5">
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          on:click={async () => {
-                            await navigator.clipboard.writeText(item.text);
-                            toast({ title: "Скопировано", tone: "success" });
-                          }}
-                        >
-                          Копировать
-                        </Button>
-                        <IconButton
-                          label="Удалить диктовку"
-                          size="sm"
-                          on:click={async () => {
-                            await deleteDictation(item.id);
-                            dictations = dictations.filter((d) => d.id !== item.id);
-                          }}
-                        >
-                          <Trash2 class="h-3.5 w-3.5" />
-                        </IconButton>
-                      </div>
-                    </li>
-                  {/each}
-                </ul>
+                        <div class="flex shrink-0 items-center gap-1.5">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            on:click={async () => {
+                              await navigator.clipboard.writeText(showingRaw ? item.raw_text || item.text : item.text);
+                              toast({ title: "Скопировано", tone: "success" });
+                            }}
+                          >
+                            Копировать
+                          </Button>
+                          <IconButton
+                            label="Удалить диктовку"
+                            size="sm"
+                            on:click={() => removeDictationWithUndo(item)}
+                          >
+                            <Trash2 class="h-3.5 w-3.5" />
+                          </IconButton>
+                        </div>
+                      </li>
+                    {/each}
+                  </ul>
+                {/if}
               {/if}
             {:else}
 

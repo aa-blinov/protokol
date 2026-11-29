@@ -223,6 +223,14 @@ def _settings_state() -> schemas.SettingsState:
         dictation_sound=settings.current_dictation_sound(),
         dictation_mic_id=settings.current_dictation_mic_id(),
         dictation_custom_prompt=settings.current_dictation_custom_prompt().replace("\\n", "\n"),
+        dictation_vad=settings.dictation_vad(),
+        dictation_mute_output=settings.dictation_mute_output(),
+        dictation_min_hold_ms=settings.dictation_min_hold_ms(),
+        dictation_cancel_key=settings.dictation_cancel_key(),
+        dictation_quiet_hours_enabled=settings.dictation_quiet_hours_enabled(),
+        dictation_quiet_hours_start=settings.dictation_quiet_hours_start(),
+        dictation_quiet_hours_end=settings.dictation_quiet_hours_end(),
+        dictation_paste_delay_ms=settings.dictation_paste_delay_ms(),
         start_at_login=settings.start_at_login(),
         policy=_policy_state(),
     )
@@ -517,6 +525,22 @@ def update_settings(request: schemas.SettingsUpdate) -> schemas.SettingsResult:
         settings.save_dictation_mic_id(request.dictation_mic_id)
     if request.dictation_custom_prompt is not None:
         settings.save_dictation_custom_prompt(request.dictation_custom_prompt)
+    if request.dictation_vad is not None:
+        settings.save_dictation_vad(request.dictation_vad)
+    if request.dictation_mute_output is not None:
+        settings.save_dictation_mute_output(request.dictation_mute_output)
+    if request.dictation_min_hold_ms is not None:
+        settings.save_dictation_min_hold_ms(request.dictation_min_hold_ms)
+    if request.dictation_cancel_key is not None:
+        settings.save_dictation_cancel_key(request.dictation_cancel_key)
+    if request.dictation_quiet_hours_enabled is not None:
+        settings.save_dictation_quiet_hours_enabled(request.dictation_quiet_hours_enabled)
+    if request.dictation_quiet_hours_start is not None:
+        settings.save_dictation_quiet_hours_start(request.dictation_quiet_hours_start)
+    if request.dictation_quiet_hours_end is not None:
+        settings.save_dictation_quiet_hours_end(request.dictation_quiet_hours_end)
+    if request.dictation_paste_delay_ms is not None:
+        settings.save_dictation_paste_delay_ms(request.dictation_paste_delay_ms)
     if request.start_at_login is not None:
         settings.save_start_at_login(request.start_at_login)
     detail = "Сохранено" if not key else "Ключ проверен и сохранён"
@@ -1055,8 +1079,46 @@ def _record_dictation(text: str, raw_text: str, duration: float, preset: str) ->
     with _dictations_lock:
         items = _read_dictations()
         items.insert(0, entry)
-        storage.write_private(_dictations_path(), json.dumps(items[:50], ensure_ascii=False, indent=2) + "\n")
+        storage.write_private(_dictations_path(), json.dumps(items[:1000], ensure_ascii=False, indent=2) + "\n")
     return entry
+
+
+def _merge_intervals(intervals: list[tuple[int, int]], total_len: int, pad: int) -> list[tuple[int, int]]:
+    merged: list[tuple[int, int]] = []
+    for start, end in sorted(intervals):
+        s = max(0, start - pad)
+        e = min(total_len, end + pad)
+        if e <= s:
+            continue
+        if merged and s <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], e))
+        else:
+            merged.append((s, e))
+    return merged
+
+
+def _trim_dictation_vad(samples: np.ndarray) -> np.ndarray:
+    """Keep only speech regions so silence does not trigger ASR hallucinations."""
+    if len(samples) == 0:
+        return samples
+    pad = int(0.15 * TARGET_SAMPLE_RATE)
+    diarizer = get_diarizer()
+    if diarizer is not None:
+        segments = diarizer.speech_segments(samples)
+        intervals = [(int(s * TARGET_SAMPLE_RATE), int(e * TARGET_SAMPLE_RATE)) for s, e in segments]
+    else:
+        frame = int(0.03 * TARGET_SAMPLE_RATE)
+        if len(samples) < frame:
+            return samples
+        n_frames = len(samples) // frame
+        rms = np.sqrt(np.mean(samples[: n_frames * frame].reshape(n_frames, frame).astype(np.float32) ** 2, axis=1))
+        noise_floor = float(np.percentile(rms, 20)) if len(rms) > 0 else 0.0
+        threshold = max(180.0, noise_floor * 2.5)
+        intervals = [(i * frame, (i + 1) * frame) for i, val in enumerate(rms) if val >= threshold]
+    merged = _merge_intervals(intervals, len(samples), pad)
+    if not merged:
+        return np.empty(0, dtype=samples.dtype)
+    return np.concatenate([samples[s:e] for s, e in merged])
 
 
 def _apply_dictation_preset(raw_text: str, preset: str) -> str:
@@ -1101,12 +1163,27 @@ def dictate_audio(audio: UploadFile = File(...), preset: str = Form(default=""))
     if not data:
         raise HTTPException(400, "Пустая запись диктовки.")
     suffix = Path(audio.filename or "dictation.webm").suffix or ".webm"
+    chosen_preset = preset.strip().lower() or settings.current_dictation_preset()
     try:
-        raw_text, duration = get_stt().transcribe(data, suffix)
+        stt_engine = get_stt()
+        if settings.dictation_vad():
+            samples = stt_engine.decode(data)
+            duration = len(samples) / TARGET_SAMPLE_RATE
+            speech = _trim_dictation_vad(samples)
+            if len(speech) < int(0.1 * TARGET_SAMPLE_RATE):
+                return {
+                    "text": "",
+                    "raw_text": "",
+                    "duration": round(duration, 2),
+                    "preset": chosen_preset,
+                    "id": None,
+                }
+            raw_text = stt_engine.transcribe_samples(speech)
+        else:
+            raw_text, duration = stt_engine.transcribe(data, suffix)
     except ValueError as error:
         raise HTTPException(400, str(error)) from error
     raw_clean = raw_text.strip()
-    chosen_preset = preset.strip().lower() or settings.current_dictation_preset()
     final_text = _apply_dictation_preset(raw_clean, chosen_preset)
     saved = _record_dictation(final_text, raw_clean, duration, chosen_preset)
     return {
@@ -1121,6 +1198,28 @@ def dictate_audio(audio: UploadFile = File(...), preset: str = Form(default=""))
 @app.get("/api/dictations")
 def list_dictations() -> dict:
     return {"items": _read_dictations()}
+
+
+@app.post("/api/dictations/restore")
+def restore_dictation(entry: dict) -> dict:
+    item_id = str(entry.get("id") or "").strip()
+    text = str(entry.get("text") or "").strip()
+    if not item_id or not text:
+        raise HTTPException(400, "Некорректная запись для восстановления.")
+    restored = {
+        "id": item_id,
+        "created_at": str(entry.get("created_at") or datetime.now(timezone.utc).isoformat()),
+        "duration": float(entry.get("duration") or 0.0),
+        "text": text,
+        "raw_text": str(entry.get("raw_text") or text),
+        "preset": str(entry.get("preset") or "none"),
+    }
+    with _dictations_lock:
+        items = [item for item in _read_dictations() if item.get("id") != item_id]
+        items.append(restored)
+        items.sort(key=lambda item: str(item.get("created_at") or ""), reverse=True)
+        storage.write_private(_dictations_path(), json.dumps(items[:1000], ensure_ascii=False, indent=2) + "\n")
+    return {"ok": True, "item": restored}
 
 
 @app.delete("/api/dictations/{item_id}")
