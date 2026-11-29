@@ -11,6 +11,11 @@ contextBridge.exposeInMainWorld("protokolDesktop", {
     ipcRenderer.on("dictation-toggle", handler);
     return () => ipcRenderer.removeListener("dictation-toggle", handler);
   },
+  onDictationUpdated: (callback) => {
+    const handler = () => callback();
+    ipcRenderer.on("dictation-updated", handler);
+    return () => ipcRenderer.removeListener("dictation-updated", handler);
+  },
   onTrayAction: (callback) => {
     const handler = (_event, action) => callback(action);
     ipcRenderer.on("tray-action", handler);

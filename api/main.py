@@ -15,6 +15,7 @@ import re
 import sys
 import time
 import tomllib
+import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import Event, Lock
@@ -216,6 +217,9 @@ def _settings_state() -> schemas.SettingsState:
         mcp_allow_write=settings.mcp_allow_write(),
         dictation_hotkey=settings.current_dictation_hotkey(),
         dictation_auto_paste=settings.dictation_auto_paste(),
+        dictation_mode=settings.current_dictation_mode(),
+        dictation_preset=settings.current_dictation_preset(),
+        start_at_login=settings.start_at_login(),
         policy=_policy_state(),
     )
 
@@ -499,6 +503,12 @@ def update_settings(request: schemas.SettingsUpdate) -> schemas.SettingsResult:
         settings.save_dictation_hotkey(request.dictation_hotkey)
     if request.dictation_auto_paste is not None:
         settings.save_dictation_auto_paste(request.dictation_auto_paste)
+    if request.dictation_mode is not None:
+        settings.save_dictation_mode(request.dictation_mode)
+    if request.dictation_preset is not None:
+        settings.save_dictation_preset(request.dictation_preset)
+    if request.start_at_login is not None:
+        settings.save_start_at_login(request.start_at_login)
     detail = "Сохранено" if not key else "Ключ проверен и сохранён"
     return schemas.SettingsResult(ok=True, detail=detail, settings=_settings_state())
 
@@ -998,18 +1008,122 @@ def delete_local_model(model_id: str) -> dict:
     return {"freed": freed}
 
 
+_DICTATION_PRESETS: dict[str, str] = {
+    "clean": "Исправь опечатки, пунктуацию и расставь абзацы. Сохраняй точный смысл и не добавляй ничего от себя. Верни только готовый текст.",
+    "message": "Оформи диктовку как короткое, вежливое и чёткое сообщение для рабочего чата или письма. Верни только готовый текст.",
+    "task": "Преврати диктовку в чёткую формулировку задачи: заголовок и короткий список пунктов, если их несколько. Верни только готовый текст.",
+}
+_dictations_lock = Lock()
+
+
+def _dictations_path() -> Path:
+    return _sessions_path().with_name("dictation_history.json")
+
+
+def _read_dictations() -> list[dict]:
+    path = _dictations_path()
+    if not path.is_file():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return [item for item in data if isinstance(item, dict)] if isinstance(data, list) else []
+    except (json.JSONDecodeError, OSError):
+        return []
+
+
+def _record_dictation(text: str, raw_text: str, duration: float, preset: str) -> dict | None:
+    if not text:
+        return None
+    entry = {
+        "id": uuid.uuid4().hex[:12],
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "duration": round(duration, 2),
+        "text": text,
+        "raw_text": raw_text,
+        "preset": preset,
+    }
+    with _dictations_lock:
+        items = _read_dictations()
+        items.insert(0, entry)
+        storage.write_private(_dictations_path(), json.dumps(items[:50], ensure_ascii=False, indent=2) + "\n")
+    return entry
+
+
+def _apply_dictation_preset(raw_text: str, preset: str) -> str:
+    instruction = _DICTATION_PRESETS.get(preset)
+    if not instruction or not raw_text.strip():
+        return raw_text
+    key = settings.current_key()
+    base_url = settings.current_base_url()
+    if not key and not llm.is_local_url(base_url):
+        return raw_text
+    try:
+        if settings.mask_pii():
+            spans = detect_spans(raw_text)
+            masked = masking.mask(raw_text, spans)
+            system = f"{llm.SAFETY_PREFIX}\n{instruction}"
+            res = LlmClient(key, base_url).complete(
+                masked.text,
+                model=settings.current_model(),
+                system=system,
+                max_tokens=1024,
+            )
+            return masking.unmask(res.text, masked.entity_map).strip() or raw_text
+        res = LlmClient(key, base_url).complete(
+            raw_text,
+            model=settings.current_model(),
+            system=instruction,
+            max_tokens=1024,
+        )
+        return res.text.strip() or raw_text
+    except Exception:
+        log.exception("dictation preset failed; falling back to raw text")
+        return raw_text
+
+
 @app.post("/api/dictate")
-async def dictate_audio(audio: UploadFile = File(...)) -> dict:
-    """Fast local speech-to-text for global hotkey dictation (no LLM, no session saved)."""
-    data = await audio.read()
+def dictate_audio(audio: UploadFile = File(...), preset: str = Form(default="")) -> dict:
+    """Fast local speech-to-text for global hotkey dictation (runs in threadpool, non-blocking)."""
+    data = audio.file.read()
     if not data:
         raise HTTPException(400, "Пустая запись диктовки.")
     suffix = Path(audio.filename or "dictation.webm").suffix or ".webm"
     try:
-        text, duration = get_stt().transcribe(data, suffix)
+        raw_text, duration = get_stt().transcribe(data, suffix)
     except ValueError as error:
         raise HTTPException(400, str(error)) from error
-    return {"text": text.strip(), "duration": round(duration, 2)}
+    raw_clean = raw_text.strip()
+    chosen_preset = preset.strip().lower() or settings.current_dictation_preset()
+    final_text = _apply_dictation_preset(raw_clean, chosen_preset)
+    saved = _record_dictation(final_text, raw_clean, duration, chosen_preset)
+    return {
+        "text": final_text,
+        "raw_text": raw_clean,
+        "duration": round(duration, 2),
+        "preset": chosen_preset,
+        "id": saved["id"] if saved else None,
+    }
+
+
+@app.get("/api/dictations")
+def list_dictations() -> dict:
+    return {"items": _read_dictations()}
+
+
+@app.delete("/api/dictations/{item_id}")
+def delete_dictation(item_id: str) -> dict:
+    with _dictations_lock:
+        items = _read_dictations()
+        kept = [item for item in items if item.get("id") != item_id]
+        storage.write_private(_dictations_path(), json.dumps(kept, ensure_ascii=False, indent=2) + "\n")
+    return {"ok": True}
+
+
+@app.delete("/api/dictations")
+def clear_dictations() -> dict:
+    with _dictations_lock:
+        storage.write_private(_dictations_path(), "[]\n")
+    return {"ok": True}
 
 
 @app.get("/api/health")

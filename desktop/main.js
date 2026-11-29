@@ -140,6 +140,18 @@ function registerDictationHotkey(nextHotkey) {
   updateTrayMenu();
 }
 
+function applyStartAtLogin(enabled) {
+  if (process.platform !== "darwin" && process.platform !== "win32") return;
+  try {
+    app.setLoginItemSettings({
+      openAtLogin: Boolean(enabled),
+      openAsHidden: true,
+    });
+  } catch {
+    /* ignore in dev/sandboxed runs */
+  }
+}
+
 function syncDictationFromSidecar(port) {
   http
     .get({ host: "127.0.0.1", port, path: "/api/settings", timeout: 3000 }, (res) => {
@@ -152,6 +164,9 @@ function syncDictationFromSidecar(port) {
           const parsed = JSON.parse(body);
           if (parsed?.dictation_hotkey) registerDictationHotkey(parsed.dictation_hotkey);
           if (typeof parsed?.dictation_auto_paste === "boolean") dictationAutoPaste = parsed.dictation_auto_paste;
+          if (typeof parsed?.start_at_login === "boolean" && app.isPackaged) {
+            applyStartAtLogin(parsed.start_at_login);
+          }
         } catch {
           registerDictationHotkey(dictationHotkey);
         }
@@ -447,12 +462,16 @@ app.whenReady().then(() => {
     if (cfg && typeof cfg.autoPaste === "boolean") {
       dictationAutoPaste = cfg.autoPaste;
     }
+    if (cfg && typeof cfg.startAtLogin === "boolean") {
+      applyStartAtLogin(cfg.startAtLogin);
+    }
   });
 
   ipcMain.handle("dictation-deliver", (_event, text) => {
     const clean = String(text || "").trim();
     if (!clean) return { copied: false, pasted: false };
     clipboard.writeText(clean);
+    mainWindow?.webContents.send("dictation-updated");
     if (!dictationAutoPaste || process.platform !== "darwin") {
       return { copied: true, pasted: false };
     }

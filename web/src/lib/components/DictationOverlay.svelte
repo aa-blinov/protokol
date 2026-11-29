@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Mic, Square, X } from "lucide-svelte";
   import { onDestroy, onMount } from "svelte";
-  import { dictateAudio } from "../../api";
+  import { dictateAudio, getSettings } from "../../api";
 
   type Phase = "idle" | "recording" | "transcribing" | "done" | "error";
 
@@ -9,9 +9,11 @@
   let seconds = 0;
   let statusText = "";
   let timer: ReturnType<typeof setInterval> | null = null;
+  let silenceTimer: ReturnType<typeof setInterval> | null = null;
   let hideTimer: ReturnType<typeof setTimeout> | null = null;
   let recorder: MediaRecorder | null = null;
   let stream: MediaStream | null = null;
+  let audioCtx: AudioContext | null = null;
   let chunks: Blob[] = [];
   let unsubToggle: (() => void) | null = null;
 
@@ -20,6 +22,10 @@
       clearInterval(timer);
       timer = null;
     }
+    if (silenceTimer) {
+      clearInterval(silenceTimer);
+      silenceTimer = null;
+    }
     if (hideTimer) {
       clearTimeout(hideTimer);
       hideTimer = null;
@@ -27,6 +33,10 @@
   }
 
   function releaseMic() {
+    if (audioCtx) {
+      void audioCtx.close().catch(() => {});
+      audioCtx = null;
+    }
     if (stream) {
       for (const track of stream.getTracks()) track.stop();
       stream = null;
@@ -67,6 +77,40 @@
       timer = setInterval(() => {
         seconds += 1;
       }, 1000);
+
+      const cfg = await getSettings().catch(() => null);
+      if (cfg?.dictation_mode === "silence" && stream) {
+        try {
+          audioCtx = new AudioContext();
+          const source = audioCtx.createMediaStreamSource(stream);
+          const analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 1024;
+          source.connect(analyser);
+          const buf = new Uint8Array(analyser.fftSize);
+          let heardSpeech = false;
+          let silentSince = 0;
+          const startedAt = Date.now();
+          silenceTimer = setInterval(() => {
+            if (phase !== "recording") return;
+            analyser.getByteTimeDomainData(buf);
+            let sum = 0;
+            for (let i = 0; i < buf.length; i += 1) {
+              const v = (buf[i] - 128) / 128;
+              sum += v * v;
+            }
+            const rms = Math.sqrt(sum / buf.length);
+            if (rms > 0.025) {
+              heardSpeech = true;
+              silentSince = 0;
+            } else if (heardSpeech || Date.now() - startedAt > 2500) {
+              if (!silentSince) silentSince = Date.now();
+              if (Date.now() - silentSince >= 1600) stopRecording();
+            }
+          }, 150);
+        } catch {
+          /* fallback to manual stop if AudioContext unavailable */
+        }
+      }
     } catch (e) {
       releaseMic();
       phase = "error";

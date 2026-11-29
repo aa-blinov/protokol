@@ -249,6 +249,22 @@ THEME_ENV = "UI_THEME"
 STT_MODEL_ENV = "STT_MODEL"
 DICTATION_HOTKEY_ENV = "DICTATION_HOTKEY"
 DICTATION_PASTE_ENV = "DICTATION_AUTO_PASTE"
+DICTATION_MODE_ENV = "DICTATION_MODE"
+DICTATION_PRESET_ENV = "DICTATION_PRESET"
+START_AT_LOGIN_ENV = "START_AT_LOGIN"
+
+
+def _save_env_value(env_name: str, value: str) -> None:
+    path = settings_path()
+    kept: list[str] = []
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            stripped = line.strip()
+            if stripped and not stripped.startswith("#") and stripped.partition("=")[0].strip() != env_name:
+                kept.append(stripped)
+    kept.append(f"{env_name}={value}")
+    os.environ[env_name] = value
+    write_private(path, "\n".join(kept) + "\n")
 
 
 def current_dictation_hotkey() -> str:
@@ -257,16 +273,7 @@ def current_dictation_hotkey() -> str:
 
 def save_dictation_hotkey(hotkey: str) -> None:
     clean = (hotkey or "CommandOrControl+Shift+Space").strip() or "CommandOrControl+Shift+Space"
-    path = settings_path()
-    kept: list[str] = []
-    if path.is_file():
-        for line in path.read_text(encoding="utf-8").splitlines():
-            stripped = line.strip()
-            if stripped and not stripped.startswith("#") and stripped.partition("=")[0].strip() != DICTATION_HOTKEY_ENV:
-                kept.append(stripped)
-    kept.append(f"{DICTATION_HOTKEY_ENV}={clean}")
-    os.environ[DICTATION_HOTKEY_ENV] = clean
-    write_private(path, "\n".join(kept) + "\n")
+    _save_env_value(DICTATION_HOTKEY_ENV, clean)
 
 
 def dictation_auto_paste() -> bool:
@@ -275,17 +282,36 @@ def dictation_auto_paste() -> bool:
 
 
 def save_dictation_auto_paste(enabled: bool) -> None:
-    val = "1" if enabled else "0"
-    path = settings_path()
-    kept: list[str] = []
-    if path.is_file():
-        for line in path.read_text(encoding="utf-8").splitlines():
-            stripped = line.strip()
-            if stripped and not stripped.startswith("#") and stripped.partition("=")[0].strip() != DICTATION_PASTE_ENV:
-                kept.append(stripped)
-    kept.append(f"{DICTATION_PASTE_ENV}={val}")
-    os.environ[DICTATION_PASTE_ENV] = val
-    write_private(path, "\n".join(kept) + "\n")
+    _save_env_value(DICTATION_PASTE_ENV, "1" if enabled else "0")
+
+
+def current_dictation_mode() -> str:
+    val = (os.getenv(DICTATION_MODE_ENV, "toggle") or "toggle").strip().lower()
+    return val if val in ("toggle", "silence") else "toggle"
+
+
+def save_dictation_mode(mode: str) -> None:
+    clean = mode if mode in ("toggle", "silence") else "toggle"
+    _save_env_value(DICTATION_MODE_ENV, clean)
+
+
+def current_dictation_preset() -> str:
+    val = (os.getenv(DICTATION_PRESET_ENV, "none") or "none").strip().lower()
+    return val if val in ("none", "clean", "message", "task") else "none"
+
+
+def save_dictation_preset(preset: str) -> None:
+    clean = preset if preset in ("none", "clean", "message", "task") else "none"
+    _save_env_value(DICTATION_PRESET_ENV, clean)
+
+
+def start_at_login() -> bool:
+    raw = os.getenv(START_AT_LOGIN_ENV, "0").strip().lower()
+    return raw in ("1", "true", "yes", "on")
+
+
+def save_start_at_login(enabled: bool) -> None:
+    _save_env_value(START_AT_LOGIN_ENV, "1" if enabled else "0")
 
 
 def current_stt_model() -> str:

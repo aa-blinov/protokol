@@ -49,8 +49,11 @@
   import {
     analyseAudio,
     askMeetings,
+    clearDictations,
+    deleteDictation,
     estimateCost,
     getAppUpdate,
+    getDictations,
     getFolders,
     getLocalModels,
     getS3,
@@ -68,6 +71,7 @@
     type AppUpdateInfo,
     type AskResponse,
     type CalendarEvent,
+    type DictationItem,
     type EstimateResult,
     type LocalModelsState,
     type MeetingNote,
@@ -112,6 +116,8 @@
     typeof window !== "undefined" && new URLSearchParams(window.location.search).get("dictation_overlay") === "1";
 
   let sessions: Session[] = [];
+  let dictations: DictationItem[] = [];
+  let historyTab: "meetings" | "dictations" = "meetings";
   let current: Session | null = null;
   let view: View = "empty";
   let busy: Busy = "none";
@@ -754,7 +760,18 @@
 
   let unsubSystemTheme: (() => void) | undefined;
 
+  async function refreshDictations() {
+    dictations = await getDictations().catch(() => []);
+  }
+
+  let unsubDictation: (() => void) | undefined;
+
   onMount(async () => {
+    if (isDictationOverlay) return;
+    void refreshDictations();
+    unsubDictation = window.protokolDesktop?.onDictationUpdated?.(() => {
+      void refreshDictations();
+    });
     if (typeof window !== "undefined" && window.matchMedia) {
       const mq = window.matchMedia("(prefers-color-scheme: dark)");
       const onMqChange = (e: MediaQueryListEvent) => {
@@ -817,6 +834,7 @@
     unsubTray?.();
     unsubCall?.();
     unsubSystemTheme?.();
+    unsubDictation?.();
   });
 
   async function pushToS3() {
@@ -1441,6 +1459,17 @@
               <div class="flex items-center gap-3">
                 {#if selectedFolder === "__trash__" && trashedSessions.length > 0}
                   <Button variant="danger" size="sm" on:click={emptyTrash}>Очистить корзину</Button>
+                {:else if historyTab === "dictations" && dictations.length > 0}
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    on:click={async () => {
+                      await clearDictations();
+                      dictations = [];
+                    }}
+                  >
+                    Очистить диктовки
+                  </Button>
                 {:else if activeSessions.length > 0}
                   <span class="text-xs tabular-nums text-ink-faint">
                     {activeSessions.length} {pluralRu(activeSessions.length, "запись", "записи", "записей")}
@@ -1448,6 +1477,76 @@
                 {/if}
               </div>
             </header>
+
+            {#if selectedFolder !== "__trash__"}
+              <div class="flex flex-wrap items-center gap-1.5">
+                <FilterChip
+                  class="!text-xs py-1"
+                  active={historyTab === "meetings"}
+                  on:click={() => (historyTab = "meetings")}
+                >
+                  Встречи ({activeSessions.length})
+                </FilterChip>
+                <FilterChip
+                  class="!text-xs py-1"
+                  active={historyTab === "dictations"}
+                  on:click={() => {
+                    historyTab = "dictations";
+                    void refreshDictations();
+                  }}
+                >
+                  Диктовки ({dictations.length})
+                </FilterChip>
+              </div>
+            {/if}
+
+            {#if historyTab === "dictations" && selectedFolder !== "__trash__"}
+              {#if dictations.length === 0}
+                <EmptyState
+                  title="Диктовок пока нет"
+                  description="Нажмите ⌘⇧Space в любом приложении, чтобы продиктовать текст."
+                />
+              {:else}
+                <ul class="divide-y divide-line rounded-md border border-line bg-surface">
+                  {#each dictations as item (item.id)}
+                    <li class="flex items-start justify-between gap-4 p-4">
+                      <div class="min-w-0 flex-1 space-y-1">
+                        <div class="flex flex-wrap items-center gap-2 text-xs text-ink-faint">
+                          <span>{new Date(item.created_at).toLocaleString("ru-RU")}</span>
+                          <span class="tabular-nums">{humanDuration(item.duration)}</span>
+                          {#if item.preset && item.preset !== "none"}
+                            <Badge tone="neutral">{item.preset}</Badge>
+                          {/if}
+                        </div>
+                        <p class="whitespace-pre-wrap text-sm leading-relaxed text-ink">{item.text}</p>
+                      </div>
+                      <div class="flex shrink-0 items-center gap-1.5">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          on:click={async () => {
+                            await navigator.clipboard.writeText(item.text);
+                            toast({ title: "Скопировано", tone: "success" });
+                          }}
+                        >
+                          Копировать
+                        </Button>
+                        <IconButton
+                          label="Удалить диктовку"
+                          size="sm"
+                          on:click={async () => {
+                            await deleteDictation(item.id);
+                            dictations = dictations.filter((d) => d.id !== item.id);
+                          }}
+                        >
+                          <Trash2 class="h-3.5 w-3.5" />
+                        </IconButton>
+                      </div>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+            {:else}
 
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-2">
@@ -1719,6 +1818,7 @@
                   </li>
                 {/each}
               </ul>
+            {/if}
             {/if}
           </section>
         {:else if showReview && current && settings}

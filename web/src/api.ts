@@ -6,9 +6,10 @@ declare global {
       setRecording: (active: boolean) => void;
       setDictationState?: (active: boolean) => void;
       hideDictationOverlay?: () => void;
-      setDictationConfig?: (cfg: { hotkey?: string; autoPaste?: boolean }) => void;
+      setDictationConfig?: (cfg: { hotkey?: string; autoPaste?: boolean; startAtLogin?: boolean }) => void;
       deliverDictation?: (text: string) => Promise<{ copied: boolean; pasted: boolean }>;
       onDictationToggle?: (callback: () => void) => () => void;
+      onDictationUpdated?: (callback: () => void) => () => void;
       onTrayAction: (callback: (action: "start" | "stop") => void) => () => void;
       onCallDetected?: (callback: (appName: string) => void) => () => void;
       onCallEnded?: (callback: (appName: string) => void) => () => void;
@@ -335,6 +336,12 @@ export interface SettingsState {
   dictation_hotkey?: string;
   /** Auto-paste dictated text into the active window. */
   dictation_auto_paste?: boolean;
+  /** Dictation stop mode: toggle or silence. */
+  dictation_mode?: "toggle" | "silence";
+  /** Optional LLM post-processing preset for dictation. */
+  dictation_preset?: "none" | "clean" | "message" | "task";
+  /** Launch app at login. */
+  start_at_login?: boolean;
   /** What the organisation fixed on this Mac, if it deployed a policy. */
   policy: PolicyState;
 }
@@ -411,6 +418,9 @@ export async function saveSettings(
   mcpAllowWrite: boolean | null = null,
   dictationHotkey: string | null = null,
   dictationAutoPaste: boolean | null = null,
+  dictationMode: string | null = null,
+  dictationPreset: string | null = null,
+  startAtLogin: boolean | null = null,
 ): Promise<SettingsResult> {
   const response = await request("/api/settings", {
     method: "POST",
@@ -428,6 +438,9 @@ export async function saveSettings(
       ...(mcpAllowWrite !== null ? { mcp_allow_write: mcpAllowWrite } : {}),
       ...(dictationHotkey !== null ? { dictation_hotkey: dictationHotkey } : {}),
       ...(dictationAutoPaste !== null ? { dictation_auto_paste: dictationAutoPaste } : {}),
+      ...(dictationMode !== null ? { dictation_mode: dictationMode } : {}),
+      ...(dictationPreset !== null ? { dictation_preset: dictationPreset } : {}),
+      ...(startAtLogin !== null ? { start_at_login: startAtLogin } : {}),
     }),
   });
   if (!response.ok) await toError(response);
@@ -543,6 +556,32 @@ export async function dictateAudio(audio: Blob): Promise<{ text: string; duratio
   const response = await request("/api/dictate", { method: "POST", body: form });
   if (!response.ok) await toError(response);
   return response.json();
+}
+
+export interface DictationItem {
+  id: string;
+  created_at: string;
+  duration: number;
+  text: string;
+  raw_text?: string;
+  preset?: string;
+}
+
+export async function getDictations(): Promise<DictationItem[]> {
+  const response = await request("/api/dictations");
+  if (!response.ok) await toError(response);
+  const body = await response.json();
+  return Array.isArray(body?.items) ? body.items : [];
+}
+
+export async function deleteDictation(id: string): Promise<void> {
+  const response = await request(`/api/dictations/${encodeURIComponent(id)}`, { method: "DELETE" });
+  if (!response.ok) await toError(response);
+}
+
+export async function clearDictations(): Promise<void> {
+  const response = await request("/api/dictations", { method: "DELETE" });
+  if (!response.ok) await toError(response);
 }
 
 export async function getHealth(): Promise<HealthState> {

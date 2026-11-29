@@ -56,12 +56,27 @@
   let mcpAllowWrite = initialState?.mcp_allow_write ?? false;
   let dictationHotkey = initialState?.dictation_hotkey ?? "CommandOrControl+Shift+Space";
   let dictationAutoPaste = initialState?.dictation_auto_paste ?? true;
+  let dictationMode = initialState?.dictation_mode ?? "toggle";
+  let dictationPreset = initialState?.dictation_preset ?? "none";
+  let startAtLogin = initialState?.start_at_login ?? false;
 
   const DICTATION_HOTKEYS = [
     { value: "CommandOrControl+Shift+Space", label: "⌘⇧Space (по умолчанию)" },
     { value: "Alt+Space", label: "⌥Space" },
     { value: "CommandOrControl+Shift+D", label: "⌘⇧D" },
     { value: "Control+Shift+Space", label: "⌃⇧Space" },
+  ];
+
+  const DICTATION_MODES = [
+    { value: "toggle", label: "Переключатель (нажал — говорю — нажал)" },
+    { value: "silence", label: "Автостоп по паузе (1,6 с тишины)" },
+  ];
+
+  const DICTATION_PRESETS = [
+    { value: "none", label: "Без обработки (как сказано)" },
+    { value: "clean", label: "Исправить пунктуацию и опечатки (LLM)" },
+    { value: "message", label: "Оформить сообщением (LLM)" },
+    { value: "task", label: "Оформить задачей (LLM)" },
   ];
 
   let saving = false;
@@ -116,6 +131,9 @@
       mcpAllowWrite = loaded.mcp_allow_write ?? false;
       dictationHotkey = loaded.dictation_hotkey ?? "CommandOrControl+Shift+Space";
       dictationAutoPaste = loaded.dictation_auto_paste ?? true;
+      dictationMode = loaded.dictation_mode ?? "toggle";
+      dictationPreset = loaded.dictation_preset ?? "none";
+      startAtLogin = loaded.start_at_login ?? false;
       if (loaded.has_key) {
         models = await getModels().catch(() => []);
       }
@@ -170,10 +188,14 @@
         mcpAllowWrite,
         dictationHotkey,
         dictationAutoPaste,
+        dictationMode,
+        dictationPreset,
+        startAtLogin,
       );
       window.protokolDesktop?.setDictationConfig?.({
         hotkey: dictationHotkey,
         autoPaste: dictationAutoPaste,
+        startAtLogin,
       });
       state = res.settings;
       key = "";
@@ -601,12 +623,24 @@
       <Separator />
 
       <Section spacing="sm">
-        <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">Быстрая диктовка</h3>
+        <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">Быстрая диктовка и запуск</h3>
         <div class="space-y-3">
           <Select
             label="Глобальная горячая клавиша"
             bind:value={dictationHotkey}
             options={DICTATION_HOTKEYS}
+            disabled={locked}
+          />
+          <Select
+            label="Режим остановки записи"
+            bind:value={dictationMode}
+            options={DICTATION_MODES}
+            disabled={locked}
+          />
+          <Select
+            label="Обработка текста после диктовки"
+            bind:value={dictationPreset}
+            options={DICTATION_PRESETS}
             disabled={locked}
           />
           <label for="dictation-paste-cb" class="flex cursor-pointer items-center gap-2.5 text-sm text-ink">
@@ -618,9 +652,18 @@
             />
             <span>Автоматически вставлять распознанный текст в активное окно (⌘V)</span>
           </label>
+          <label for="start-login-cb" class="flex cursor-pointer items-center gap-2.5 text-sm text-ink">
+            <Checkbox
+              id="start-login-cb"
+              bind:checked={startAtLogin}
+              disabled={locked}
+              ariaLabel="Запускать Протокол при входе в систему"
+            />
+            <span>Запускать Протокол при входе в систему</span>
+          </label>
           <p class="pl-6 text-xs text-ink-soft">
-            Работает поверх любых приложений и использует выбранную модель STT. Если автовставка не срабатывает,
-            разрешите «Протоколу» доступ в Настройках macOS → Конфиденциальность → Универсальный доступ.
+            LLM-обработка диктовки тоже проходит через локальное маскирование личных данных (если оно включено).
+            Для автовставки разрешите «Протоколу» доступ в Настройках macOS → Конфиденциальность → Универсальный доступ.
           </p>
         </div>
       </Section>
