@@ -319,7 +319,8 @@
 
 <div class="flex h-screen w-screen items-center justify-center bg-transparent p-2 select-none">
   <div
-    class="flex items-center gap-3 rounded-full border border-line bg-surface/95 px-4 py-2 text-ink shadow-xl backdrop-blur"
+    class="flex items-center gap-3 rounded-full border border-line bg-surface px-4 py-2 text-ink shadow-xl"
+    style="background-color: var(--bg-surface, var(--surface, #24211d)); opacity: 1;"
   >
     <span
       class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full {phase === 'recording'

@@ -704,16 +704,32 @@ app.whenReady().then(() => {
       return { copied: true, pasted: false };
     }
     const delay = Math.max(0, Math.min(1000, Number(dictationPasteDelayMs) || 0));
+    const keymonBin = app.isPackaged
+      ? path.join(process.resourcesPath, "keymon")
+      : path.join(__dirname, "bin", "keymon");
     return new Promise((resolve) => {
       setTimeout(() => {
-        execFile(
-          "osascript",
-          ["-e", 'tell application "System Events" to keystroke "v" using command down'],
-          { timeout: 3000 },
-          (err) => {
-            resolve({ copied: true, pasted: !err });
-          },
-        );
+        const fallbackOsascript = () => {
+          execFile(
+            "osascript",
+            ["-e", 'tell application "System Events" to key code 9 using command down'],
+            { timeout: 3000 },
+            (err) => {
+              resolve({ copied: true, pasted: !err });
+            },
+          );
+        };
+        if (fs.existsSync(keymonBin)) {
+          execFile(keymonBin, ["--paste"], { timeout: 2000 }, (err) => {
+            if (!err) {
+              resolve({ copied: true, pasted: true });
+            } else {
+              fallbackOsascript();
+            }
+          });
+        } else {
+          fallbackOsascript();
+        }
       }, delay);
     });
   });

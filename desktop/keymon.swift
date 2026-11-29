@@ -1,8 +1,22 @@
 import Cocoa
 import ApplicationServices
 
-// Passive macOS key-down / key-up monitor for hold-to-talk dictation.
-// Uses NSEvent.addGlobalMonitorForEvents (read-only, never intercepts or blocks input).
+// Passive macOS key-down / key-up monitor for hold-to-talk dictation,
+// plus `--paste` helper for layout-independent Cmd+V via CGEvent.
+
+if CommandLine.arguments.contains("--paste") {
+    guard let src = CGEventSource(stateID: .combinedSessionState),
+          let down = CGEvent(keyboardEventSource: src, virtualKey: 0x09, keyDown: true),
+          let up = CGEvent(keyboardEventSource: src, virtualKey: 0x09, keyDown: false) else {
+        exit(1)
+    }
+    down.flags = .maskCommand
+    up.flags = .maskCommand
+    down.post(tap: .cgAnnotatedSessionEventTap)
+    usleep(20_000)
+    up.post(tap: .cgAnnotatedSessionEventTap)
+    exit(0)
+}
 
 struct KeySpec {
     let keyCode: UInt16
