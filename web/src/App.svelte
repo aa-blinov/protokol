@@ -1034,7 +1034,7 @@
                       <div class="w-28">
                         <NumberField
                           bind:value={participants}
-                          min={0}
+                          min={1}
                           max={50}
                           size="sm"
                           name="participants"
