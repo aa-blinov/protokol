@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Badge, Button, Notice, Progress } from "@monos/ui";
-  import { Check } from "lucide-svelte";
+  import { Check, SlidersHorizontal } from "lucide-svelte";
   import { onMount } from "svelte";
   import {
     cancelLocalModels,
@@ -10,6 +10,7 @@
     selectSttModel,
     type LocalModelsState,
   } from "../../api";
+  import SttCatalogModal from "./SttCatalogModal.svelte";
 
   export let onChanged: () => void = () => {};
 
@@ -18,6 +19,7 @@
   let pct = 0;
   let statusLine = "";
   let error = "";
+  let catalogOpen = false;
 
   function mb(bytes: number): string {
     const val = bytes / (1024 * 1024);
@@ -94,6 +96,7 @@
   });
   $: activeStt = state?.active_stt || "stt";
   $: sttModels = state?.models.filter((m) => m.group === "stt") ?? [];
+  $: activeSttModel = sttModels.find((m) => m.id === activeStt) ?? sttModels[0];
   $: otherModels =
     state?.models
       .filter((m) => m.group !== "stt")
@@ -117,56 +120,36 @@
       </Notice>
     {/if}
 
-    <div class="space-y-2">
-      <div class="text-xs font-semibold uppercase tracking-wider text-ink-faint">Каталог моделей STT</div>
-      <ul class="divide-y divide-line border-y border-line">
-        {#each sttModels as model (model.id)}
-          {@const isActive = model.id === activeStt}
-          <li class="flex min-h-9 items-start justify-between gap-3 px-3 py-2.5">
-            <span class="min-w-0 flex-1">
-              <span class="flex flex-wrap items-center gap-1.5 text-sm text-ink">
-                <span>{model.title}</span>
-                {#if isActive}
-                  <Badge tone="success">
-                    <Check class="mr-1 inline h-3 w-3" />
-                    Активна
-                  </Badge>
-                {/if}
-                {#if model.source_label}
-                  <span class="rounded border border-line px-1.5 py-0.5 text-[10px] text-ink-faint">
-                    {model.source_label}
-                  </span>
-                {/if}
-                {#if model.digits_safe === false}
-                  <span class="rounded border border-warning/40 px-1.5 py-0.5 text-[10px] text-warning">
-                    числа словами
-                  </span>
-                {/if}
-              </span>
-              <span class="mt-0.5 block text-xs leading-relaxed text-ink-faint">
-                {model.description ? `${model.description} · ` : ""}{mb(model.size)}
-              </span>
-            </span>
-            <div class="flex shrink-0 items-center gap-2">
-              {#if !model.installed && state.allowed}
-                <Button variant="primary" size="sm" disabled={busy} on:click={() => void install([model.id])}>
-                  Скачать
-                </Button>
-              {:else if model.installed && !isActive}
-                <Button variant="secondary" size="sm" disabled={busy} on:click={() => void chooseStt(model.id)}>
-                  Выбрать
-                </Button>
-                <Button variant="danger" size="sm" disabled={busy} on:click={() => void remove(model.id)}>
-                  Удалить
-                </Button>
-              {/if}
-            </div>
-          </li>
-        {/each}
-      </ul>
-    </div>
-
     <ul class="divide-y divide-line border-y border-line">
+      {#if activeSttModel}
+        <li class="flex min-h-9 items-start justify-between gap-3 px-3 py-2.5">
+          <span class="min-w-0 flex-1">
+            <span class="flex flex-wrap items-center gap-1.5 text-sm text-ink">
+              <span>Распознавание речи: {activeSttModel.title}</span>
+              {#if activeSttModel.installed}
+                <Badge tone="success">
+                  <Check class="mr-1 inline h-3 w-3" />
+                  Готово
+                </Badge>
+              {/if}
+            </span>
+            <span class="mt-0.5 block text-xs leading-relaxed text-ink-faint">
+              {activeSttModel.installed ? "Скачана" : "Не скачана"}, {mb(activeSttModel.size)}
+            </span>
+          </span>
+          <div class="flex shrink-0 items-center gap-2">
+            {#if !activeSttModel.installed && state.allowed}
+              <Button variant="primary" size="sm" disabled={busy} on:click={() => void install([activeSttModel.id])}>
+                Скачать
+              </Button>
+            {/if}
+            <Button variant="secondary" size="sm" disabled={busy} on:click={() => (catalogOpen = true)}>
+              <SlidersHorizontal class="mr-1 inline h-3.5 w-3.5" />
+              Выбрать модель
+            </Button>
+          </div>
+        </li>
+      {/if}
       {#each otherModels as item (item.id)}
         <li class="flex min-h-9 items-start justify-between gap-3 px-3 py-2.5">
           <span class="min-w-0 flex-1">
@@ -199,3 +182,15 @@
     <p class="text-xs text-ink-soft">Проверяем модели на диске…</p>
   {/if}
 </div>
+
+<SttCatalogModal
+  bind:open={catalogOpen}
+  models={sttModels}
+  selectedId={activeStt}
+  allowed={state?.allowed ?? true}
+  {busy}
+  mode="manage"
+  onPick={(id) => void chooseStt(id)}
+  onDownload={(id) => void install([id])}
+  onDelete={(id) => void remove(id)}
+/>

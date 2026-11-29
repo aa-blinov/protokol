@@ -86,14 +86,13 @@ MODELS: tuple[ModelSpec, ...] = (
         quantization="int8",
         folder="gigaam",
         description="По умолчанию: быстрая, с пунктуацией и цифрами (152-ФЗ)",
-        source_label="Hugging Face",
         digits_safe=True,
         files=(
-            ModelFile("gigaam/v3_e2e_rnnt_encoder.int8.onnx", *GIGAAM, "v3_e2e_rnnt_encoder.int8.onnx", 224570477, "4e0e076a6076cd110277e529b8ac8f32cd5297f7fbebad5341ae8ddb7d00817b"),
-            ModelFile("gigaam/v3_e2e_rnnt_decoder.int8.onnx", *GIGAAM, "v3_e2e_rnnt_decoder.int8.onnx", 1159170, "89014e134865615b91e037157e46e389b1271e6072460efc010ea08e61e23146"),
-            ModelFile("gigaam/v3_e2e_rnnt_joint.int8.onnx", *GIGAAM, "v3_e2e_rnnt_joint.int8.onnx", 687791, "ade116563dbf66e503b0994efab6b5861412743e52bf31c39fc3fffa3783d5d1"),
-            ModelFile("gigaam/v3_e2e_rnnt_vocab.txt", *GIGAAM, "v3_e2e_rnnt_vocab.txt", 13354, "39abae20e692998290c574e606f11a9edef2902a1995463fcff63d1490cf22b7"),
-            ModelFile("gigaam/config.json", *GIGAAM, "config.json", 135, "0641fcf73f4af791c73f05083e38a658ff5dcbee3534a0c61396c10f4b97f0fe"),
+            ModelFile("gigaam/v3_e2e_rnnt_encoder.int8.onnx", *GIGAAM, "v3_e2e_rnnt_encoder.int8.onnx", 224570477, "4e0e076a6076cd110277e529b8ac8f32cd5297f7fbebad5341ae8ddb7d00817b", hub="s3"),
+            ModelFile("gigaam/v3_e2e_rnnt_decoder.int8.onnx", *GIGAAM, "v3_e2e_rnnt_decoder.int8.onnx", 1159170, "89014e134865615b91e037157e46e389b1271e6072460efc010ea08e61e23146", hub="s3"),
+            ModelFile("gigaam/v3_e2e_rnnt_joint.int8.onnx", *GIGAAM, "v3_e2e_rnnt_joint.int8.onnx", 687791, "ade116563dbf66e503b0994efab6b5861412743e52bf31c39fc3fffa3783d5d1", hub="s3"),
+            ModelFile("gigaam/v3_e2e_rnnt_vocab.txt", *GIGAAM, "v3_e2e_rnnt_vocab.txt", 13354, "39abae20e692998290c574e606f11a9edef2902a1995463fcff63d1490cf22b7", hub="s3"),
+            ModelFile("gigaam/config.json", *GIGAAM, "config.json", 135, "0641fcf73f4af791c73f05083e38a658ff5dcbee3534a0c61396c10f4b97f0fe", hub="s3"),
         ),
     ),
     ModelSpec(
@@ -214,10 +213,10 @@ MODELS: tuple[ModelSpec, ...] = (
         title="Поиск персональных данных (ruBERT)",
         required=True,
         files=(
-            ModelFile("rubert-pii/model.optimized.fp16.onnx", *PII, "model.optimized.fp16.onnx", 355541615, "039aba6be0c64f50f37c64ddc6c6d4e2fd91cbdcf5c9291056ec6bc96c70a501"),
-            ModelFile("rubert-pii/config.json", *PII, "config.json", 2831, "f4eeba88d1503a56d629195c9307d42c1acf4ce53ab88fdaecfc754fd0745cf9"),
-            ModelFile("rubert-pii/tokenizer.json", *PII, "tokenizer.json", 3714701, "f61eee9d0dc18f14c195321a37eadf9e5aeb3a323bc278dec689adeb89dec1b9"),
-            ModelFile("rubert-pii/tokenizer_config.json", *PII, "tokenizer_config.json", 322, "ffe381e31042ba94cb077bf7d5b9cee944dbd0c2a85079b095bea7e5a5a6058b"),
+            ModelFile("rubert-pii/model.optimized.fp16.onnx", *PII, "model.optimized.fp16.onnx", 355541615, "039aba6be0c64f50f37c64ddc6c6d4e2fd91cbdcf5c9291056ec6bc96c70a501", hub="s3"),
+            ModelFile("rubert-pii/config.json", *PII, "config.json", 2831, "f4eeba88d1503a56d629195c9307d42c1acf4ce53ab88fdaecfc754fd0745cf9", hub="s3"),
+            ModelFile("rubert-pii/tokenizer.json", *PII, "tokenizer.json", 3714701, "f61eee9d0dc18f14c195321a37eadf9e5aeb3a323bc278dec689adeb89dec1b9", hub="s3"),
+            ModelFile("rubert-pii/tokenizer_config.json", *PII, "tokenizer_config.json", 322, "ffe381e31042ba94cb077bf7d5b9cee944dbd0c2a85079b095bea7e5a5a6058b", hub="s3"),
         ),
     ),
     ModelSpec(
@@ -225,9 +224,9 @@ MODELS: tuple[ModelSpec, ...] = (
         title="Разделение по говорящим",
         required=True,
         files=(
-            ModelFile("diarization/segmentation/model.onnx", *SEGMENTATION, "onnx/model.onnx", 5986908, "057ee564753071c0b09b5b611648b50ac188d50846bff5f01e9f7bbf1591ea25"),
-            ModelFile("diarization/segmentation/config.json", *SEGMENTATION, "config.json", 408, "5a4c6bb4f49f1b47c9bd398aac78b8cd4a9f30a0ff91b5c2dc68d05e13e160cf"),
-            ModelFile("diarization/embedding.onnx", *EMBEDDING, "campplus_zh_en_fp32.onnx", 28281164, "aa3cfc16963a10586a9393f5035d6d6b57e98d358b347f80c2a30bf4f00ceba2"),
+            ModelFile("diarization/segmentation/model.onnx", *SEGMENTATION, "onnx/model.onnx", 5986908, "057ee564753071c0b09b5b611648b50ac188d50846bff5f01e9f7bbf1591ea25", hub="s3"),
+            ModelFile("diarization/segmentation/config.json", *SEGMENTATION, "config.json", 408, "5a4c6bb4f49f1b47c9bd398aac78b8cd4a9f30a0ff91b5c2dc68d05e13e160cf", hub="s3"),
+            ModelFile("diarization/embedding.onnx", *EMBEDDING, "campplus_zh_en_fp32.onnx", 28281164, "aa3cfc16963a10586a9393f5035d6d6b57e98d358b347f80c2a30bf4f00ceba2", hub="s3"),
         ),
     ),
 )
@@ -363,7 +362,7 @@ def _fetch(file: ModelFile, base: Path, cancel: threading.Event) -> Iterator[int
                     offset += len(block)
                     yield offset
     except httpx.HTTPError as error:
-        raise ModelError("Нет связи с Hugging Face. Проверьте подключение и попробуйте снова.") from error
+        raise ModelError("Нет связи с сервером моделей. Проверьте подключение и попробуйте снова.") from error
 
     if offset != file.size or digest.hexdigest() != file.sha256:
         part.unlink(missing_ok=True)
