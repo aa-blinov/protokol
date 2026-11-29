@@ -88,3 +88,16 @@ def test_the_example_policy_in_the_docs_is_valid():
     assert loaded.present
     assert loaded.errors == ()
     assert loaded.lock_settings is True
+
+
+def test_export_can_be_forbidden_by_the_policy(monkeypatch):
+    """`allow_export` used to be shown to the interface and enforced nowhere."""
+    import config
+    import main as api
+    import policy
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setattr(config, "POLICY", policy.Policy(present=True, allow_export=False))
+    with TestClient(api.app) as client:
+        response = client.post("/api/s3/upload", json={"filename": "protocol.md", "content": "# отчёт"})
+    assert response.status_code == 403

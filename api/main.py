@@ -2064,6 +2064,8 @@ def test_s3_settings(payload: schemas.S3Update | None = None) -> dict[str, objec
 
 @app.post("/api/s3/upload")
 def upload_to_s3(payload: schemas.S3UploadRequest) -> dict[str, object]:
+    if not config.POLICY.allow_export:
+        raise HTTPException(403, "Выгрузку отчётов запрещает политика организации.")
     cfg = _s3_config()
     if not cfg.configured:
         raise HTTPException(400, "S3 не настроен. Укажите параметры в Настройках.")

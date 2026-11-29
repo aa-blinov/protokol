@@ -779,6 +779,32 @@
     confirmDeleteId = null;
   }
 
+  // Two steps, because both of these erase recordings from the disk and neither
+  // can be undone. The first click only asks.
+  let confirmEmptyTrash = false;
+  let confirmClearDictations = false;
+
+  function askEmptyTrash() {
+    if (!confirmEmptyTrash) {
+      confirmEmptyTrash = true;
+      setTimeout(() => (confirmEmptyTrash = false), 5000);
+      return;
+    }
+    confirmEmptyTrash = false;
+    emptyTrash();
+  }
+
+  async function askClearDictations() {
+    if (!confirmClearDictations) {
+      confirmClearDictations = true;
+      setTimeout(() => (confirmClearDictations = false), 5000);
+      return;
+    }
+    confirmClearDictations = false;
+    await clearDictations();
+    dictations = [];
+  }
+
   function emptyTrash() {
     sessions = sessions.filter((s) => !s.deletedAt);
     confirmDeleteId = null;
@@ -1706,7 +1732,9 @@
               </div>
               <div class="flex items-center gap-3">
                 {#if selectedFolder === "__trash__" && trashedSessions.length > 0}
-                  <Button variant="danger" size="sm" on:click={emptyTrash}>Очистить корзину</Button>
+                  <Button variant="danger" size="sm" on:click={askEmptyTrash}>
+                    {confirmEmptyTrash ? "Стереть навсегда?" : "Очистить корзину"}
+                  </Button>
                 {:else if historyTab === "dictations" && dictations.length > 0}
                   <Button variant="secondary" size="sm" on:click={() => exportDictations("txt")}>
                     Экспорт .txt
@@ -1714,15 +1742,8 @@
                   <Button variant="secondary" size="sm" on:click={() => exportDictations("json")}>
                     JSON
                   </Button>
-                  <Button
-                    variant="danger"
-                    size="sm"
-                    on:click={async () => {
-                      await clearDictations();
-                      dictations = [];
-                    }}
-                  >
-                    Очистить диктовки
+                  <Button variant="danger" size="sm" on:click={askClearDictations}>
+                    {confirmClearDictations ? "Стереть навсегда?" : "Очистить диктовки"}
                   </Button>
                 {:else if visibleSessions.length > 0}
                   <span class="text-xs tabular-nums text-ink-faint">
