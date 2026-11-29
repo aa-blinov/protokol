@@ -75,7 +75,7 @@
   import AudioPlayer from "./lib/components/AudioPlayer.svelte";
   import ComposeGate from "./lib/components/ComposeGate.svelte";
   import FirstRun from "./lib/components/FirstRun.svelte";
-  import HelpModal from "./lib/components/HelpModal.svelte";
+  import HelpPanel from "./lib/components/Help.svelte";
   import Highlight from "./lib/components/Highlight.svelte";
   import Markdown from "./lib/components/Markdown.svelte";
   import Recorder from "./lib/components/Recorder.svelte";
@@ -100,7 +100,7 @@
   import { clearDraft, loadDraft, type RecoverableDraft } from "./lib/recStore";
   import { startMeetingRecorder, type MeetingRecorder, type RecorderLevels } from "./lib/recorder";
 
-  type View = "empty" | "ask" | "history" | "review" | "document";
+  type View = "empty" | "ask" | "history" | "review" | "document" | "help";
   type Busy = "none" | "analysing" | "summarising";
 
   let sessions: Session[] = [];
@@ -116,7 +116,6 @@
   let preset = "";
   let shownMode: string | null = null;
   let settingsOpen = false;
-  let helpOpen = false;
   let settingsFrom: "empty" | "document" = "empty";
 
   let localModels: LocalModelsState | null = null;
@@ -842,13 +841,6 @@
           </Button>
         {/if}
         <IconButton
-          label="Справка"
-          size="sm"
-          on:click={() => (helpOpen = true)}
-        >
-          <HelpCircle class="h-4 w-4" />
-        </IconButton>
-        <IconButton
           label={theme === "dark" ? "Светлая тема" : "Тёмная тема"}
           size="sm"
           on:click={() => {
@@ -927,6 +919,20 @@
               <div class="flex items-center gap-2.5 text-sm font-medium">
                 <SettingsIcon class="h-4 w-4 shrink-0" />
                 <span>Настройки</span>
+              </div>
+            </SidebarItem>
+            <SidebarItem
+              active={!settingsOpen && view === "help"}
+              label="Справка"
+              on:click={() => {
+                settingsOpen = false;
+                view = "help";
+                error = "";
+              }}
+            >
+              <div class="flex items-center gap-2.5 text-sm font-medium">
+                <HelpCircle class="h-4 w-4 shrink-0" />
+                <span>Справка</span>
               </div>
             </SidebarItem>
           </nav>
@@ -1207,6 +1213,16 @@
               </Card>
             {/if}
           </div>
+        {:else if view === "help"}
+          <section aria-label="Справка" class="space-y-5">
+            <header class="border-b border-line pb-4">
+              <h2 class="text-xl font-bold tracking-tight text-ink">Справка</h2>
+              <p class="mt-1 text-sm text-ink-soft">
+                Как работают приватность, запись звонков, календарь, локальные LLM и MCP-сервер.
+              </p>
+            </header>
+            <HelpPanel />
+          </section>
         {:else if view === "ask"}
           <section aria-label="Спросить по встречам" class="space-y-5">
             <header class="flex flex-wrap items-baseline justify-between gap-2 border-b border-line pb-4">
@@ -2036,4 +2052,3 @@
 </div>
 
 <Toaster />
-<HelpModal bind:open={helpOpen} />
