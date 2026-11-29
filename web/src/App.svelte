@@ -44,6 +44,7 @@
   import { onDestroy, onMount } from "svelte";
   import {
     analyseAudio,
+    askMeetings,
     estimateCost,
     getFolders,
     getLocalModels,
@@ -58,6 +59,7 @@
     uploadToS3,
     type AnalysisProgress,
     type AnalysisResult,
+    type AskResponse,
     type EstimateResult,
     type LocalModelsState,
     type MeetingNote,
@@ -151,6 +153,7 @@
   let liveQueue: Promise<void> = Promise.resolve();
   let liveSessionSeq = 0;
   let detectedCallApp = "";
+  let callEndedApp = "";
   let s3State: S3State | null = null;
   let s3Uploading = false;
   let draftRecording: RecoverableDraft | null = null;
@@ -169,6 +172,11 @@
   let listEl: HTMLUListElement | null = null;
   let estimate: EstimateResult | null = null;
   let estimateTimer: number | undefined;
+  let askOpen = false;
+  let askQuestion = "";
+  let askBusy = false;
+  let askResult: AskResponse | null = null;
+  let askError = "";
   let sessionsLoaded = false;
   let booted = false;
 
@@ -381,6 +389,22 @@
     }
   }
 
+  async function runAsk() {
+    const q = askQuestion.trim();
+    if (!q || askBusy) return;
+    askBusy = true;
+    askError = "";
+    try {
+      const folderFilter =
+        selectedFolder !== "__all__" && selectedFolder !== "__trash__" ? selectedFolder : undefined;
+      askResult = await askMeetings(q, undefined, folderFilter);
+    } catch (caught) {
+      askError = caught instanceof Error ? caught.message : String(caught);
+    } finally {
+      askBusy = false;
+    }
+  }
+
   async function startRecording() {
     if (recording || busy !== "none") return;
     error = "";
@@ -458,6 +482,7 @@
     recorderHandle = null;
     liveSessionSeq += 1;
     liveTurns = [];
+    callEndedApp = "";
     clearInterval(recTimer);
     recording = false;
     recPaused = false;
@@ -473,6 +498,7 @@
     recorderHandle = null;
     liveSessionSeq += 1;
     liveTurns = [];
+    callEndedApp = "";
     clearInterval(recTimer);
     recording = false;
     recPaused = false;
@@ -480,6 +506,22 @@
     recNotes = [];
     pendingNotes = [];
     recLevels = { mic: 0, system: 0 };
+  }
+
+  function renameSpeaker(oldLabel: string, newLabel: string) {
+    if (!current || !oldLabel || !newLabel || oldLabel === newLabel) return;
+    const segments = current.analysis.segments.map((seg) =>
+      (seg.label || `Спикер ${seg.speaker + 1}`) === oldLabel ? { ...seg, label: newLabel } : seg,
+    );
+    const updated: Session = {
+      ...current,
+      analysis: {
+        ...current.analysis,
+        segments,
+      },
+    };
+    sessions = sessions.map((s) => (s.id === updated.id ? updated : s));
+    current = updated;
   }
 
   function renameSession(id: string, name: string) {
@@ -662,6 +704,9 @@
     });
     unsubCall = window.protokolDesktop?.onCallDetected?.((appName) => {
       if (!recording && busy === "none") detectedCallApp = appName;
+    });
+    const unsubCallEnded = window.protokolDesktop?.onCallEnded?.((appName) => {
+      if (recording) callEndedApp = appName;
     });
 
     await Promise.allSettled([
@@ -928,6 +973,21 @@
           </div>
         {/if}
 
+        {#if recording && callEndedApp}
+          <div class="no-print mb-4">
+            <Notice tone="info" title={`Звонок (${callEndedApp}) завершился`}>
+              <div class="mt-2 flex flex-wrap items-center justify-end gap-2">
+                <Button variant="quiet" size="sm" on:click={() => (callEndedApp = "")}>
+                  Продолжить запись
+                </Button>
+                <Button variant="primary" size="sm" on:click={stopRecording}>
+                  Стоп и расшифровать
+                </Button>
+              </div>
+            </Notice>
+          </div>
+        {/if}
+
         {#if recording}
           <Recorder
             mode="bar"
@@ -1067,12 +1127,84 @@
                 {#if selectedFolder === "__trash__" && trashedSessions.length > 0}
                   <Button variant="danger" size="sm" on:click={emptyTrash}>Очистить корзину</Button>
                 {:else if activeSessions.length > 0}
+                  <Button
+                    variant={askOpen ? "primary" : "secondary"}
+                    size="sm"
+                    on:click={() => (askOpen = !askOpen)}
+                  >
+                    Спросить по встречам
+                  </Button>
                   <span class="text-xs tabular-nums text-ink-faint">
                     {activeSessions.length} {pluralRu(activeSessions.length, "запись", "записи", "записей")}
                   </span>
                 {/if}
               </div>
             </header>
+
+            {#if askOpen && selectedFolder !== "__trash__" && activeSessions.length > 0}
+              <Card padding="lg" class="space-y-3">
+                <form
+                  class="flex flex-wrap items-center gap-2"
+                  on:submit|preventDefault={() => void runAsk()}
+                >
+                  <div class="min-w-[16rem] flex-1">
+                    <TextField
+                      bind:value={askQuestion}
+                      variant="boxed"
+                      size="sm"
+                      placeholder="Например: что решили по срокам и кто отвечает?"
+                      disabled={askBusy}
+                    />
+                  </div>
+                  <Button type="submit" variant="primary" size="sm" loading={askBusy} disabled={askBusy || !askQuestion.trim()}>
+                    {askBusy ? "Ищу…" : "Спросить"}
+                  </Button>
+                </form>
+                {#if askError}
+                  <Notice tone="danger" title="Не удалось ответить" dismissible on:dismiss={() => (askError = "")}>
+                    {askError}
+                  </Notice>
+                {/if}
+                {#if askResult}
+                  <div class="space-y-3 border-t border-line pt-3">
+                    <div class="text-sm leading-relaxed text-ink">
+                      <Markdown text={askResult.answer} />
+                    </div>
+                    {#if askResult.sources.length > 0}
+                      <div class="space-y-1.5">
+                        <div class="text-xs font-semibold uppercase tracking-wider text-ink-faint">Источники</div>
+                        <ul class="space-y-1.5">
+                          {#each askResult.sources as src (src.session_id)}
+                            <li class="rounded-md border border-line bg-bg px-3 py-2 text-xs">
+                              <button
+                                type="button"
+                                class="font-semibold text-ink underline decoration-ink-faint hover:text-accent"
+                                on:click={() => {
+                                  const found = sessions.find((s) => s.id === src.session_id);
+                                  if (found) {
+                                    current = found;
+                                    shownMode = null;
+                                    docQuery = "";
+                                    docCursor = 0;
+                                    view = "document";
+                                    error = "";
+                                  }
+                                }}
+                              >
+                                [{src.index}] {src.name}
+                              </button>
+                              {#if src.excerpt}
+                                <p class="mt-1 line-clamp-2 text-ink-soft">{src.excerpt}</p>
+                              {/if}
+                            </li>
+                          {/each}
+                        </ul>
+                      </div>
+                    {/if}
+                  </div>
+                {/if}
+              </Card>
+            {/if}
 
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-2">
@@ -1635,6 +1767,7 @@
                   cursor={docCursor}
                   showSearch={false}
                   onSeek={hasAudio ? seekTo : null}
+                  onRenameSpeaker={renameSpeaker}
                   currentTime={audioPlaying ? audioTime : -1}
                 />
               {/if}

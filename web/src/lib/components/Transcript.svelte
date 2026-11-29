@@ -14,7 +14,25 @@
   export let showSearch = false;
   export let onStep: (direction: 1 | -1) => void = () => {};
   export let onSeek: ((seconds: number) => void) | null = null;
+  export let onRenameSpeaker: ((oldLabel: string, newLabel: string) => void) | null = null;
   export let currentTime = -1;
+
+  let editingSpeaker: string | null = null;
+  let speakerDraft = "";
+
+  function startSpeakerEdit(label: string) {
+    if (!onRenameSpeaker) return;
+    editingSpeaker = label;
+    speakerDraft = label;
+  }
+
+  function commitSpeakerEdit(oldLabel: string) {
+    const next = speakerDraft.trim();
+    editingSpeaker = null;
+    if (next && next !== oldLabel) {
+      onRenameSpeaker?.(oldLabel, next);
+    }
+  }
 
   let root: HTMLDivElement | null = null;
 
@@ -92,9 +110,31 @@
           {@const isActive = currentTime >= 0 && currentTime >= segment.start && currentTime <= segment.end}
           <li class={`grid grid-cols-[96px_1fr] gap-3 rounded-md px-1.5 py-0.5 transition-colors ${isActive ? "bg-surface/70" : ""}`}>
             <div class="pt-0.5 leading-tight">
-              <div class={`text-xs font-semibold ${segment.label === "Вы" ? "text-accent-text" : "text-ink-soft"}`}>
-                {segment.label || `Спикер ${segment.speaker + 1}`}
-              </div>
+              {#if onRenameSpeaker && editingSpeaker === (segment.label || `Спикер ${segment.speaker + 1}`)}
+                <input
+                  type="text"
+                  class="w-full rounded border border-line bg-bg px-1 py-0.5 text-xs font-semibold text-ink focus:outline-none"
+                  bind:value={speakerDraft}
+                  on:blur={() => commitSpeakerEdit(segment.label || `Спикер ${segment.speaker + 1}`)}
+                  on:keydown={(e) => {
+                    if (e.key === "Enter") commitSpeakerEdit(segment.label || `Спикер ${segment.speaker + 1}`);
+                    if (e.key === "Escape") editingSpeaker = null;
+                  }}
+                />
+              {:else if onRenameSpeaker}
+                <button
+                  type="button"
+                  title="Переименовать спикера"
+                  class={`text-left text-xs font-semibold hover:underline ${segment.label === "Вы" ? "text-accent-text" : "text-ink-soft"}`}
+                  on:click={() => startSpeakerEdit(segment.label || `Спикер ${segment.speaker + 1}`)}
+                >
+                  {segment.label || `Спикер ${segment.speaker + 1}`}
+                </button>
+              {:else}
+                <div class={`text-xs font-semibold ${segment.label === "Вы" ? "text-accent-text" : "text-ink-soft"}`}>
+                  {segment.label || `Спикер ${segment.speaker + 1}`}
+                </div>
+              {/if}
               {#if onSeek}
                 <button
                   type="button"

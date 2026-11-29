@@ -6,6 +6,7 @@ declare global {
       setRecording: (active: boolean) => void;
       onTrayAction: (callback: (action: "start" | "stop") => void) => () => void;
       onCallDetected?: (callback: (appName: string) => void) => () => void;
+      onCallEnded?: (callback: (appName: string) => void) => () => void;
     };
   }
 }
@@ -572,6 +573,52 @@ export async function uploadToS3(filename: string, content: string): Promise<{ o
     headers: jsonHeaders,
     body: JSON.stringify({ filename, content }),
   });
+  if (!response.ok) await toError(response);
+  return response.json();
+}
+
+export interface AskSource {
+  index: number;
+  session_id: string;
+  name: string;
+  created_at: string;
+  excerpt: string;
+}
+
+export interface AskResponse {
+  answer: string;
+  sources: AskSource[];
+  model: string;
+  tokens_in: number | null;
+  tokens_out: number | null;
+}
+
+export interface LocalLlmProvider {
+  name: string;
+  base_url: string;
+  models: string[];
+}
+
+export async function askMeetings(
+  question: string,
+  sessionIds?: string[],
+  folder?: string,
+): Promise<AskResponse> {
+  const response = await request("/api/ask", {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({
+      question,
+      session_ids: sessionIds ?? null,
+      folder: folder ?? null,
+    }),
+  });
+  if (!response.ok) await toError(response);
+  return response.json();
+}
+
+export async function probeLocalLlm(): Promise<LocalLlmProvider[]> {
+  const response = await request("/api/local-llm/probe");
   if (!response.ok) await toError(response);
   return response.json();
 }

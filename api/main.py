@@ -18,14 +18,17 @@ from threading import Event, Lock
 
 import av
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 import config
 import analysis_cache
+import ask as ask_mod
+import calendar_ics
 import licensing
+import mcp_server
 import model_store
 import llm
 import schemas
@@ -95,9 +98,10 @@ def get_llm() -> OpenRouterClient:
     typed into the settings dialog works on the very next request.
     """
     key = settings.current_key()
-    if not key:
+    base_url = settings.current_base_url()
+    if not key and not settings.is_local_llm(base_url):
         raise HTTPException(503, "Ключ API не задан, укажите его в настройках")
-    return OpenRouterClient(key, settings.current_base_url())
+    return OpenRouterClient(key, base_url)
 
 
 _diarizer: Diarizer | None = None
@@ -498,6 +502,63 @@ def list_models() -> list[schemas.ModelInfo]:
         raise HTTPException(502, str(error)) from error
 
 
+@app.get("/api/local-llm/probe", response_model=list[schemas.LocalLlmProvider])
+def probe_local_llm() -> list[schemas.LocalLlmProvider]:
+    """Detect running local OpenAI-compatible LLM servers on this machine."""
+    return [schemas.LocalLlmProvider(**item) for item in settings.probe_local_llm()]
+
+
+@app.post("/api/ask", response_model=schemas.AskResponse)
+def ask_across_meetings(request: schemas.AskRequest) -> schemas.AskResponse:
+    """Answer a question across saved meetings with numbered source citations."""
+    key = settings.current_key()
+    base_url = settings.current_base_url()
+    if not key and not settings.is_local_llm(base_url):
+        raise HTTPException(503, "Ключ API не задан и локальная LLM не настроена")
+    sessions_list = read_sessions()
+    try:
+        result = ask_mod.ask_meetings(
+            request.question,
+            sessions_list,
+            api_key=key,
+            model=request.model.strip() or settings.current_model(),
+            base_url=base_url,
+            session_ids=request.session_ids,
+            folder=request.folder,
+            mask_pii=settings.mask_pii(),
+        )
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    except LlmError as error:
+        raise HTTPException(502, str(error)) from error
+    return schemas.AskResponse(**result)
+
+
+@app.get("/api/calendar/upcoming")
+def calendar_upcoming(url: str = "") -> dict:
+    """Return upcoming events from CALENDAR_ICS_URL (or explicit ``url``)."""
+    target = url.strip() or os.getenv("CALENDAR_ICS_URL", "").strip()
+    if not target:
+        return {"status": "unconfigured", "events": []}
+    try:
+        return {"status": "ok", "events": calendar_ics.fetch_upcoming(target)}
+    except Exception as error:
+        raise HTTPException(502, f"Не удалось прочитать календарь: {error}") from error
+
+
+@app.post("/mcp")
+def mcp_endpoint(payload: dict) -> Response:
+    """Local MCP JSON-RPC 2.0 endpoint for Claude Desktop, Cursor, or local agents."""
+    reply = mcp_server.handle_jsonrpc(
+        payload,
+        load_sessions=read_sessions,
+        load_folders=read_folders,
+    )
+    if reply is None:
+        return Response(status_code=204)
+    return Response(content=json.dumps(reply, ensure_ascii=False), media_type="application/json")
+
+
 # On-device models: the speech and masking models the app fetches on first use. The
 # provider's model list above is about the language model; these are about this Mac.
 _fetch_cancel: Event | None = None
@@ -586,7 +647,7 @@ def health() -> dict:
         "ner": (config.PII_NER_DIR / "model.optimized.fp16.onnx").is_file(),
         "diarization": (config.DIARIZATION_SEG_DIR / "model.onnx").is_file()
         and config.DIARIZATION_EMB_PATH.is_file(),
-        "llm_configured": bool(settings.current_key()),
+        "llm_configured": bool(settings.current_key() or settings.is_local_llm()),
         "providers": config.ort_providers(),
         # Requested providers above can include CoreML while onnxruntime actually
         # fell back to CPU; only the loaded session knows the truth. Null until the

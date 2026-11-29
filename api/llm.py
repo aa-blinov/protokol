@@ -235,9 +235,15 @@ class LlmResult:
     finish_reason: str | None = None
 
 
+def is_local_url(base_url: str) -> bool:
+    """Return True when ``base_url`` points to a local OpenAI-compatible server."""
+    lower = (base_url or "").strip().lower()
+    return any(host in lower for host in ("//127.0.0.1", "//localhost", "//[::1]"))
+
+
 class OpenRouterClient:
     def __init__(self, api_key: str, base_url: str = OPENROUTER_BASE_URL, timeout: float = 120.0):
-        if not api_key:
+        if not api_key and not is_local_url(base_url):
             raise ValueError("OPENROUTER_API_KEY is empty")
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
@@ -289,19 +295,20 @@ class OpenRouterClient:
             ],
             "temperature": TEMPERATURE,
             "max_tokens": max_tokens,
+        }
+        if not is_local_url(self.base_url):
             # Where the prompt may be processed. Asked for on every request, so it
             # is not a setting someone can forget to turn on.
-            "provider": {
+            payload["provider"] = {
                 "data_collection": PROVIDER_DATA_COLLECTION,
                 **({"zdr": True} if config.LLM_ZDR else {}),
-            },
-        }
-        # An explicit level for this call wins over the environment default. "none"
-        # switches reasoning off, which is what chunk compression needs: reasoning
-        # used the whole 4000-token cap on an 8000-character part and left no text.
-        effort = reasoning if reasoning is not None else config.LLM_REASONING_EFFORT
-        if effort:
-            payload["reasoning"] = {"effort": effort}
+            }
+            # An explicit level for this call wins over the environment default. "none"
+            # switches reasoning off, which is what chunk compression needs: reasoning
+            # used the whole 4000-token cap on an 8000-character part and left no text.
+            effort = reasoning if reasoning is not None else config.LLM_REASONING_EFFORT
+            if effort:
+                payload["reasoning"] = {"effort": effort}
 
         data = self._post_with_retries(payload).json()
         choices = data.get("choices") or []
@@ -324,7 +331,9 @@ class OpenRouterClient:
 
     def _post_with_retries(self, payload: dict) -> httpx.Response:
         """One POST, repeated on network errors and on the statuses that mean "later"."""
-        headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
         failure = "OpenRouter request failed"
         for attempt in range(len(RETRY_DELAYS) + 1):
             if attempt:

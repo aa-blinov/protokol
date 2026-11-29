@@ -1,0 +1,134 @@
+"""Tests for Ask across meetings, local LLM support, ICS calendar, and local MCP server."""
+
+from __future__ import annotations
+
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import calendar_ics  # noqa: E402
+import llm  # noqa: E402
+import main as api  # noqa: E402
+import mcp_server  # noqa: E402
+
+
+SAMPLE_SESSIONS = [
+    {
+        "id": "s1",
+        "name": "Планирование релиза",
+        "createdAt": "2026-11-28T10:00:00+00:00",
+        "folder": "Работа",
+        "notes": [{"timeSec": 12, "text": "Дедлайн 5 декабря"}],
+        "analysis": {
+            "transcript": "Иван Петров сказал, что релиз выйдет 5 декабря.",
+            "masked_text": "[PERSON_1] сказал, что релиз выйдет 5 декабря.",
+            "entity_map": {"[PERSON_1]": "Иван Петров"},
+            "segments": [
+                {"speaker": 0, "label": "Иван", "start": 0.0, "end": 4.2, "offset": 0, "text": "Релиз выйдет 5 декабря."}
+            ],
+            "duration_sec": 12.0,
+        },
+        "summaries": {
+            "decisions": {"reply": "Релиз 5 декабря, отвечает [PERSON_1].", "reply_unmasked": "Релиз 5 декабря, отвечает Иван Петров."}
+        },
+    },
+    {
+        "id": "s2",
+        "name": "Обед с командой",
+        "createdAt": "2026-11-27T10:00:00+00:00",
+        "folder": "Личное",
+        "analysis": {
+            "transcript": "Обсудили пиццу и кофе.",
+            "masked_text": "Обсудили пиццу и кофе.",
+            "entity_map": {},
+            "segments": [],
+            "duration_sec": 5.0,
+        },
+        "summaries": {},
+    },
+]
+
+
+def test_ask_across_meetings_masks_and_restores(monkeypatch):
+    monkeypatch.setattr(api, "read_sessions", lambda: SAMPLE_SESSIONS)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+
+    captured_prompts: list[str] = []
+
+    def fake_complete(self, masked_text, model="", prompt=None, system="", **kwargs):
+        captured_prompts.append(prompt or "")
+        return llm.LlmResult(
+            reply="По итогам встречи [1] за релиз отвечает [PERSON_1] (5 декабря).",
+            model="test-model",
+            tokens_in=100,
+            tokens_out=20,
+        )
+
+    monkeypatch.setattr(llm.OpenRouterClient, "complete", fake_complete)
+
+    with TestClient(api.app) as client:
+        resp = client.post("/api/ask", json={"question": "Кто отвечает за релиз и когда дедлайн?"})
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "Иван Петров" in data["answer"]
+    assert "[PERSON_1]" not in data["answer"]
+    assert data["sources"][0]["session_id"] == "s1"
+    # Raw PII must never be sent to the LLM prompt when mask_pii is enabled.
+    assert "Иван Петров" not in captured_prompts[0]
+    assert "[PERSON_1]" in captured_prompts[0]
+
+
+def test_local_llm_client_allows_empty_key():
+    assert llm.is_local_url("http://127.0.0.1:11434/v1")
+    assert llm.is_local_url("http://localhost:1234/v1")
+    assert not llm.is_local_url("https://openrouter.ai/api/v1")
+    client = llm.OpenRouterClient("", "http://127.0.0.1:11434/v1")
+    assert client.base_url == "http://127.0.0.1:11434/v1"
+
+
+def test_calendar_ics_parser_extracts_events_and_attendees():
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:ev-1\r\n"
+        "SUMMARY:Синк по Протоколу\r\n"
+        "DTSTART:20261129T100000Z\r\n"
+        "DTEND:20261129T110000Z\r\n"
+        'ATTENDEE;CN="Анна Смирнова":mailto:anna@example.com\r\n'
+        "DESCRIPTION:Ссылка: https://meet.google.com/abc-defg-hij\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    events = calendar_ics.parse_ics(ics, now=datetime(2026, 11, 29, 9, 0, tzinfo=timezone.utc))
+    assert len(events) == 1
+    ev = events[0]
+    assert ev["title"] == "Синк по Протоколу"
+    assert ev["attendees"] == [{"name": "Анна Смирнова", "email": "anna@example.com"}]
+    assert ev["meeting_link"] == "https://meet.google.com/abc-defg-hij"
+
+
+def test_mcp_endpoint_lists_and_reads_meetings(monkeypatch):
+    monkeypatch.setattr(api, "read_sessions", lambda: SAMPLE_SESSIONS)
+    monkeypatch.setattr(api, "read_folders", lambda: ["Работа", "Личное"])
+
+    with TestClient(api.app) as client:
+        init = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})
+        assert init.status_code == 200
+        assert init.json()["result"]["serverInfo"]["name"] == "protokol"
+
+        tools = client.post("/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+        names = {t["name"] for t in tools.json()["result"]["tools"]}
+        assert {"list_folders", "list_meetings", "get_meeting", "get_transcript", "search_meetings", "ask_meetings"} <= names
+
+        folders_res = client.post("/mcp", json={"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "list_folders", "arguments": {}}})
+        folders = json.loads(folders_res.json()["result"]["content"][0]["text"])
+        assert folders[0] == {"name": "Работа", "count": 1}
+
+        tr_res = client.post("/mcp", json={"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "get_transcript", "arguments": {"id": "s1"}}})
+        assert "[00:00] Иван: Релиз выйдет 5 декабря." in tr_res.json()["result"]["content"][0]["text"]

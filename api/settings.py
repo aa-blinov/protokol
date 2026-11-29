@@ -311,6 +311,35 @@ def save_retention(days: int) -> None:
     write_private(path, "\n".join(kept) + "\n")
 
 
+def is_local_llm(base_url: str = "") -> bool:
+    root = (base_url.strip() or current_base_url()).lower()
+    return any(host in root for host in ("//127.0.0.1", "//localhost", "//[::1]"))
+
+
+def probe_local_llm() -> list[dict]:
+    """Detect running local OpenAI-compatible LLM servers (Ollama, LM Studio, llama.cpp)."""
+    candidates = [
+        ("Ollama", "http://127.0.0.1:11434/v1"),
+        ("LM Studio", "http://127.0.0.1:1234/v1"),
+        ("llama.cpp / MLX", "http://127.0.0.1:8080/v1"),
+    ]
+    found: list[dict] = []
+    for name, url in candidates:
+        try:
+            resp = httpx.get(f"{url}/models", timeout=1.2)
+            if resp.status_code != 200:
+                continue
+            models = [
+                item.get("id")
+                for item in (resp.json().get("data") or [])
+                if isinstance(item, dict) and item.get("id")
+            ]
+            found.append({"name": name, "base_url": url, "models": models})
+        except (httpx.HTTPError, ValueError):
+            continue
+    return found
+
+
 def verify(key: str, base_url: str = "") -> dict:
     """Check a key against whatever provider the user pointed us at.
 
@@ -320,10 +349,11 @@ def verify(key: str, base_url: str = "") -> dict:
     available elsewhere and is not required.
     """
     key = (key or "").strip()
-    if not key:
-        return {"ok": False, "detail": "Ключ пустой"}
     root = (base_url.strip() or current_base_url()).rstrip("/")
-    headers = {"Authorization": f"Bearer {key}"}
+    local = is_local_llm(root)
+    if not key and not local:
+        return {"ok": False, "detail": "Ключ пустой"}
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
     try:
         response = httpx.get(f"{root}/models", headers=headers, timeout=15.0)
     except httpx.HTTPError as error:

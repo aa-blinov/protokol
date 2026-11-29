@@ -258,3 +258,32 @@ class S3Update(BaseModel):
 class S3UploadRequest(BaseModel):
     filename: str
     content: str = Field(description="The licence document: JSON with payload and signature")
+
+
+class AskRequest(BaseModel):
+    question: str
+    session_ids: list[str] | None = None
+    folder: str | None = None
+    model: str = ""
+
+
+class AskSource(BaseModel):
+    index: int
+    session_id: str
+    name: str
+    created_at: str = ""
+    excerpt: str = ""
+
+
+class AskResponse(BaseModel):
+    answer: str
+    sources: list[AskSource] = Field(default_factory=list)
+    model: str = ""
+    tokens_in: int | None = None
+    tokens_out: int | None = None
+
+
+class LocalLlmProvider(BaseModel):
+    name: str
+    base_url: str
+    models: list[str] = Field(default_factory=list)

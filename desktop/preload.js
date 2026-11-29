@@ -12,4 +12,9 @@ contextBridge.exposeInMainWorld("protokolDesktop", {
     ipcRenderer.on("call-detected", handler);
     return () => ipcRenderer.removeListener("call-detected", handler);
   },
+  onCallEnded: (callback) => {
+    const handler = (_event, appName) => callback(appName);
+    ipcRenderer.on("call-ended", handler);
+    return () => ipcRenderer.removeListener("call-ended", handler);
+  },
 });

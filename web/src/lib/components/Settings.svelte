@@ -7,11 +7,13 @@
     getModels,
     getS3,
     getSettings,
+    probeLocalLlm,
     saveS3,
     saveSettings,
     testS3,
     verifyKey,
     type HealthState,
+    type LocalLlmProvider,
     type ModelInfo,
     type S3State,
     type SettingsState,
@@ -48,6 +50,8 @@
 
   let saving = false;
   let checking = false;
+  let probingLocal = false;
+  let localProviders: LocalLlmProvider[] = [];
   let status = "";
   let error = "";
   let licBusy = false;
@@ -171,6 +175,32 @@
     providerMode = e.detail;
   }
 
+  async function detectLocalLlm() {
+    probingLocal = true;
+    error = "";
+    status = "";
+    try {
+      localProviders = await probeLocalLlm();
+      if (localProviders.length === 0) {
+        status = "Локальные серверы (Ollama :11434, LM Studio :1234, MLX :8080) не найдены";
+      } else {
+        const first = localProviders[0];
+        providerMode = "custom";
+        baseUrl = first.base_url;
+        if (first.models.length > 0) {
+          models = first.models.map((id) => ({ id, name: id, context: null, prompt_price: null, completion_price: null }));
+          model = first.models[0];
+          manualModel = false;
+        }
+        status = `Найдена локальная LLM: ${first.name} (${first.base_url})`;
+      }
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    } finally {
+      probingLocal = false;
+    }
+  }
+
   function onPresetChange(e: CustomEvent<string>) {
     preset = e.detail;
   }
@@ -253,12 +283,40 @@
           />
 
           {#if providerMode === "custom"}
-            <TextField
-              label="Адрес OpenAI-совместимого API"
-              bind:value={baseUrl}
-              placeholder="https://api.example.com/v1"
-              disabled={baseLocked}
-            />
+            <div class="space-y-2">
+              <div class="flex flex-wrap items-end gap-2">
+                <div class="min-w-[16rem] flex-1">
+                  <TextField
+                    label="Адрес OpenAI-совместимого API"
+                    bind:value={baseUrl}
+                    placeholder="http://127.0.0.1:11434/v1"
+                    disabled={baseLocked}
+                  />
+                </div>
+                <Button variant="secondary" size="md" disabled={probingLocal || baseLocked} loading={probingLocal} on:click={() => void detectLocalLlm()}>
+                  Найти локальную LLM
+                </Button>
+              </div>
+              {#if localProviders.length > 0}
+                <div class="flex flex-wrap gap-1.5 text-xs">
+                  {#each localProviders as lp (lp.base_url)}
+                    <FilterChip
+                      class="!text-xs py-1"
+                      active={baseUrl === lp.base_url}
+                      on:click={() => {
+                        baseUrl = lp.base_url;
+                        if (lp.models.length > 0) {
+                          models = lp.models.map((id) => ({ id, name: id, context: null, prompt_price: null, completion_price: null }));
+                          model = lp.models[0];
+                        }
+                      }}
+                    >
+                      {lp.name} ({lp.models.length})
+                    </FilterChip>
+                  {/each}
+                </div>
+              {/if}
+            </div>
           {/if}
 
           <div class="flex flex-wrap items-end gap-3">

@@ -320,6 +320,8 @@ app.whenReady().then(() => {
 
   if (process.platform === "darwin") {
     let lastNotifiedAt = 0;
+    let activeCallApp = "";
+    let missedCallCount = 0;
     const CALL_PROCS = [
       ["CptHost", "Zoom"],
       ["zoom.us", "Zoom"],
@@ -330,13 +332,42 @@ app.whenReady().then(() => {
       ["Telegram", "Telegram"],
     ];
     const probeCall = () => {
-      if (isRecording || Date.now() - lastNotifiedAt < 10 * 60_000) return;
       execFile("pmset", ["-g", "assertions"], { timeout: 2000 }, (err, stdout) => {
-        if (err || !stdout || isRecording) return;
+        if (err || !stdout) return;
         const lines = stdout.split("\n").filter((l) => /PreventUserIdleSystemSleep|NoIdleSleepAssertion|audio/i.test(l));
         const joined = lines.join("\n");
         const found = CALL_PROCS.find(([proc]) => joined.includes(proc));
-        if (!found) return;
+
+        if (isRecording) {
+          if (found) {
+            activeCallApp = found[1];
+            missedCallCount = 0;
+          } else if (activeCallApp) {
+            missedCallCount += 1;
+            if (missedCallCount >= 2) {
+              const endedApp = activeCallApp;
+              activeCallApp = "";
+              missedCallCount = 0;
+              mainWindow?.webContents.send("call-ended", endedApp);
+              if (Notification.isSupported()) {
+                const n = new Notification({
+                  title: `Звонок завершился (${endedApp})`,
+                  body: "Нажмите, чтобы остановить запись и расшифровать",
+                });
+                n.on("click", () => {
+                  focusMainWindow();
+                  mainWindow?.webContents.send("tray-action", "stop");
+                });
+                n.show();
+              }
+            }
+          }
+          return;
+        }
+
+        activeCallApp = "";
+        missedCallCount = 0;
+        if (!found || Date.now() - lastNotifiedAt < 10 * 60_000) return;
         lastNotifiedAt = Date.now();
         const appName = found[1];
         mainWindow?.webContents.send("call-detected", appName);
