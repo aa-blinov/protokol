@@ -11,6 +11,16 @@ All notable changes to protokol. Versions are ordered newest first.
   works on the code next.
 -->
 
+## [0.4.0] - 2026-11-29
+
+### Added
+
+- **Ask across meetings** (`POST /api/ask` + «Спросить по встречам» in History): BM25-ranked cross-meeting retrieval with numbered `[1]`, `[2]` source links, preserving PII masking when sending context to an external LLM and restoring names locally.
+- **Local LLM support & auto-detection** (`GET /api/local-llm/probe` + «Найти локальную LLM» in Settings): keyless inference against local OpenAI-compatible servers (Ollama `:11434`, LM Studio `:1234`, llama.cpp/MLX `:8080`).
+- **Call-end detection**: detects when Zoom / Teams / FaceTime / Webex / Discord / Telegram ends during a recording and offers a one-click prompt to stop and transcribe.
+- **Inline speaker renaming & `.ics` calendar parser**: click any speaker label in the transcript to rename it across the recording, plus `GET /api/calendar/upcoming` for iCalendar events and attendees.
+- **Local MCP server** (`POST /mcp` + `api/mcp_server.py` stdio): read-only JSON-RPC 2.0 tools (`list_folders`, `list_meetings`, `get_meeting`, `get_transcript`, `search_meetings`, `ask_meetings`, `upcoming_meetings`).
+
 ## [0.3.2] - 2026-11-29
 
 ### Changed
