@@ -24,7 +24,7 @@ let tray = null;
 let isRecording = false;
 let dictationActive = false;
 let dictationHotkey = "CommandOrControl+Shift+Space";
-let dictationMode = "toggle";
+let dictationMode = "hold";
 let dictationAutoPaste = true;
 let keymonProc = null;
 
@@ -162,7 +162,16 @@ function startKeymon(hotkey) {
         const msg = JSON.parse(trimmed);
         if (msg.event === "down") void triggerDictation("start");
         else if (msg.event === "up") void triggerDictation("stop");
-        else if (msg.event === "permission_needed") {
+        else if (msg.event === "trusted") {
+          globalShortcut.unregisterAll();
+        } else if (msg.event === "permission_needed") {
+          try {
+            globalShortcut.register(hotkey, () => {
+              void triggerDictation("toggle");
+            });
+          } catch {
+            /* ignore */
+          }
           mainWindow?.webContents.send("dictation-permission-needed");
         }
       } catch {

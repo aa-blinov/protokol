@@ -110,7 +110,7 @@ class SettingsState(BaseModel):
     mcp_allow_write: bool = Field(default=False, description="Allow MCP clients to edit meeting titles/notes")
     dictation_hotkey: str = Field(default="CommandOrControl+Shift+Space", description="Global hotkey for quick dictation")
     dictation_auto_paste: bool = Field(default=True, description="Auto-paste dictated text into the active window")
-    dictation_mode: str = Field(default="toggle", description="Dictation stop mode: toggle or silence")
+    dictation_mode: str = Field(default="hold", description="Dictation stop mode: hold, toggle, or silence")
     dictation_preset: str = Field(default="none", description="Optional LLM post-processing preset for dictation")
     start_at_login: bool = Field(default=False, description="Launch app at login")
     policy: PolicyState = Field(default_factory=PolicyState, description="What the organisation fixed")

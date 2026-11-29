@@ -56,7 +56,7 @@
   let mcpAllowWrite = initialState?.mcp_allow_write ?? false;
   let dictationHotkey = initialState?.dictation_hotkey ?? "CommandOrControl+Shift+Space";
   let dictationAutoPaste = initialState?.dictation_auto_paste ?? true;
-  let dictationMode = initialState?.dictation_mode ?? "toggle";
+  let dictationMode = initialState?.dictation_mode ?? "hold";
   let dictationPreset = initialState?.dictation_preset ?? "none";
   let startAtLogin = initialState?.start_at_login ?? false;
 
@@ -132,7 +132,7 @@
       mcpAllowWrite = loaded.mcp_allow_write ?? false;
       dictationHotkey = loaded.dictation_hotkey ?? "CommandOrControl+Shift+Space";
       dictationAutoPaste = loaded.dictation_auto_paste ?? true;
-      dictationMode = loaded.dictation_mode ?? "toggle";
+      dictationMode = loaded.dictation_mode ?? "hold";
       dictationPreset = loaded.dictation_preset ?? "none";
       startAtLogin = loaded.start_at_login ?? false;
       if (loaded.has_key) {

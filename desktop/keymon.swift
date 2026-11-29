@@ -41,15 +41,11 @@ guard CommandLine.arguments.count >= 2, let spec = parseSpec(CommandLine.argumen
     exit(2)
 }
 
-if !AXIsProcessTrusted() {
-    print("{\"event\":\"permission_needed\"}")
-    fflush(stdout)
-}
-
 let app = NSApplication.shared
 app.setActivationPolicy(.prohibited)
 
 var isHeld = false
+var monitorInstalled = false
 let relevantMask: NSEvent.ModifierFlags = [.command, .shift, .option, .control]
 
 func emit(_ event: String) {
@@ -57,26 +53,43 @@ func emit(_ event: String) {
     fflush(stdout)
 }
 
-NSEvent.addGlobalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { event in
-    let activeMods = event.modifierFlags.intersection(relevantMask)
-    switch event.type {
-    case .keyDown:
-        if !event.isARepeat && event.keyCode == spec.keyCode && activeMods == spec.modifiers && !isHeld {
-            isHeld = true
-            emit("down")
+func installMonitor() {
+    guard !monitorInstalled else { return }
+    monitorInstalled = true
+    NSEvent.addGlobalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { event in
+        let activeMods = event.modifierFlags.intersection(relevantMask)
+        switch event.type {
+        case .keyDown:
+            if !event.isARepeat && event.keyCode == spec.keyCode && activeMods == spec.modifiers && !isHeld {
+                isHeld = true
+                emit("down")
+            }
+        case .keyUp:
+            if event.keyCode == spec.keyCode && isHeld {
+                isHeld = false
+                emit("up")
+            }
+        case .flagsChanged:
+            if isHeld && !activeMods.contains(spec.modifiers) {
+                isHeld = false
+                emit("up")
+            }
+        default:
+            break
         }
-    case .keyUp:
-        if event.keyCode == spec.keyCode && isHeld {
-            isHeld = false
-            emit("up")
+    }
+    emit("trusted")
+}
+
+if AXIsProcessTrusted() {
+    installMonitor()
+} else {
+    emit("permission_needed")
+    Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { timer in
+        if AXIsProcessTrusted() {
+            timer.invalidate()
+            installMonitor()
         }
-    case .flagsChanged:
-        if isHeld && !activeMods.contains(spec.modifiers) {
-            isHeld = false
-            emit("up")
-        }
-    default:
-        break
     }
 }
 
