@@ -4,6 +4,7 @@
   import { onDestroy, onMount } from "svelte";
 
   export let compact = false;
+  export let embedded = false;
 
   let micStatus: string = "unknown";
   let axGranted: boolean | null = null;
@@ -45,32 +46,34 @@
 
 {#if available && (!compact || !allOk)}
   <div
-    class="rounded-md border px-4 py-3 text-sm {allOk
-      ? 'border-line bg-surface-2/40'
-      : 'border-accent/35 bg-accent/10'}"
+    class={embedded
+      ? "space-y-3 text-sm"
+      : `rounded-md border px-4 py-3 text-sm ${
+          allOk ? "border-line bg-surface-2/40" : "border-accent/35 bg-accent/10"
+        }`}
   >
-    <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+    <div class="flex items-center justify-between gap-2">
       <div class="flex items-center gap-2 font-medium text-ink">
         {#if allOk}
-          <CheckCircle2 class="h-4 w-4 text-accent shrink-0" />
+          <CheckCircle2 class="h-4 w-4 shrink-0 text-accent" />
           <span>Права macOS выданы</span>
         {:else}
-          <AlertTriangle class="h-4 w-4 text-accent shrink-0" />
+          <AlertTriangle class="h-4 w-4 shrink-0 text-accent" />
           <span>Для работы диктовки нужны права macOS</span>
         {/if}
       </div>
       <Button variant="quiet" size="sm" disabled={checking} on:click={refresh}>Обновить</Button>
     </div>
 
-    <div class="space-y-2 text-xs">
-      <div class="flex flex-wrap items-center justify-between gap-2 rounded border border-line/70 bg-surface px-3 py-2">
-        <div class="flex items-center gap-2">
-          <span class="h-2 w-2 rounded-full {micOk ? 'bg-accent' : 'bg-danger'}"></span>
+    <div class="divide-y divide-line rounded-md border border-line bg-surface text-xs">
+      <div class="flex items-center justify-between gap-3 px-3.5 py-2.5">
+        <div class="min-w-0 flex-1 flex items-center gap-2">
+          <span class="h-2 w-2 shrink-0 rounded-full {micOk ? 'bg-accent' : 'bg-danger'}"></span>
           <span class="font-medium text-ink">Микрофон</span>
-          <span class="text-ink-faint">{micOk ? "доступ выдан" : "нет доступа"}</span>
+          <span class="truncate text-ink-faint">{micOk ? "доступ выдан" : "нет доступа"}</span>
         </div>
         {#if !micOk}
-          <div class="flex items-center gap-1.5">
+          <div class="shrink-0">
             {#if micStatus === "not-determined"}
               <Button variant="secondary" size="sm" on:click={requestMic}>Запросить</Button>
             {:else}
@@ -86,20 +89,24 @@
         {/if}
       </div>
 
-      <div class="flex flex-wrap items-center justify-between gap-2 rounded border border-line/70 bg-surface px-3 py-2">
-        <div class="flex items-center gap-2">
-          <span class="h-2 w-2 rounded-full {axOk ? 'bg-accent' : 'bg-danger'}"></span>
-          <span class="font-medium text-ink">Универсальный доступ (Accessibility)</span>
-          <span class="text-ink-faint">{axOk ? "доступ выдан" : "нужен для Правый ⌘ и вставки ⌘V"}</span>
+      <div class="flex items-center justify-between gap-3 px-3.5 py-2.5">
+        <div class="min-w-0 flex-1 flex items-center gap-2">
+          <span class="h-2 w-2 shrink-0 rounded-full {axOk ? 'bg-accent' : 'bg-danger'}"></span>
+          <span class="font-medium text-ink">Универсальный доступ</span>
+          <span class="truncate text-ink-faint">
+            {axOk ? "доступ выдан" : "для Правый ⌘ и вставки ⌘V"}
+          </span>
         </div>
         {#if !axOk}
-          <Button
-            variant="secondary"
-            size="sm"
-            on:click={() => window.protokolDesktop?.openAccessibilitySettings?.()}
-          >
-            Открыть настройки
-          </Button>
+          <div class="shrink-0">
+            <Button
+              variant="secondary"
+              size="sm"
+              on:click={() => window.protokolDesktop?.openAccessibilitySettings?.()}
+            >
+              Открыть настройки
+            </Button>
+          </div>
         {/if}
       </div>
     </div>

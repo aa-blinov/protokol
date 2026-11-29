@@ -69,7 +69,7 @@
       </div>
     {:else if step === 1}
       {#if typeof window !== "undefined" && window.protokolDesktop?.getPermissionsStatus}
-        <PermissionsStatus />
+        <PermissionsStatus embedded />
       {:else}
         <div class="space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-bg p-3.5">
