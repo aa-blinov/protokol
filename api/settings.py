@@ -33,6 +33,7 @@ BASE_URL_ENV = "OPENROUTER_BASE_URL"
 PRESET_ENV = "LLM_PRESET"
 EXTRA_ENV = "LLM_EXTRA"
 KEYS_ENV = "LLM_PROVIDER_KEYS"
+CALENDAR_ICS_ENV = "CALENDAR_ICS_URL"
 
 KEY_PAGE = "https://openrouter.ai/keys"
 CREDITS_PAGE = "https://openrouter.ai/credits"
@@ -260,6 +261,27 @@ def save_theme(mode: str) -> None:
                 kept.append(stripped)
     kept.append(f"{THEME_ENV}={clean}")
     os.environ[THEME_ENV] = clean
+    write_private(path, "\n".join(kept) + "\n")
+
+
+def calendar_ics_url() -> str:
+    return (os.getenv(CALENDAR_ICS_ENV, "") or "").strip()
+
+
+def save_calendar_ics_url(url: str) -> None:
+    clean = (url or "").strip()
+    path = settings_path()
+    kept: list[str] = []
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            stripped = line.strip()
+            if stripped and not stripped.startswith("#") and stripped.partition("=")[0].strip() != CALENDAR_ICS_ENV:
+                kept.append(stripped)
+    if clean:
+        kept.append(f"{CALENDAR_ICS_ENV}={clean}")
+        os.environ[CALENDAR_ICS_ENV] = clean
+    else:
+        os.environ.pop(CALENDAR_ICS_ENV, None)
     write_private(path, "\n".join(kept) + "\n")
 
 

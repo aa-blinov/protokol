@@ -105,6 +105,7 @@ class SettingsState(BaseModel):
     retention_days: int = Field(default=0, description="Days of history to keep; 0 keeps everything")
     mask_pii: bool = Field(default=True, description="Whether NER and rule-based PII masking is enabled")
     theme: str = Field(default="dark", description="UI theme: light or dark")
+    calendar_ics_url: str = Field(default="", description="Optional iCalendar (.ics) feed URL")
     policy: PolicyState = Field(default_factory=PolicyState, description="What the organisation fixed")
 
 
@@ -122,6 +123,7 @@ class SettingsUpdate(BaseModel):
     )
     mask_pii: bool | None = Field(default=None, description="Enable or disable NER/rule PII masking")
     theme: str | None = Field(default=None, description="UI theme: light or dark")
+    calendar_ics_url: str | None = Field(default=None, description="Optional iCalendar (.ics) feed URL; empty clears")
 
 
 class SettingsResult(BaseModel):

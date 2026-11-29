@@ -22,6 +22,7 @@
     toast,
   } from "@monos/ui";
   import {
+    Calendar,
     Check,
     ChevronDown,
     FileAudio,
@@ -29,6 +30,7 @@
     FolderPlus,
     History,
     Home,
+    MessageSquare,
     Mic,
     Moon,
     Pencil,
@@ -51,6 +53,7 @@
     getS3,
     getSessions,
     getSettings,
+    getUpcomingCalendar,
     saveFolders,
     saveSessions,
     saveTheme,
@@ -60,6 +63,7 @@
     type AnalysisProgress,
     type AnalysisResult,
     type AskResponse,
+    type CalendarEvent,
     type EstimateResult,
     type LocalModelsState,
     type MeetingNote,
@@ -94,7 +98,7 @@
   import { clearDraft, loadDraft, type RecoverableDraft } from "./lib/recStore";
   import { startMeetingRecorder, type MeetingRecorder, type RecorderLevels } from "./lib/recorder";
 
-  type View = "empty" | "history" | "review" | "document";
+  type View = "empty" | "ask" | "history" | "review" | "document";
   type Busy = "none" | "analysing" | "summarising";
 
   let sessions: Session[] = [];
@@ -172,11 +176,12 @@
   let listEl: HTMLUListElement | null = null;
   let estimate: EstimateResult | null = null;
   let estimateTimer: number | undefined;
-  let askOpen = false;
   let askQuestion = "";
+  let askFolder = "__all__";
   let askBusy = false;
-  let askResult: AskResponse | null = null;
+  let askHistory: Array<{ question: string; result: AskResponse }> = [];
   let askError = "";
+  let upcomingEvents: CalendarEvent[] = [];
   let sessionsLoaded = false;
   let booted = false;
 
@@ -395,9 +400,10 @@
     askBusy = true;
     askError = "";
     try {
-      const folderFilter =
-        selectedFolder !== "__all__" && selectedFolder !== "__trash__" ? selectedFolder : undefined;
-      askResult = await askMeetings(q, undefined, folderFilter);
+      const folderFilter = askFolder !== "__all__" ? askFolder : undefined;
+      const res = await askMeetings(q, undefined, folderFilter);
+      askHistory = [{ question: q, result: res }, ...askHistory];
+      askQuestion = "";
     } catch (caught) {
       askError = caught instanceof Error ? caught.message : String(caught);
     } finally {
@@ -714,6 +720,9 @@
       loadDraft().then((d) => (draftRecording = d)),
       getS3().then((s) => (s3State = s)).catch(() => (s3State = null)),
       getFolders().then((f) => (folders = f)).catch(() => (folders = [])),
+      getUpcomingCalendar()
+        .then((res) => (upcomingEvents = res.events ?? []))
+        .catch(() => (upcomingEvents = [])),
       getSettings()
         .then((loaded) => {
           settings = loaded;
@@ -845,6 +854,20 @@
               <div class="flex items-center gap-2.5 text-sm font-medium">
                 <Home class="h-4 w-4 shrink-0" />
                 <span>Главная</span>
+              </div>
+            </SidebarItem>
+            <SidebarItem
+              active={!settingsOpen && view === "ask"}
+              label="Спросить"
+              on:click={() => {
+                settingsOpen = false;
+                view = "ask";
+                error = "";
+              }}
+            >
+              <div class="flex items-center gap-2.5 text-sm font-medium">
+                <MessageSquare class="h-4 w-4 shrink-0" />
+                <span>Спросить</span>
               </div>
             </SidebarItem>
             <SidebarItem
@@ -1109,7 +1132,146 @@
                 </div>
               </Card>
             </div>
+
+            {#if upcomingEvents.length > 0}
+              <Card padding="lg" class="space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2">
+                    <Calendar class="h-4 w-4 text-ink-faint" />
+                    <h3 class="text-sm font-bold text-ink">Ближайшие встречи</h3>
+                  </div>
+                  <span class="text-xs text-ink-faint">из календаря</span>
+                </div>
+                <ul class="divide-y divide-line">
+                  {#each upcomingEvents.slice(0, 3) as ev (ev.uid || ev.start + ev.title)}
+                    <li class="flex flex-wrap items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+                      <div class="min-w-0 flex-1">
+                        <div class="truncate text-sm font-semibold text-ink">{ev.title}</div>
+                        <div class="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
+                          <span class="tabular-nums">
+                            {new Date(ev.start).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+                          </span>
+                          {#if ev.attendees?.length}
+                            <span class="truncate">
+                              · {ev.attendees.slice(0, 3).map((a) => a.name).join(", ")}{ev.attendees.length > 3 ? ` +${ev.attendees.length - 3}` : ""}
+                            </span>
+                          {/if}
+                        </div>
+                      </div>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={busy !== "none" || recording}
+                        on:click={() => void startRecording()}
+                      >
+                        <Mic class="mr-1 inline h-3.5 w-3.5" />
+                        Записать
+                      </Button>
+                    </li>
+                  {/each}
+                </ul>
+              </Card>
+            {/if}
           </div>
+        {:else if view === "ask"}
+          <section aria-label="Спросить по встречам" class="space-y-5">
+            <header class="flex flex-wrap items-baseline justify-between gap-2 border-b border-line pb-4">
+              <div>
+                <h2 class="text-xl font-bold tracking-tight text-ink">Спросить по встречам</h2>
+                <p class="mt-1 text-sm text-ink-soft">
+                  Ответы по вашим расшифровкам, заметкам и выжимкам со ссылками на источники.
+                </p>
+              </div>
+              {#if folders.length > 0}
+                <div class="w-48">
+                  <Select
+                    size="sm"
+                    bind:value={askFolder}
+                    options={[
+                      { value: "__all__", label: `Все встречи (${activeSessions.length})` },
+                      ...folders.map((f) => ({
+                        value: f,
+                        label: `${f} (${activeSessions.filter((s) => s.folder === f).length})`,
+                      })),
+                    ]}
+                  />
+                </div>
+              {/if}
+            </header>
+
+            {#if activeSessions.length === 0}
+              <EmptyState
+                title="Пока нет записей"
+                description="Запишите звонок или загрузите аудиофайл, чтобы задавать вопросы по встречам."
+              >
+                <Button variant="primary" size="md" on:click={goHome}>Перейти к записи</Button>
+              </EmptyState>
+            {:else}
+              <Card padding="lg" class="space-y-3">
+                <form class="flex flex-wrap items-center gap-2" on:submit|preventDefault={() => void runAsk()}>
+                  <div class="min-w-[16rem] flex-1">
+                    <TextField
+                      bind:value={askQuestion}
+                      variant="boxed"
+                      size="md"
+                      placeholder="Например: что решили по срокам и кто отвечает?"
+                      disabled={askBusy}
+                    />
+                  </div>
+                  <Button type="submit" variant="primary" size="md" loading={askBusy} disabled={askBusy || !askQuestion.trim()}>
+                    {askBusy ? "Ищу…" : "Спросить"}
+                  </Button>
+                </form>
+                {#if askError}
+                  <Notice tone="danger" title="Не удалось ответить" dismissible on:dismiss={() => (askError = "")}>
+                    {askError}
+                  </Notice>
+                {/if}
+              </Card>
+
+              {#each askHistory as entry, idx (idx)}
+                <Card padding="lg" class="space-y-3">
+                  <div class="text-xs font-semibold uppercase tracking-wider text-ink-faint">
+                    Вопрос: <span class="normal-case text-ink">{entry.question}</span>
+                  </div>
+                  <div class="text-sm leading-relaxed text-ink">
+                    <Markdown text={entry.result.answer} />
+                  </div>
+                  {#if entry.result.sources.length > 0}
+                    <div class="space-y-1.5 border-t border-line pt-3">
+                      <div class="text-xs font-semibold uppercase tracking-wider text-ink-faint">Источники</div>
+                      <ul class="space-y-1.5">
+                        {#each entry.result.sources as src (src.session_id)}
+                          <li class="rounded-md border border-line bg-bg px-3 py-2 text-xs">
+                            <button
+                              type="button"
+                              class="font-semibold text-ink underline decoration-ink-faint hover:text-accent"
+                              on:click={() => {
+                                const found = sessions.find((s) => s.id === src.session_id);
+                                if (found) {
+                                  current = found;
+                                  shownMode = null;
+                                  docQuery = "";
+                                  docCursor = 0;
+                                  view = "document";
+                                  error = "";
+                                }
+                              }}
+                            >
+                              [{src.index}] {src.name}
+                            </button>
+                            {#if src.excerpt}
+                              <p class="mt-1 line-clamp-2 text-ink-soft">{src.excerpt}</p>
+                            {/if}
+                          </li>
+                        {/each}
+                      </ul>
+                    </div>
+                  {/if}
+                </Card>
+              {/each}
+            {/if}
+          </section>
         {:else if view === "history"}
           <section aria-label="История" class="space-y-5">
             <header class="flex flex-wrap items-baseline justify-between gap-2">
@@ -1127,84 +1289,12 @@
                 {#if selectedFolder === "__trash__" && trashedSessions.length > 0}
                   <Button variant="danger" size="sm" on:click={emptyTrash}>Очистить корзину</Button>
                 {:else if activeSessions.length > 0}
-                  <Button
-                    variant={askOpen ? "primary" : "secondary"}
-                    size="sm"
-                    on:click={() => (askOpen = !askOpen)}
-                  >
-                    Спросить по встречам
-                  </Button>
                   <span class="text-xs tabular-nums text-ink-faint">
                     {activeSessions.length} {pluralRu(activeSessions.length, "запись", "записи", "записей")}
                   </span>
                 {/if}
               </div>
             </header>
-
-            {#if askOpen && selectedFolder !== "__trash__" && activeSessions.length > 0}
-              <Card padding="lg" class="space-y-3">
-                <form
-                  class="flex flex-wrap items-center gap-2"
-                  on:submit|preventDefault={() => void runAsk()}
-                >
-                  <div class="min-w-[16rem] flex-1">
-                    <TextField
-                      bind:value={askQuestion}
-                      variant="boxed"
-                      size="sm"
-                      placeholder="Например: что решили по срокам и кто отвечает?"
-                      disabled={askBusy}
-                    />
-                  </div>
-                  <Button type="submit" variant="primary" size="sm" loading={askBusy} disabled={askBusy || !askQuestion.trim()}>
-                    {askBusy ? "Ищу…" : "Спросить"}
-                  </Button>
-                </form>
-                {#if askError}
-                  <Notice tone="danger" title="Не удалось ответить" dismissible on:dismiss={() => (askError = "")}>
-                    {askError}
-                  </Notice>
-                {/if}
-                {#if askResult}
-                  <div class="space-y-3 border-t border-line pt-3">
-                    <div class="text-sm leading-relaxed text-ink">
-                      <Markdown text={askResult.answer} />
-                    </div>
-                    {#if askResult.sources.length > 0}
-                      <div class="space-y-1.5">
-                        <div class="text-xs font-semibold uppercase tracking-wider text-ink-faint">Источники</div>
-                        <ul class="space-y-1.5">
-                          {#each askResult.sources as src (src.session_id)}
-                            <li class="rounded-md border border-line bg-bg px-3 py-2 text-xs">
-                              <button
-                                type="button"
-                                class="font-semibold text-ink underline decoration-ink-faint hover:text-accent"
-                                on:click={() => {
-                                  const found = sessions.find((s) => s.id === src.session_id);
-                                  if (found) {
-                                    current = found;
-                                    shownMode = null;
-                                    docQuery = "";
-                                    docCursor = 0;
-                                    view = "document";
-                                    error = "";
-                                  }
-                                }}
-                              >
-                                [{src.index}] {src.name}
-                              </button>
-                              {#if src.excerpt}
-                                <p class="mt-1 line-clamp-2 text-ink-soft">{src.excerpt}</p>
-                              {/if}
-                            </li>
-                          {/each}
-                        </ul>
-                      </div>
-                    {/if}
-                  </div>
-                {/if}
-              </Card>
-            {/if}
 
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-2">

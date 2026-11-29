@@ -199,6 +199,7 @@ def _settings_state() -> schemas.SettingsState:
         retention_days=settings.retention_days(),
         mask_pii=settings.mask_pii(),
         theme=settings.current_theme(),
+        calendar_ics_url=settings.calendar_ics_url(),
         policy=_policy_state(),
     )
 
@@ -472,6 +473,8 @@ def update_settings(request: schemas.SettingsUpdate) -> schemas.SettingsResult:
         settings.save_mask_pii(request.mask_pii)
     if request.theme in ("light", "dark"):
         settings.save_theme(request.theme)
+    if request.calendar_ics_url is not None:
+        settings.save_calendar_ics_url(request.calendar_ics_url)
     detail = "Сохранено" if not key else "Ключ проверен и сохранён"
     return schemas.SettingsResult(ok=True, detail=detail, settings=_settings_state())
 
@@ -537,7 +540,7 @@ def ask_across_meetings(request: schemas.AskRequest) -> schemas.AskResponse:
 @app.get("/api/calendar/upcoming")
 def calendar_upcoming(url: str = "") -> dict:
     """Return upcoming events from CALENDAR_ICS_URL (or explicit ``url``)."""
-    target = url.strip() or os.getenv("CALENDAR_ICS_URL", "").strip()
+    target = url.strip() or settings.calendar_ics_url()
     if not target:
         return {"status": "unconfigured", "events": []}
     try:

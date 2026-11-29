@@ -11,6 +11,13 @@ All notable changes to protokol. Versions are ordered newest first.
   works on the code next.
 -->
 
+## [0.4.1] - 2026-11-29
+
+### Added
+
+- Dedicated **«Спросить»** screen in the left navigation sidebar with folder filtering, Q&A history, and clickable source links.
+- **«Ближайшие встречи»** card on the Home screen powered by `.ics` calendar feeds, plus calendar URL configuration in Settings.
+
 ## [0.4.0] - 2026-11-29
 
 ### Added

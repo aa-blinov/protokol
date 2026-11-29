@@ -47,6 +47,7 @@
   let extra = initialState?.extra ?? "";
   let retentionDays: number | null = initialState?.retention_days ?? 30;
   let maskPii = initialState?.mask_pii ?? true;
+  let calendarIcsUrl = initialState?.calendar_ics_url ?? "";
 
   let saving = false;
   let checking = false;
@@ -92,6 +93,7 @@
       extra = loaded.extra;
       retentionDays = loaded.retention_days ?? 30;
       maskPii = loaded.mask_pii ?? true;
+      calendarIcsUrl = loaded.calendar_ics_url ?? "";
       if (loaded.has_key) {
         models = await getModels().catch(() => []);
       }
@@ -140,6 +142,7 @@
         extra,
         retentionDays !== null && Number.isFinite(retentionDays) ? retentionDays : null,
         maskPii,
+        calendarIcsUrl.trim(),
       );
       state = res.settings;
       key = "";
@@ -433,6 +436,12 @@
               incrementLabel="Увеличить срок хранения"
             />
           </div>
+          <TextField
+            label="Календарь (.ics / webcal) для подсказки встреч на Главной"
+            bind:value={calendarIcsUrl}
+            placeholder="https://calendar.google.com/calendar/ical/.../basic.ics"
+            disabled={locked}
+          />
         </div>
       </Section>
 

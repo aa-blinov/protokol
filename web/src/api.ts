@@ -319,6 +319,8 @@ export interface SettingsState {
   mask_pii?: boolean;
   /** UI theme persisted on disk across Electron port changes. */
   theme?: "light" | "dark";
+  /** Optional iCalendar (.ics) feed URL for upcoming meetings. */
+  calendar_ics_url?: string;
   /** What the organisation fixed on this Mac, if it deployed a policy. */
   policy: PolicyState;
 }
@@ -390,6 +392,7 @@ export async function saveSettings(
   extra: string,
   retentionDays: number | null = null,
   maskPii: boolean | null = null,
+  calendarIcsUrl: string | null = null,
 ): Promise<SettingsResult> {
   const response = await request("/api/settings", {
     method: "POST",
@@ -402,6 +405,7 @@ export async function saveSettings(
       extra,
       retention_days: retentionDays,
       ...(maskPii !== null ? { mask_pii: maskPii } : {}),
+      ...(calendarIcsUrl !== null ? { calendar_ics_url: calendarIcsUrl } : {}),
     }),
   });
   if (!response.ok) await toError(response);
@@ -613,6 +617,21 @@ export async function askMeetings(
       folder: folder ?? null,
     }),
   });
+  if (!response.ok) await toError(response);
+  return response.json();
+}
+
+export interface CalendarEvent {
+  uid: string;
+  title: string;
+  start: string;
+  end: string;
+  attendees: { name: string; email: string }[];
+  meeting_link: string | null;
+}
+
+export async function getUpcomingCalendar(): Promise<{ status: string; events: CalendarEvent[] }> {
+  const response = await request("/api/calendar/upcoming");
   if (!response.ok) await toError(response);
   return response.json();
 }
