@@ -1,5 +1,7 @@
 /** Typed client for the FastAPI backend. */
 
+import { withToken } from "./lib/token";
+
 declare global {
   interface Window {
     protokolDesktop?: {
@@ -167,7 +169,7 @@ async function request(input: string, init?: RequestInit): Promise<Response> {
     // forever. The resulting RangeError was caught by the wrapper's own catch,
     // turned into "connection lost", and swallowed by the callers — every
     // request in the app failed silently and the history rendered empty.
-    return await fetch(input, init);
+    return await fetch(input, withToken(init));
   } catch {
     throw new Error(
       "Связь с внутренним сервисом прервалась. Закройте и снова откройте приложение, затем повторите.",
@@ -901,7 +903,13 @@ function toSession(stored: unknown): Session | null {
   };
   if (!entry || typeof entry !== "object") return null;
   if (entry.analysis && typeof entry.analysis === "object") {
+    // Everything the file holds is kept: notes, the folder, the attendees, the
+    // bin marker. Listing fields one by one used to drop them -- and the history
+    // is written back whole a moment after it is read, so the dropped values were
+    // erased from the disk at the next launch.
+    const { result: _legacyResult, summary: legacySummary, ...kept } = entry;
     return {
+      ...kept,
       id: entry.id ?? "",
       name: entry.name ?? "Без названия",
       createdAt: entry.createdAt ?? new Date(0).toISOString(),
@@ -909,8 +917,8 @@ function toSession(stored: unknown): Session | null {
       // A session written before one-summary-per-mode arrives with a single
       // `summary`; it becomes the entry for the mode it was made in, which is
       // carried in the summary itself.
-      summaries: entry.summaries ?? (entry.summary ? { [entry.summary.preset ?? "decisions"]: entry.summary } : {}),
-    };
+      summaries: entry.summaries ?? (legacySummary ? { [legacySummary.preset ?? "decisions"]: legacySummary } : {}),
+    } as Session;
   }
   const legacy = entry.result;
   if (!legacy || typeof legacy.transcript !== "string") return null;

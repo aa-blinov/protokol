@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { withToken } from "../token";
   import { Button, Card, FilterChip, Section, Separator } from "@monos/ui";
   import { Check, Command, Copy } from "lucide-svelte";
   import { onMount } from "svelte";
@@ -85,7 +86,7 @@
 
   async function refreshMcpStatus() {
     try {
-      const resp = await fetch("/api/mcp/install");
+      const resp = await fetch("/api/mcp/install", withToken());
       if (resp.ok) mcpInstalled = await resp.json();
     } catch {
       /* ignore */
@@ -96,11 +97,14 @@
     mcpBusy = target;
     mcpError = "";
     try {
-      const resp = await fetch("/api/mcp/install", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ target }),
-      });
+      const resp = await fetch(
+        "/api/mcp/install",
+        withToken({
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ target }),
+        }),
+      );
       if (resp.ok) {
         await refreshMcpStatus();
       } else {
@@ -115,7 +119,7 @@
   onMount(async () => {
     void refreshMcpStatus();
     try {
-      const resp = await fetch("/api/mcp/config");
+      const resp = await fetch("/api/mcp/config", withToken());
       if (resp.ok) {
         const data = await resp.json();
         if (data.claude_cli) claudeCli = data.claude_cli;

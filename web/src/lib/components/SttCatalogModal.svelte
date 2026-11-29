@@ -13,6 +13,22 @@
   export let onDownload: (id: string) => void = () => {};
   export let onDelete: (id: string) => void = () => {};
 
+  // A model that writes numbers as words cannot be masked: the PII model does not
+  // read "восемь девятьсот" as a phone number, and the number reaches the provider
+  // in the clear. The badge said so, but a badge is not a decision. Choosing one
+  // takes a second, explicit click.
+  let confirming: string | null = null;
+
+  function pick(id: string, digitsSafe: boolean | undefined) {
+    if (digitsSafe === false && confirming !== id) {
+      confirming = id;
+      return;
+    }
+    confirming = null;
+    onPick(id);
+    open = false;
+  }
+
   function formatSize(bytes: number): string {
     const mb = bytes / (1024 * 1024);
     if (mb >= 1024) return `${(mb / 1024).toFixed(2)} ГБ`;
@@ -37,10 +53,7 @@
           <button
             type="button"
             disabled={busy}
-            on:click={() => {
-              onPick(option.id);
-              open = false;
-            }}
+            on:click={() => pick(option.id, option.digits_safe)}
             class="flex w-full items-start justify-between gap-4 rounded-md px-2.5 py-2 text-left transition-colors {isSelected
               ? 'bg-surface-2 ring-1 ring-accent'
               : 'hover:bg-surface-2/60'}"
@@ -52,6 +65,13 @@
                   <Badge tone="warning">числа словами</Badge>
                 {/if}
               </div>
+              {#if option.digits_safe === false}
+                <p class="mt-1 text-xs text-warning-text">
+                  Эта модель пишет числа словами. Телефоны, счета и паспорта в расшифровке
+                  перестанут распознаваться как числа, и часть личных данных уйдёт провайдеру
+                  открытой.{#if confirming === option.id} Нажмите ещё раз, если это приемлемо.{/if}
+                </p>
+              {/if}
               {#if option.description}
                 <p class="mt-0.5 text-xs text-ink-soft">{option.description}</p>
               {/if}
@@ -87,8 +107,8 @@
                 Скачать
               </Button>
             {:else if option.installed && !isSelected}
-              <Button variant="secondary" size="sm" disabled={busy} on:click={() => onPick(option.id)}>
-                Выбрать
+              <Button variant="secondary" size="sm" disabled={busy} on:click={() => pick(option.id, option.digits_safe)}>
+                {confirming === option.id ? "Всё равно выбрать" : "Выбрать"}
               </Button>
               <Button variant="danger" size="sm" disabled={busy} on:click={() => onDelete(option.id)}>
                 Удалить

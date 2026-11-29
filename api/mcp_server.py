@@ -15,7 +15,9 @@ from typing import Any, Callable
 
 import ask as ask_mod
 import calendar_ics
+import config
 import settings
+from storage import write_private
 
 SUPPORTED_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 
@@ -165,8 +167,11 @@ def _default_load_sessions() -> list[dict[str, Any]]:
 
 
 def _default_save_sessions(sessions: list[dict[str, Any]]) -> None:
+    # The same file the app writes, so the same rules: 0600 and a rename into
+    # place. `write_text` created it 0644 when the file was new and could leave a
+    # half-written history behind if the process died mid-write.
     path = settings.settings_path().parent / "sessions.json"
-    path.write_text(json.dumps(sessions, ensure_ascii=False), encoding="utf-8")
+    write_private(path, json.dumps(sessions, ensure_ascii=False))
 
 
 def _default_load_folders() -> list[str]:
@@ -353,7 +358,7 @@ def _call_tool(
                 base_url=base_url,
                 session_ids=arguments.get("meeting_ids"),
                 folder=arguments.get("folder"),
-                mask_pii=settings.mask_pii(),
+                mask_pii=settings.mask_pii() or config.POLICY.mask_pii is True,
             ),
             False,
         )

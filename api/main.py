@@ -6,6 +6,7 @@ is masked first and placeholders are only restored in the response, locally.
 
 from __future__ import annotations
 
+import hmac
 import io
 import json
 import logging
@@ -19,15 +20,15 @@ import uuid
 from collections import deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from threading import Event, Lock
+from threading import Event, Lock, Thread
 
 import av
 import httpx
 
-from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 
 import config
 import analysis_cache
@@ -55,15 +56,61 @@ from stt import TARGET_SAMPLE_RATE, Stt
 log = logging.getLogger("protokol")
 app = FastAPI(title="STT → PII → OpenRouter", version="0.1.0")
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# No CORS middleware on purpose. The interface is served by this same process in
+# the bundle, and the dev server proxies `/api` (web/vite.config.ts), so a
+# cross-origin request is never legitimate. The context allowed localhost:3000
+# with every method, which is an open door for any page on that port -- and for
+# the multipart endpoints, which need no preflight at all.
+
+# The API listens on 127.0.0.1, which every process on the machine can reach, and a
+# web page can reach through DNS rebinding. The desktop shell hands the window a
+# token in its address and the page sends it back in a header; a request without it
+# is not from our interface. Left unset -- a dev server, the browser checks, the MCP
+# server -- the API does not ask, because there is no shell to hand anything out.
+API_TOKEN = os.getenv("PROTOKOL_API_TOKEN", "").strip()
+TOKEN_HEADER = "x-protokol-token"
+# The health check is what the shell polls before it has a window to hand a token
+# to, and it says nothing about the recordings.
+TOKEN_EXEMPT = ("/api/health",)
+
+
+@app.middleware("http")
+async def _require_token(request: Request, call_next):
+    if API_TOKEN and request.url.path.startswith("/api/") and request.url.path not in TOKEN_EXEMPT:
+        if not hmac.compare_digest(request.headers.get(TOKEN_HEADER, ""), API_TOKEN):
+            return JSONResponse({"detail": "Нет доступа к локальному API."}, status_code=401)
+    return await call_next(request)
+
+
+# A request whose Host is not this machine did not come from the interface: it came
+# from a page that re-pointed a name at 127.0.0.1.
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "[::1]", "testserver"])
 
 # Models are large (GigaAM ~885 MB, PII-NER ~711 MB) and slow to load, so they
 # are created once, lazily, and shared. This keeps /api/mask usable without them.
+# The desktop shell starts this process as its child. If the shell dies in a way
+# it cannot clean up after -- `kill -9`, a crash inside a native call -- the sidecar
+# is reparented and keeps listening with no window and no owner. Watching the
+# parent costs one thread and takes the API down with the app that owns it.
+def _watch_parent() -> None:
+    parent = os.getenv("PROTOKOL_PARENT_PID", "").strip()
+    if not parent.isdigit():
+        return
+    started_under = os.getppid()
+
+    def watch() -> None:
+        while True:
+            time.sleep(2.0)
+            if os.getppid() != started_under:
+                log.info("the app that started this process is gone; stopping")
+                os._exit(0)
+
+    Thread(target=watch, name="parent-watch", daemon=True).start()
+
+
+_watch_parent()
+
+
 _stt: Stt | None = None
 _ner: PiiNer | None = None
 _load_lock = Lock()
@@ -151,6 +198,16 @@ def _entities_out(result) -> list[schemas.Entity]:
     return [schemas.Entity(**vars(entity)) for entity in result.entities]
 
 
+def masking_required() -> bool:
+    """Whether personal data must be masked: the switch, or the organisation's rule.
+
+    The switch is the person's; a policy that says `"mask_pii": true` is not
+    something the settings dialog can undo, because that is the promise the
+    product is sold on.
+    """
+    return settings.mask_pii() or config.POLICY.mask_pii is True
+
+
 def _spans(text: str) -> list:
     """Every span to mask: the model's, plus the rules only where it missed.
 
@@ -163,7 +220,7 @@ def _spans(text: str) -> list:
     identifier than the words before it ("СНИЛС" followed by a number the model called
     OMS) keeps its place and gets the label the name asks for.
     """
-    if not settings.mask_pii():
+    if not masking_required():
         return []
     model_spans = relabel_by_name(text, get_ner().predict(text))
     return (
@@ -171,6 +228,36 @@ def _spans(text: str) -> list:
         + fill_gaps(text, model_spans, find_candidates(text))
         + fill_word_gaps(text, model_spans, find_word_candidates(text))
     )
+
+
+def _masked_jargon(entity_map: dict[str, str]) -> list[str]:
+    """The glossary, with the names this recording holds swapped for their tokens.
+
+    A glossary is text the model reads: an entry that names a person is a name on
+    the wire unless it is a token, and the interface asks for names. Entries this
+    recording does not hold are dropped instead of refused -- a glossary is shared
+    across meetings, so a name from another one is normal in it and no reason to
+    break the summary the person asked for.
+    """
+    kept: list[str] = []
+    if not masking_required():
+        return kept
+    for entry in settings.current_jargon():
+        if not str(entry).strip():
+            continue
+        try:
+            kept.append(bind_requirements(str(entry), _spans(str(entry)), entity_map))
+        except UnboundRequirement:
+            log.info("glossary entry names data this recording does not hold; not sent")
+    return kept
+
+
+def _jargon_line(entity_map: dict[str, str]) -> str:
+    """The glossary sentence of the prompt, or an empty string when there is none."""
+    kept = _masked_jargon(entity_map)
+    if not kept:
+        return ""
+    return f"Словарь терминов и имён (пиши их точно так): {', '.join(kept)}."
 
 
 def _bound_requirements(extra: str, entity_map: dict[str, str]) -> str:
@@ -212,7 +299,7 @@ def _settings_state() -> schemas.SettingsState:
             for address, saved in settings.provider_keys().items()
         },
         retention_days=settings.retention_days(),
-        mask_pii=settings.mask_pii(),
+        mask_pii=masking_required(),
         theme=settings.current_theme(),
         calendar_ics_url=settings.calendar_ics_url(),
         jargon=settings.current_jargon(),
@@ -503,6 +590,8 @@ def update_settings(request: schemas.SettingsUpdate) -> schemas.SettingsResult:
     if request.retention_days is not None:
         settings.save_retention(request.retention_days)
     if request.mask_pii is not None:
+        if config.POLICY.mask_pii is True and not request.mask_pii:
+            raise HTTPException(403, "Маскирование личных данных задано организацией и не отключается.")
         settings.save_mask_pii(request.mask_pii)
     if request.theme in ("light", "dark"):
         settings.save_theme(request.theme)
@@ -553,7 +642,12 @@ def verify_key(request: schemas.KeyCheck) -> schemas.KeyCheckResult:
     """Check a key against the configured address, without saving unless asked."""
     if request.remember and config.POLICY.lock_settings:
         raise HTTPException(403, "Настройки задаёт организация. Изменить их в приложении нельзя.")
-    target = request.base_url.strip() or settings.current_base_url()
+    target = request.base_url.strip().rstrip("/") or settings.current_base_url()
+    # Remembering a key also remembers the address it was checked against, so the
+    # policy's address has to be checked here too -- otherwise this endpoint is a
+    # way around the one above.
+    if request.remember and config.POLICY.base_url and target.rstrip("/") != config.POLICY.base_url:
+        raise HTTPException(403, "Адрес сервиса задан организацией.")
     check = settings.verify(request.key, target)
     if check["ok"] and request.remember:
         settings.save(request.key.strip(), settings.current_model(), target)
@@ -675,7 +769,7 @@ def ask_across_meetings(request: schemas.AskRequest) -> schemas.AskResponse:
             base_url=base_url,
             session_ids=request.session_ids,
             folder=request.folder,
-            mask_pii=settings.mask_pii(),
+            mask_pii=masking_required(),
         )
     except ValueError as error:
         raise HTTPException(400, str(error)) from error
@@ -1129,29 +1223,15 @@ def _apply_dictation_preset(raw_text: str, preset: str) -> str:
         instruction = _DICTATION_PRESETS.get(preset)
     if not instruction or not raw_text.strip():
         return raw_text
-    key = settings.current_key()
-    base_url = settings.current_base_url()
-    if not key and not llm.is_local_url(base_url):
-        return raw_text
     try:
-        if settings.mask_pii():
-            spans = detect_spans(raw_text)
-            masked = masking.mask(raw_text, spans)
+        client = get_llm()
+        if masking_required():
+            masked = mask(raw_text, _spans(raw_text))
             system = f"{llm.SAFETY_PREFIX}\n{instruction}"
-            res = LlmClient(key, base_url).complete(
-                masked.text,
-                model=settings.current_model(),
-                system=system,
-                max_tokens=1024,
-            )
-            return masking.unmask(res.text, masked.entity_map).strip() or raw_text
-        res = LlmClient(key, base_url).complete(
-            raw_text,
-            model=settings.current_model(),
-            system=instruction,
-            max_tokens=1024,
-        )
-        return res.text.strip() or raw_text
+            res = client.complete(masked.masked_text, settings.current_model(), system=system)
+            return unmask(res.reply, masked.entity_map).strip() or raw_text
+        res = client.complete(raw_text, settings.current_model(), system=instruction)
+        return res.reply.strip() or raw_text
     except Exception:
         log.exception("dictation preset failed; falling back to raw text")
         return raw_text
@@ -1448,7 +1528,7 @@ def _analyse(
         diarize,
         dual_channel=dual_channel,
         diarize_mic=diarize_mic,
-        mask_pii=settings.mask_pii(),
+        mask_pii=masking_required(),
     )
     _save_audio(key, suffix, audio)
     cached = analysis_cache.get(key)
@@ -1701,22 +1781,32 @@ def summarize(request: schemas.SummarizeRequest) -> schemas.SummarizeResult:
     # still in the history, still transcribed, and whose summary the user wants
     # to re-run is both wrong and unusable. The masked text lives in the session
     # file on this machine, so accept it from there when the cache misses.
-    masked_text = (cached or {}).get("masked_text") or request.masked_text
-    if not masked_text.strip():
-        raise HTTPException(
-            404,
-            "Расшифровка этой записи не сохранилась для повторной выжимки. "
-            "Загрузите файл заново, это займёт столько же времени, сколько занял первый раз.",
-        )
-    entity_map = (cached or {}).get("entity_map") or request.entity_map or {}
+    if cached and cached.get("masked_text"):
+        masked_text = cached["masked_text"]
+        entity_map = cached.get("entity_map") or {}
+    else:
+        # A text handed over by the interface is masked here again rather than
+        # trusted. It was stored during an earlier run, possibly with masking off,
+        # and a raw value stored back then would otherwise go to the provider on
+        # the strength of the switch being on today. Masking an already masked text
+        # finds nothing and changes nothing.
+        if not request.masked_text.strip():
+            raise HTTPException(
+                404,
+                "Расшифровка этой записи не сохранилась для повторной выжимки. "
+                "Загрузите файл заново, это займёт столько же времени, сколько занял первый раз.",
+            )
+        again = mask(request.masked_text, _spans(request.masked_text))
+        masked_text = again.masked_text
+        entity_map = {**(request.entity_map or {}), **again.entity_map}
     preset = request.preset or settings.current_preset()
     extra = _bound_requirements(
         settings.current_extra() if request.extra is None else request.extra,
         entity_map,
     )
-    jargon = settings.current_jargon()
-    if jargon:
-        extra = (extra + "\n" if extra else "") + f"Словарь терминов и имён (пиши их точно так): {', '.join(jargon)}."
+    jargon_line = _jargon_line(entity_map)
+    if jargon_line:
+        extra = (extra + "\n" if extra else "") + jargon_line
     started = time.perf_counter()
     try:
         result = get_llm().complete_meeting(masked_text, request.model, preset, extra)
@@ -1870,6 +1960,9 @@ async def process(
             except HTTPException as error:
                 yield _line("error", 100, str(error.detail))
                 return
+            jargon_line = _jargon_line(result.entity_map)
+            if jargon_line:
+                extra = (extra + "\n" if extra else "") + jargon_line
             started = time.perf_counter()
             yield _line("llm", 70, f"Запрос к {llm_model}")
             completion = get_llm().complete_meeting(

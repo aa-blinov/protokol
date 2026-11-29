@@ -25,6 +25,11 @@
   // dictation stays silent rather than falling back to a tone nobody chose.
   let cueSounds: SoundsState | null = null;
   let silentNow = false;
+  // `startRecording` opens the microphone asynchronously, and a quick tap releases
+  // the key before it has. Without these two the release found `phase` still idle,
+  // did nothing, and the recording stayed on with no key held.
+  let starting = false;
+  let stopRequested = false;
   let unsubToggle: (() => void) | null = null;
   let unsubStart: (() => void) | null = null;
   let unsubStop: (() => void) | null = null;
@@ -98,6 +103,12 @@
   }
 
   async function startRecording() {
+    if (starting || phase === "recording" || phase === "transcribing") return;
+    starting = true;
+    stopRequested = false;
+    // Measured from the key press, not from the moment the microphone answered:
+    // opening it takes a few hundred milliseconds and would flatter every tap.
+    startedAtMs = Date.now();
     clearTimers();
     chunks = [];
     seconds = 0;
@@ -133,11 +144,16 @@
         void finishRecording();
       };
       rec.start(200);
-      startedAtMs = Date.now();
       phase = "recording";
+      starting = false;
       statusText = "Идёт диктовка…";
       playCue("start");
       window.protokolDesktop?.setDictationState?.(true);
+      if (stopRequested) {
+        stopRequested = false;
+        handleStop();
+        return;
+      }
       timer = setInterval(() => {
         seconds += 1;
       }, 1000);
@@ -186,6 +202,7 @@
         /* ignore AudioContext errors */
       }
     } catch (e) {
+      starting = false;
       releaseMic();
       phase = "error";
       statusText = e instanceof Error ? e.message : "Нет доступа к микрофону";
@@ -257,12 +274,19 @@
   }
 
   function handleStart() {
+    if (starting) return;
     if (phase === "idle" || phase === "done" || phase === "error") {
       void startRecording();
     }
   }
 
   function handleStop() {
+    if (starting) {
+      // The key came back up before the microphone did; the release is remembered
+      // and acted on as soon as recording starts.
+      stopRequested = true;
+      return;
+    }
     if (phase !== "recording") return;
     if (minHoldMs > 0 && Date.now() - startedAtMs < minHoldMs) {
       cancelRecording();

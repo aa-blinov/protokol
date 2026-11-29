@@ -37,6 +37,7 @@ KNOWN_KEYS = frozenset(
         "allow_model_download",
         "zdr",
         "data_collection",
+        "mask_pii",
     }
 )
 MAX_RETENTION_DAYS = 3650
@@ -55,6 +56,10 @@ class Policy:
     allow_model_download: bool = True
     zdr: bool | None = None
     data_collection: str | None = None
+    # True forces masking on and does not let the switch turn it off: without it a
+    # managed Mac could be told to send raw transcripts to a provider by anyone who
+    # can reach the local API, which is every process on the machine.
+    mask_pii: bool | None = None
     errors: tuple[str, ...] = field(default_factory=tuple)
 
 
@@ -84,6 +89,7 @@ def load(file: Path | None = None) -> Policy:
         "allow_model_download": _check_bool,
         "zdr": _check_bool,
         "data_collection": _check_collection,
+        "mask_pii": _check_bool,
     }
     for name, check in checks.items():
         if name not in data:

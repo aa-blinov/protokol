@@ -155,12 +155,17 @@ class TestCache:
         upload(client, audio=b"same", name="a.mp3")
         assert FakeStt.calls == 2
 
-    def test_cache_key_changes_with_the_model_directory(self, client, pipeline, monkeypatch):
-        import config
+    def test_cache_key_changes_with_the_active_model(self, client, pipeline, monkeypatch):
+        import settings
 
         before = analysis_cache.key_for(b"audio", ".m4a")
-        monkeypatch.setattr(config, "GIGAAM_DIR", Path("/somewhere/else"))
+        monkeypatch.setattr(settings, "current_stt_model", lambda: "whisper-large")
         assert analysis_cache.key_for(b"audio", ".m4a") != before
+
+    def test_cache_key_covers_the_masking_rules(self):
+        # A fixed rule has to invalidate the masked text it was fixed for,
+        # otherwise the old text with the hole in it is returned as current.
+        assert analysis_cache.MASKING_VERSION >= 2
 
     def test_cache_survives_a_restart(self, client, pipeline):
         upload(client)

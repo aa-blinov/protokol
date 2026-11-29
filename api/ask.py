@@ -27,6 +27,33 @@ ASK_SYSTEM_PROMPT = (
 )
 
 
+def _mask_with_maps(text: str, maps: list[dict[str, str]]) -> str:
+    """Mask ``text`` against every recording's values, one map at a time.
+
+    Several maps are applied in turn rather than merged: merging keeps one value
+    per token, and two meetings both call someone ``PERSON_1``. A value that no
+    recording holds cannot be masked here, and is left alone.
+    """
+    out = text
+    for mapping in maps:
+        out = masking.mask_known(out, mapping)
+    return out
+
+
+def _free_token(token: str, used: set[str]) -> str:
+    """A placeholder name of the same type that ``used`` does not hold.
+
+    The number is what changes, so the type prefix stays where the rest of the
+    code looks for it (`PERSON_1`, then `PERSON_2`, never `PERSON_1_2`).
+    """
+    kind = token.strip("[]").rsplit("_", 1)[0]
+    bare = {name.strip("[]") for name in used}
+    number = 1
+    while f"{kind}_{number}" in bare:
+        number += 1
+    return f"{kind}_{number}"
+
+
 def _tokens(text: str) -> list[str]:
     return [t.lower().replace("ё", "е") for t in _WORD_RE.findall(text or "")]
 
@@ -160,6 +187,7 @@ def ask_meetings(
 
     q_terms = set(_tokens(clean_q))
     merged_map: dict[str, str] = {}
+    session_maps: list[dict[str, str]] = []
     context_blocks: list[str] = []
     sources: list[dict[str, Any]] = []
     used_chars = 0
@@ -167,24 +195,43 @@ def ask_meetings(
     for idx, item in enumerate(selected, start=1):
         analysis = item.get("analysis") or {}
         entity_map = analysis.get("entity_map") or {}
-        if isinstance(entity_map, dict):
-            for token, raw_val in entity_map.items():
-                if isinstance(token, str) and isinstance(raw_val, str):
-                    merged_map.setdefault(token, raw_val)
+        if not isinstance(entity_map, dict):
+            entity_map = {}
+        # Each recording numbers its people from one, so `PERSON_1` in two
+        # meetings are two people. A token that is already taken by a different
+        # value is renamed in this block, or the answer would restore the wrong
+        # person from another meeting.
+        renamed: dict[str, str] = {}
+        for token, raw_val in entity_map.items():
+            if not isinstance(token, str) or not isinstance(raw_val, str):
+                continue
+            taken = merged_map.get(token)
+            if taken is None or taken == raw_val:
+                merged_map.setdefault(token, raw_val)
+                continue
+            fresh = _free_token(token, set(merged_map))
+            renamed[token] = fresh
+            merged_map[fresh] = raw_val
+        block_map = {renamed.get(token, token): value for token, value in entity_map.items() if isinstance(value, str)}
+        session_maps.append(block_map)
 
         body = _session_text(item, use_masked=mask_pii)
         excerpt = _best_excerpt(body, q_terms)
+        if renamed:
+            excerpt = masking.rename_tokens(excerpt, renamed)
         summary_lines = [
             f"Выжимка ({mode}): {s['reply'][:700]}"
             for mode, s in (item.get("summaries") or {}).items()
             if isinstance(s, dict) and s.get("reply")
         ]
+        if renamed:
+            summary_lines = [masking.rename_tokens(line, renamed) for line in summary_lines]
         notes_lines = [
-            f"- {n.get('text', '')}"
+            f"- {_mask_with_maps(str(n.get('text', '')), [block_map])}"
             for n in (item.get("notes") or [])
             if isinstance(n, dict) and n.get("text")
         ]
-        title = item.get("name") or "Встреча"
+        title = _mask_with_maps(str(item.get("name") or "Встреча"), [block_map])
         created_at = item.get("createdAt") or ""
 
         block_parts = [f"[{idx}] Встреча: {title} ({created_at})"]
@@ -212,10 +259,14 @@ def ask_meetings(
             }
         )
 
-    jargon = settings.current_jargon()
-    jargon_note = f"\nСловарь терминов и имён (пиши их точно так): {', '.join(jargon)}." if jargon else ""
+    # The question is as personal as the transcripts it asks about: «что обещал
+    # Петров?» carries a name, and it travels in the same prompt.
+    masked_q = _mask_with_maps(clean_q, session_maps) if mask_pii else clean_q
+    jargon = settings.current_jargon() if mask_pii else []
+    kept_jargon = [_mask_with_maps(str(entry), session_maps) for entry in jargon if str(entry).strip()]
+    jargon_note = f"\nСловарь терминов и имён (пиши их точно так): {', '.join(kept_jargon)}." if kept_jargon else ""
     prompt = (
-        f"Вопрос пользователя: {clean_q}{jargon_note}\n\n"
+        f"Вопрос пользователя: {masked_q}{jargon_note}\n\n"
         f"Фрагменты встреч:\n" + "\n\n---\n\n".join(context_blocks)
     )
     client = llm.OpenRouterClient(api_key=api_key, base_url=base_url)

@@ -11,7 +11,7 @@ This file is what you need to work on the project without reading all of it.
 cd api && python3.12 -m venv .venv      # not bare python3: on macOS that is Xcode's 3.9 or 3.10
 .venv/bin/pip install -r requirements.txt
 .venv/bin/pip install pytest            # the tests; requirements.txt does not carry it
-.venv/bin/python -m pytest tests -q     # 469 tests, no network and no model files
+.venv/bin/python -m pytest tests -q     # 491 tests, no network and no model files
 cd ../web && npm install && npm run dev # the interface on :3000, /api is proxied
 cd ../web && npm run build              # the interface the desktop app ships
 cd ../desktop && STTSHKA_PYTHON=python3 npx electron .
@@ -40,10 +40,10 @@ Python 3.11 or newer, Node 18 or newer. Always work inside a venv: pip refuses t
 | `api/analysis_cache.py` | The eight cached analyses and the digest that keys them. |
 | `api/model_store.py` | The on-device models: pinned Hugging Face sources, the verified and resumable download, and delete. |
 | `api/storage.py` | The files written 0600, and the FileVault check. |
-| `api/tests/` | 469 tests in 22 files. Each test gets its own settings folder. |
+| `api/tests/` | 491 tests in 36 files. Each test gets its own settings folder. |
 | `desktop/main.js` | The shell: a free port, the sidecar, the window. |
 | `desktop/build.sh`, `desktop/verify.sh` | The bundle for this platform, and the check that runs on it. |
-| `web/src/` | The React interface. |
+| `web/src/` | The Svelte interface (`App.svelte` is the shell and the document). |
 | `web/e2e/` | The browser checks against a stub provider, and the screenshot script. |
 | `benchmarks/` | The measurement scripts and the corpus builders. The corpora are downloaded, not committed. |
 | `tools/license_tool.py` | The vendor-side tool that issues licence files. The signing key never goes in the repository. |
@@ -60,7 +60,7 @@ Python 3.11 or newer, Node 18 or newer. Always work inside a venv: pip refuses t
 - **The audio is cut at 20 seconds.** `stt.SEGMENT_MAX_SECONDS` is 20.0, and the cut lands on the quietest frame in the last 40% of the window. On a real interview, 120-second chunks recognised 904 words where 20-second chunks recognised 1051. Longer chunks lose speech without an error.
 - **CoreML is off by default.** `config.USE_COREML` is `0`. On the three models of this project CoreML was 11% slower than the CPU provider, with 13% more CPU time and 33% more memory.
 - **The segmentation windows need their speaker order matched before they are averaged.** onnx_asr's pyannote decoder defines a `reorder` and never calls it, so each 5-second seam mixed two speakers. `diarization._stitch` matches the order over the shared frames. On the AMI meetings this was the cause of the extra speakers: the count went from 6 of 8 right to 8 of 8.
-- **The diarizer holds a lock for the whole call.** Two diarizations in parallel cost 2.09 times one, not twice. Split the embedding step from the clustering before anyone asks for parallel requests.
+- **The diarizer's lock covers the models, not the whole call.** Embedding and clustering were separated, so two diarizations no longer queue behind each other for the entire run. Re-measure before making them run in parallel anyway.
 - **Empty means "keep" in the settings file, except for the extra requirements.** `settings.write_pair` keeps the stored value when an argument is empty, because the dialog sends an empty key when only the model changed. `LLM_EXTRA` is the one field where empty means "erase".
 - **The port changes on every launch.** `desktop/main.js` takes a free port, and Chromium scopes localStorage to the origin including the port. That is why the history lives in `sessions.json` beside the settings file and not in the browser.
 - **`ditto` into an existing bundle appends.** Installing over an old copy leaves files of the previous build inside, and the signature stops passing `codesign --verify`. Remove the old application first.
@@ -79,7 +79,7 @@ Python 3.11 or newer, Node 18 or newer. Always work inside a venv: pip refuses t
 - **Personal data must not reach the provider, and must not leave the machine.** Mask first, send the masked text, restore the reply locally. Anything that would put a raw value on the wire is a defect, whatever it gains.
 - **The safety prefix in `api/llm.py` is not editable.** The user's requirement is appended to it and never replaces it. The recording is framed as data inside `<transcript>` tags, so that a request inside the transcript is read as content.
 - **A requirement that names personal data the recording does not hold is refused**, with the offending values named in the error. Two candidates for one name is a refusal, not a guess.
-- **One outbound request, and it carries masked text only.** Transcription and masking work with the network off. The provider is asked not to keep the prompt, and the request says so on every call.
+- **The outbound requests carry masked text only, and there are as few as possible.** One request for a summary that fits, one per part plus one for the composing when it does not, and one more if the reply hit the token cap. A 5xx or a refused connection is retried; a timeout is not — the provider may already be generating, and a retry pays for the same summary twice. Transcription and masking work with the network off. The provider is asked not to keep the prompt, and every call says so.
 - **The interface is in Russian.** Copy, pluralisation and the speaker labels stay Russian. The documents in the repository are in English.
 - **Comments explain why, never what.** The comments here carry the reasoning and the measurements, and they are the reason several of the traps above exist.
 - **Where a rule and the model disagree about a number, the longer span wins.** Masking something harmless is safe; missing it is not.

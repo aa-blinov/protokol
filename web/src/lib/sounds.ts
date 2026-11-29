@@ -11,6 +11,8 @@
 
 import { writable } from "svelte/store";
 
+import { withToken } from "./token";
+
 export interface SoundSet {
   id: string;
   label: string;
@@ -78,27 +80,33 @@ async function jsonResponse(response: Response): Promise<SoundsState> {
 
 /** Read the sets, the files of one's own, and the pair in force. */
 export async function loadSounds(): Promise<SoundsState> {
-  const response = await fetch("/api/sounds");
+  const response = await fetch("/api/sounds", withToken());
   return jsonResponse(response);
 }
 
 /** Set both cues to one set, or to silence. */
 export async function chooseTheme(theme: string): Promise<SoundsState> {
-  const response = await fetch("/api/sounds/theme", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ theme }),
-  });
+  const response = await fetch(
+    "/api/sounds/theme",
+    withToken({
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ theme }),
+    }),
+  );
   return jsonResponse(response);
 }
 
 /** Set one cue: a set, a file of one's own, or silence. */
 export async function chooseCue(slot: "start" | "stop", value: string): Promise<SoundsState> {
-  const response = await fetch("/api/sounds/cue", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ slot, value }),
-  });
+  const response = await fetch(
+    "/api/sounds/cue",
+    withToken({
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ slot, value }),
+    }),
+  );
   return jsonResponse(response);
 }
 
@@ -106,7 +114,7 @@ export async function chooseCue(slot: "start" | "stop", value: string): Promise<
 export async function uploadSound(file: File): Promise<{ name: string; value: string; url: string; state: SoundsState }> {
   const body = new FormData();
   body.append("file", file, file.name);
-  const response = await fetch("/api/sounds/upload", { method: "POST", body });
+  const response = await fetch("/api/sounds/upload", withToken({ method: "POST", body }));
   if (!response.ok) {
     let detail = String(response.status);
     try {
@@ -124,7 +132,7 @@ export async function uploadSound(file: File): Promise<{ name: string; value: st
 
 /** Delete a sound of one's own; a cue that used it falls back to the first set. */
 export async function removeSound(name: string): Promise<SoundsState> {
-  const response = await fetch(`/api/sounds/custom/${encodeURIComponent(name)}`, { method: "DELETE" });
+  const response = await fetch(`/api/sounds/custom/${encodeURIComponent(name)}`, withToken({ method: "DELETE" }));
   return jsonResponse(response);
 }
 

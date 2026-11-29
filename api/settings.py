@@ -21,6 +21,7 @@ import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlparse
 
 import httpx
 
@@ -593,9 +594,22 @@ def save_retention(days: int) -> None:
     write_private(path, "\n".join(kept) + "\n")
 
 
+LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "[::1]"})
+
+
 def is_local_llm(base_url: str = "") -> bool:
-    root = (base_url.strip() or current_base_url()).lower()
-    return any(host in root for host in ("//127.0.0.1", "//localhost", "//[::1]"))
+    """Whether the address is a server on this machine.
+
+    Parsed, not searched: `https://localhost.example.com` contains `//localhost`
+    and a substring test called it local, which skipped the request for a key and
+    the instruction not to keep the prompt.
+    """
+    raw = (base_url or "").strip() or current_base_url()
+    try:
+        host = urlparse(raw if "//" in raw else f"//{raw}").hostname
+    except ValueError:
+        return False
+    return (host or "").lower() in LOCAL_HOSTS
 
 
 def probe_local_llm() -> list[dict]:

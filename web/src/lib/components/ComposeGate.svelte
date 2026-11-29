@@ -2,6 +2,7 @@
   import { Button, Card, RadioGroup } from "@monos/ui";
   import type { EstimateResult, SettingsState } from "../../api";
   import { formatEstimateLine } from "../format";
+  import { canReachModel } from "../llm";
 
   export let settings: SettingsState;
   export let preset = "";
@@ -44,7 +45,7 @@
 
   <div class="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
     <span class="text-xs text-ink-soft">
-      {#if settings.has_key}
+      {#if canReachModel(settings)}
         {formatEstimateLine(estimate)}
       {:else}
         Нужен ключ в настройках
@@ -52,7 +53,7 @@
     </span>
     <div class="flex flex-wrap items-center gap-2">
       <Button variant="quiet" size="sm" on:click={onClose} disabled={busy}>{closeLabel}</Button>
-      {#if settings.has_key}
+      {#if canReachModel(settings)}
         <Button variant="primary" size="sm" on:click={onRun} disabled={busy || !canRun} loading={busy}>
           {busy ? "Составляем…" : runLabel}
         </Button>

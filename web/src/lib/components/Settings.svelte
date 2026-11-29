@@ -177,7 +177,10 @@
         effectiveUrl,
         preset,
         extra,
-        retentionDays !== null && Number.isFinite(retentionDays) ? retentionDays : null,
+        // The organisation's retention is not ours to send: the server answers 403
+        // for the whole save when it arrives, and the key typed in the same form
+        // would be lost with it.
+        !retentionLocked && retentionDays !== null && Number.isFinite(retentionDays) ? retentionDays : null,
         maskPii,
         calendarIcsUrl.trim(),
         null,

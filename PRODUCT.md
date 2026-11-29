@@ -6,7 +6,7 @@
 
 web
 
-The interface is a React application. It ships as a native desktop app for macOS on Apple Silicon, with Linux as the second target, and it also runs as a web deployment behind nginx in Docker. The desktop app is one process tree: an Electron window loads a page from a Python sidecar that serves both the interface and the API from one origin on `127.0.0.1`.
+The interface is a Svelte application. It ships as a native desktop app for macOS on Apple Silicon, with Linux as the second target, and it also runs as a web deployment behind nginx in Docker. The desktop app is one process tree: an Electron window loads a page from a Python sidecar that serves both the interface and the API from one origin on `127.0.0.1`.
 
 ## Users
 
@@ -90,7 +90,7 @@ The summary is a draft. The interface says so and asks for a check.
 - The redmadrobot benchmark, 2,839 sentences over 21 types: F1 94.8% for the model alone and 94.8% for the model with the rule layer, with recall rising from 92.9% to 93.6%.
 - Speaker labels on the owner's real 12-minute call with seven participants: the CAM++ embedder returned seven, the one it replaced returned four. Mean diarization error on 43 VoxConverse dev recordings at the current threshold is 22.8%.
 - A wire-level check of a proxied end-to-end run recorded a request body with tokens and no raw values, repeated on a 10-minute meeting and on a two-speaker recording.
-- 361 test functions in `api/tests/`, and a browser check in `web/e2e/run.mjs` that drives the real interface against a stub provider.
+- 479 test functions in `api/tests/` (491 cases with the parametrised ones), and a browser check in `web/e2e/run.mjs` that drives the real interface against a stub provider.
 - Absent, and not to be invented: no customers, no testimonials, no download counts, no pricing, no comparison with other transcription tools.
 
 ## Product Principles

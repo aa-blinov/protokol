@@ -111,6 +111,7 @@
     transcriptText,
   } from "./lib/format";
   import { chipClass, findHits } from "./lib/highlight";
+  import { canReachModel } from "./lib/llm";
   import { clearDraft, loadDraft, type RecoverableDraft } from "./lib/recStore";
   import { startMeetingRecorder, type MeetingRecorder, type RecorderLevels } from "./lib/recorder";
 
@@ -244,6 +245,9 @@
   let recMicDeviceId = "";
   let recDiarizeMic = false;
   let recording = false;
+  // Set before the first await of `startRecording`, cleared when it settles either
+  // way: it is what keeps a second click from opening a second microphone.
+  let starting = false;
   let recPaused = false;
   let recSeconds = 0;
   let recLevels: RecorderLevels = { mic: 0, system: 0 };
@@ -396,10 +400,7 @@
   $: docTokens = currentAnalysis ? Object.keys(currentAnalysis.entity_map).length : 0;
   $: docHits = currentAnalysis ? findHits(currentAnalysis.transcript, docQuery) : [];
   $: anyFolded = Object.values(folded).some(Boolean);
-  $: llmConfigured = Boolean(
-    settings?.has_key ||
-      (settings?.base_url && /\/\/(127\.0\.0\.1|localhost|\[::1\])/i.test(settings.base_url)),
-  );
+  $: llmConfigured = canReachModel(settings);
   $: canResummarise = Boolean(currentAnalysis?.masked_text.trim() && llmConfigured);
 
   $: {
@@ -415,8 +416,33 @@
     }
   }
 
+  // The history is written whole, so two writes racing means the older one can
+  // land last and undo the newer. Coalesce the burst and keep one write in flight.
+  let saveTimer: ReturnType<typeof setTimeout> | null = null;
+  let writing: Promise<void> = Promise.resolve();
+  let savePending = false;
+
+  function scheduleHistoryWrite() {
+    if (!sessionsLoaded) return;
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      savePending = true;
+      writing = writing
+        .then(async () => {
+          if (!savePending) return;
+          savePending = false;
+          await saveSessions(sessions).catch((caught) => {
+            fail(caught instanceof Error ? caught.message : "История не сохранилась.");
+          });
+        })
+        .catch(() => undefined);
+    }, 250);
+  }
+
   $: if (sessionsLoaded) {
-    void saveSessions(sessions).catch(() => undefined);
+    sessions;
+    scheduleHistoryWrite();
   }
 
   function fail(message: string) {
@@ -511,9 +537,13 @@
         target.analysis.masked_text,
         target.analysis.entity_map,
       );
+      // Merged into the record as it is now, not as it was when the request went
+      // out: a rename or a note typed while the model was thinking is later than
+      // `target` and has to survive.
+      const latest = sessions.find((s) => s.id === target.id) ?? target;
       const updated: Session = {
-        ...target,
-        summaries: { ...target.summaries, [activePreset]: result },
+        ...latest,
+        summaries: { ...latest.summaries, [activePreset]: result },
       };
       sessions = sessions.map((s) => (s.id === updated.id ? updated : s));
       if (current?.id === updated.id) current = updated;
@@ -546,7 +576,11 @@
   }
 
   async function startRecording(calendarEvent: CalendarEvent | null = null) {
-    if (recording || busy !== "none") return;
+    // `recording` turns true only after the recorder is up, so the guard has to be
+    // a flag set before the first await -- otherwise a second click during that
+    // await opens a second microphone and the first stream is never released.
+    if (recording || starting || busy !== "none") return;
+    starting = true;
     error = "";
     try {
       pendingCalendarEvent = calendarEvent;
@@ -592,12 +626,14 @@
       recSeconds = 0;
       recPaused = false;
       recording = true;
+      starting = false;
       settingsOpen = false;
       clearInterval(recTimer);
       recTimer = window.setInterval(() => {
         if (!recPaused) recSeconds += 1;
       }, 1000);
     } catch (caught) {
+      starting = false;
       fail(caught instanceof Error ? caught.message : String(caught));
     }
   }

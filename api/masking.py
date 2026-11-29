@@ -101,12 +101,14 @@ class MaskResult:
 
 
 def resolve_overlaps(spans: list[Span]) -> list[Span]:
-    """Drop spans that overlap a kept one, preferring the longer span.
+    """Join spans that overlap into one over the whole region they cover.
 
-    The NER model and the rule recognizers can propose overlapping spans for the
-    same characters. Masking both would make ``mask`` index the same text twice
-    and corrupt the output, so one wins: the longer span, since it hides the most
-    complete identifier. Ties go to the higher-confidence span.
+    The NER model and the rule recognizers can propose overlapping spans for
+    different parts of the same thing. Keeping one and dropping the other used to
+    leave the rest of the second in the clear: a phone span [8,16) and an INN span
+    [10,22) came out as "звоните 8 [INN_1]7", with the first and last digit still
+    readable. Masking something harmless is safe; missing it is not, so the union
+    is taken and the label of the longer part names it.
     """
     kept: list[Span] = []
     for span in sorted(spans, key=lambda s: (s.start, s.end)):
@@ -114,8 +116,13 @@ def resolve_overlaps(spans: list[Span]) -> list[Span]:
             continue
         if kept and span.start < kept[-1].end:
             previous = kept[-1]
-            if (span.end - span.start) > (previous.end - previous.start):
-                kept[-1] = span
+            longer = span if (span.end - span.start) > (previous.end - previous.start) else previous
+            kept[-1] = Span(
+                start=min(previous.start, span.start),
+                end=max(previous.end, span.end),
+                label=longer.label,
+                score=max(previous.score, span.score),
+            )
             continue
         kept.append(span)
     return kept
@@ -366,6 +373,69 @@ def unknown_tokens(text: str, entity_map: dict[str, str]) -> list[str]:
         if token not in entity_map and token not in seen:
             seen.append(token)
     return seen
+
+
+def mask_known(text: str, entity_map: dict[str, str]) -> str:
+    """Swap the values of a recording that appear in ``text`` for their tokens.
+
+    For text that is not a recording -- a question, a meeting title, a note. The
+    question «что обещал Петров?» is as personal as the transcript it asks about,
+    and it reaches the model in the same prompt, so it follows the same rule: a
+    name travels as a token. A person is matched by identity, so a case ending or
+    a bare surname finds the same token; anything else needs the same string.
+    A value this map does not hold cannot be masked here and is left alone rather
+    than guessed at.
+    """
+    if not text.strip() or not entity_map:
+        return text
+    # The map is keyed by the placeholder as it appears in the text; a caller that
+    # kept the brackets is read the same way.
+    bare = {token.strip("[]"): value for token, value in entity_map.items()}
+    persons = {
+        token: value.split()
+        for token, value in bare.items()
+        if token.startswith("PERSON_") and value.strip()
+    }
+    others = [
+        (value, token)
+        for token, value in bare.items()
+        if not token.startswith("PERSON_") and value.strip()
+    ]
+    others.sort(key=lambda pair: len(pair[0]), reverse=True)
+
+    def swap_word(match: re.Match[str]) -> str:
+        word = match.group(0)
+        for token, person_words in persons.items():
+            if names.mention_matches([word], person_words):
+                return f"[{token}]"
+        return word
+
+    out = _NAME_WORD.sub(swap_word, text)
+    for value, token in others:
+        if value in out:
+            out = out.replace(value, f"[{token}]")
+    return out
+
+
+def rename_tokens(text: str, mapping: dict[str, str]) -> str:
+    """Rename the tokens of ``text``, keeping brackets and case tags.
+
+    Answering across meetings puts several recordings in one prompt, and each
+    numbers its people from one: ``PERSON_1`` of two meetings are two people.
+    Renaming one of them keeps the answer from restoring the wrong person.
+    """
+    if not mapping:
+        return text
+    bare = {token.strip("[]"): replacement.strip("[]") for token, replacement in mapping.items()}
+    alternatives = "|".join(re.escape(token) for token in sorted(bare, key=len, reverse=True))
+    pattern = re.compile(_TOKEN_WITH_CASE.format(tokens=alternatives), re.IGNORECASE)
+
+    def swap(match: re.Match[str]) -> str:
+        written = match.group(1)
+        replacement = bare.get(written.upper())
+        return match.group(0) if replacement is None else match.group(0).replace(written, replacement)
+
+    return pattern.sub(swap, text)
 
 
 def _token_for(span: Span, surface: str, entity_map: dict[str, str]) -> str | None:

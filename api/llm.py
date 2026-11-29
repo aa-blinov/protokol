@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -236,9 +237,18 @@ class LlmResult:
 
 
 def is_local_url(base_url: str) -> bool:
-    """Return True when ``base_url`` points to a local OpenAI-compatible server."""
-    lower = (base_url or "").strip().lower()
-    return any(host in lower for host in ("//127.0.0.1", "//localhost", "//[::1]"))
+    """Return True when ``base_url`` points to a server on this machine.
+
+    The host is parsed rather than searched for: a substring test called
+    `https://localhost.example.com` local, and a local address is the one case
+    where the key is not required and the prompt is not marked as "do not keep".
+    """
+    raw = (base_url or "").strip()
+    try:
+        host = urlsplit(raw if "//" in raw else f"//{raw}").hostname
+    except ValueError:
+        return False
+    return (host or "").lower() in {"127.0.0.1", "localhost", "::1"}
 
 
 class OpenRouterClient:
@@ -345,6 +355,14 @@ class OpenRouterClient:
                     headers=headers,
                     timeout=self.timeout,
                 )
+            except httpx.TimeoutException as error:
+                # The provider may already be generating, and generation is what
+                # is billed: a retry after a timeout pays for the same summary
+                # twice and still may not return it. Fail, and say what happened.
+                raise LlmError(
+                    f"Провайдер не ответил вовремя: {error}. Запрос мог быть принят и оплачен — "
+                    "проверьте баланс, прежде чем повторять."
+                ) from error
             except httpx.HTTPError as error:
                 failure = f"OpenRouter request failed: {error}"
                 continue

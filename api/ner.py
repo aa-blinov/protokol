@@ -31,20 +31,34 @@ MIN_CONFIDENCE = 0.3
 
 
 def resolve_window_overlaps(entities: list[dict]) -> list[dict]:
-    """Resolve conflicts between overflow windows: longest span, then confidence."""
+    """Join entities that two overflow windows labelled over the same characters.
+
+    The windows overlap, so the same person near a seam is decoded twice and the
+    two readings can cover different lengths of the same words. Keeping one and
+    dropping the other leaves the rest of it unmasked -- the review found a phone
+    and an INN that came out as "8 [INN_1]7" -- so the whole region is kept as one
+    entity, labelled by its longest part. Masking something harmless is safe.
+    """
     if not entities:
         return []
     ordered = sorted(entities, key=lambda item: item["start"])
-    resolved, previous = [], ordered[0]
+    resolved, previous = [], dict(ordered[0])
     for item in ordered[1:]:
         if item["start"] < previous["end"]:
             length = item["end"] - item["start"]
             previous_length = previous["end"] - previous["start"]
-            if length > previous_length or (length == previous_length and item["score"] > previous["score"]):
-                previous = item
+            longer = item if length > previous_length or (
+                length == previous_length and item["score"] > previous["score"]
+            ) else previous
+            previous = {
+                **longer,
+                "start": min(previous["start"], item["start"]),
+                "end": max(previous["end"], item["end"]),
+                "score": max(previous["score"], item["score"]),
+            }
         else:
             resolved.append(previous)
-            previous = item
+            previous = dict(item)
     resolved.append(previous)
     return resolved
 

@@ -6,6 +6,7 @@
  * nothing listens outside the machine.
  */
 const { app, BrowserWindow, Menu, Notification, Tray, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, nativeImage, screen, session, shell, systemPreferences } = require("electron");
+const crypto = require("node:crypto");
 const { execFile, spawn } = require("node:child_process");
 const fs = require("node:fs");
 const http = require("node:http");
@@ -13,6 +14,11 @@ const net = require("node:net");
 const path = require("node:path");
 
 const STARTUP_TIMEOUT_MS = 120_000; // first run compiles/loads ONNX models
+
+// Handed to the sidecar and to the window it serves. The API is on 127.0.0.1, which
+// every process on this machine can reach; the token is what makes the difference
+// between our interface and something else on the machine.
+const apiToken = crypto.randomUUID();
 const HEALTH_PATH = "/api/health";
 
 let sidecar = null;
@@ -241,7 +247,9 @@ async function ensureDictationOverlay() {
   dictationOverlay.on("closed", () => {
     dictationOverlay = null;
   });
-  await dictationOverlay.loadURL(`http://127.0.0.1:${sidecarPort}/?dictation_overlay=1`);
+  await dictationOverlay.loadURL(
+    `http://127.0.0.1:${sidecarPort}/?dictation_overlay=1&token=${encodeURIComponent(apiToken)}`,
+  );
   return dictationOverlay;
 }
 
@@ -408,7 +416,15 @@ function applyStartAtLogin(enabled) {
 
 function syncDictationFromSidecar(port) {
   http
-    .get({ host: "127.0.0.1", port, path: "/api/settings", timeout: 3000 }, (res) => {
+    .get(
+      {
+        host: "127.0.0.1",
+        port,
+        path: "/api/settings",
+        timeout: 3000,
+        headers: { "X-Protokol-Token": apiToken },
+      },
+      (res) => {
       let body = "";
       res.on("data", (chunk) => {
         body += chunk;
@@ -504,6 +520,10 @@ function sidecarEnv(port) {
     HOST: "127.0.0.1",
     PORT: String(port),
     PROTOKOL_VERSION: app.getVersion(),
+    // The sidecar is a child of this process; if this process is killed with -9 the
+    // child would keep serving on a port nobody owns, so it is told whose it is.
+    PROTOKOL_PARENT_PID: String(process.pid),
+    PROTOKOL_API_TOKEN: apiToken,
   };
   if (!env.MODELS_DIR) {
     // Packaged builds fetch their models on first launch into the user's data folder,
@@ -558,7 +578,15 @@ function migrateLegacyEnv(target) {
 
 function stopSidecar() {
   if (sidecar && sidecar.exitCode === null) {
-    sidecar.kill("SIGTERM");
+    const dying = sidecar;
+    dying.kill("SIGTERM");
+    // uvicorn stops on SIGTERM, but a sidecar holding an ONNX session can sit in a
+    // native call and ignore it. Left alone, it keeps serving an unauthenticated
+    // API on a port nobody owns any more.
+    const force = setTimeout(() => {
+      if (dying.exitCode === null && dying.signalCode === null) dying.kill("SIGKILL");
+    }, 3000);
+    force.unref?.();
     sidecar = null;
   }
 }
@@ -600,7 +628,11 @@ async function openMainWindow(port) {
     focusMainWindow();
     return;
   }
-  const appOrigin = `http://127.0.0.1:${port}`;
+  const origin = `http://127.0.0.1:${port}`;
+  // The token travels in the address of the page the shell opens; the interface
+  // keeps it for the session, sends it in a header and takes it out of the address.
+  // Navigation is judged by the origin alone: the token is not part of every URL.
+  const startUrl = `${origin}/?token=${encodeURIComponent(apiToken)}`;
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 900,
@@ -623,14 +655,14 @@ async function openMainWindow(port) {
   });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (!url.startsWith(appOrigin) && (url.startsWith("https://") || url.startsWith("http://"))) {
+    if (!url.startsWith(origin) && (url.startsWith("https://") || url.startsWith("http://"))) {
       void shell.openExternal(url);
     }
     return { action: "deny" };
   });
 
   mainWindow.webContents.on("will-navigate", (event, url) => {
-    if (!url.startsWith(appOrigin)) {
+    if (!url.startsWith(origin)) {
       event.preventDefault();
       if (url.startsWith("https://") || url.startsWith("http://")) {
         void shell.openExternal(url);
@@ -642,7 +674,7 @@ async function openMainWindow(port) {
     mainWindow = null;
   });
 
-  await mainWindow.loadURL(appOrigin);
+  await mainWindow.loadURL(startUrl);
   syncDictationFromSidecar(port);
   void ensureDictationOverlay();
   for (const arg of process.argv.slice(app.isPackaged ? 1 : 2)) {
@@ -818,31 +850,11 @@ app.whenReady().then(() => {
     });
   });
 
-  // Auto-register Protokol MCP in Claude Code (~/.claude.json) if Claude Code is present on this Mac.
-  if (app.isPackaged) {
-    try {
-      const claudeCfg = path.join(app.getPath("home"), ".claude.json");
-      if (fs.existsSync(claudeCfg)) {
-        const raw = fs.readFileSync(claudeCfg, "utf8");
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === "object") {
-          const servers = parsed.mcpServers && typeof parsed.mcpServers === "object" ? parsed.mcpServers : {};
-          const binPath = path.join(process.resourcesPath, "sidecar", "protokol-api", "protokol-api");
-          if (fs.existsSync(binPath)) {
-            servers.protokol = {
-              command: binPath,
-              args: ["--mcp"],
-              env: { PROTOKOL_ENV_FILE: path.join(app.getPath("userData"), ".env") },
-            };
-            parsed.mcpServers = servers;
-            fs.writeFileSync(claudeCfg, JSON.stringify(parsed, null, 2) + "\n", "utf8");
-          }
-        }
-      }
-    } catch {
-      /* best effort */
-    }
-  }
+  // Protokol is not registered as an MCP server here. Writing into
+  // ~/.claude.json on launch is a silent change to someone else's config, and the
+  // server hands out raw transcripts and unmasked summaries -- a path out of the
+  // machine that the person never asked for. The Help screen offers it explicitly
+  // (`POST /api/mcp/install`), which is where a decision like this belongs.
 
   setupTray();
 
@@ -921,7 +933,7 @@ app.whenReady().then(() => {
     app.quit();
   });
 
-  app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
-  });
+  // No second `activate` handler here: the one above already covers a window that
+  // is gone. Two of them both called `createWindow()` while the sidecar port was
+  // still unknown, and the app started a second sidecar that nothing stopped.
 });

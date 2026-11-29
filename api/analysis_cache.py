@@ -31,8 +31,15 @@ MAX_ENTRIES = 8
 # 4: GigaAM v3 e2e RNN-T head with 20 s chunks; 5: clustering threshold 0.46 and
 # the speaker-turn join that keeps the later end; 6: a named count keeps the
 # threshold and folds the smallest voice, instead of merging the big speakers;
-# 7: speaker order matched between segmentation windows before they are stitched.
-PIPELINE_VERSION = 7
+# 7: speaker order matched between segmentation windows before they are stitched;
+# 8: the key covers the model actually loaded, not the built-in directory.
+PIPELINE_VERSION = 8
+
+# The masking half of an entry changes with the rules, and the description of
+# PIPELINE_VERSION above is about recognition. Bumped whenever a span, a label or
+# the token numbering changes: without it a fixed rule returns an old masked text
+# with the hole still in it.
+MASKING_VERSION = 2
 
 
 def _diarization_installed() -> bool:
@@ -67,7 +74,13 @@ def key_for(
     dual = "|dual1" if dual_channel else ""
     dmic = "|dmic1" if (dual_channel and diarize and diarize_mic) else ""
     pii = "" if mask_pii else "|pii0"
-    digest.update(f"|{suffix}|{config.GIGAAM_DIR}|diar{installed}|spk{named}{dual}{dmic}{pii}|v{PIPELINE_VERSION}".encode())
+    # The model that will actually run, not the directory the build was made with:
+    # after a switch in the settings the same audio has to be transcribed again.
+    model = settings.current_stt_model() or str(config.GIGAAM_DIR)
+    digest.update(
+        f"|{suffix}|{model}|diar{installed}|spk{named}{dual}{dmic}{pii}"
+        f"|v{PIPELINE_VERSION}|m{MASKING_VERSION}".encode()
+    )
     return digest.hexdigest()[:24]
 
 

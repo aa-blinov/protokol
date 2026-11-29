@@ -3,6 +3,7 @@
   import { onDestroy } from "svelte";
   import { estimateCost, type AnalysisResult, type EstimateResult, type SettingsState } from "../../api";
   import { formatCount, formatEstimateLine, humanDuration, pluralRu } from "../format";
+  import { canReachModel } from "../llm";
   import Highlight from "./Highlight.svelte";
 
   export let name = "";
@@ -43,7 +44,10 @@
   );
   $: long = analysis.masked_text.length > PREVIEW_LIMIT;
   $: speakers = new Set(analysis.segments.map((s) => s.speaker)).size;
-  $: canSend = !busy && settings.has_key;
+  $: canSend = !busy && canReachModel(settings);
+  // With masking off the text below is the recording itself, so the notice cannot
+  // keep saying that nothing personal leaves the machine.
+  $: masked = settings.mask_pii !== false;
   $: focusLabel = settings.presets.find((p) => p.key === preset)?.label ?? "";
   $: radioOptions = settings.presets.map((p) => ({ value: p.key, label: p.label }));
   $: previewText = long && !full ? analysis.masked_text.slice(0, PREVIEW_LIMIT) : analysis.masked_text;
@@ -64,7 +68,7 @@
     </p>
   </header>
 
-  <Notice tone="success" title="Ничего не отправлено">
+  <Notice tone={masked ? "success" : "warning"} title={masked ? "Ничего не отправлено" : "Отправка идёт без маскирования"}>
     {#if hidden > 0}
       <p>
         Скрыто {formatCount(hidden)} {pluralRu(hidden, "значение", "значения", "значений")}. Это весь текст, который увидит модель.
@@ -75,7 +79,12 @@
         </p>
       {/if}
     {:else}
-      Личных данных не найдено. Это весь текст, который увидит модель.
+      {#if masked}
+        Личных данных не найдено. Это весь текст, который увидит модель.
+      {:else}
+        Маскирование выключено: модель получит запись целиком, вместе с именами и номерами.
+        Это весь текст, который она увидит.
+      {/if}
     {/if}
   </Notice>
 
@@ -117,7 +126,7 @@
   <div class="no-print sticky bottom-0 border-t border-line bg-canvas py-3">
     <div class="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center md:justify-between">
       <p class="text-xs text-ink-soft">
-        {#if settings.has_key}
+        {#if canReachModel(settings)}
           <span class="font-semibold text-ink">{focusLabel}</span>
           {", "}
           {busy ? "Считаем…" : formatEstimateLine(estimate)}
@@ -127,7 +136,7 @@
       </p>
       <div class="flex flex-wrap items-center gap-3">
         <Button variant="quiet" on:click={onSkip} disabled={busy}>Только оригинал</Button>
-        {#if settings.has_key}
+        {#if canReachModel(settings)}
           <Button variant="primary" size="lg" on:click={onSend} disabled={!canSend} loading={busy}>
             {busy ? "Составляем…" : "Составить выжимку"}
           </Button>
