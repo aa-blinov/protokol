@@ -86,8 +86,69 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "upcoming_meetings",
-        "description": "List upcoming calendar meetings from CALENDAR_ICS_URL if configured.",
+        "description": "List upcoming calendar meetings from ICS feed and/or macOS Calendar.",
         "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "calendar_day",
+        "description": "List calendar events for a specific day (YYYY-MM-DD).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"date": {"type": "string", "description": "Date like 2026-11-29"}},
+            "required": ["date"],
+        },
+    },
+]
+
+WRITE_TOOLS: list[dict[str, Any]] = [
+    {
+        "name": "rename_meeting",
+        "description": "Rename a saved meeting.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"id": {"type": "string"}, "title": {"type": "string"}},
+            "required": ["id", "title"],
+        },
+    },
+    {
+        "name": "add_meeting_note",
+        "description": "Add a timestamped note to a saved meeting.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "string"},
+                "text": {"type": "string"},
+                "time_sec": {"type": "integer", "default": 0},
+            },
+            "required": ["id", "text"],
+        },
+    },
+    {
+        "name": "trash_meeting",
+        "description": "Move a meeting to the Trash (recoverable).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"id": {"type": "string"}},
+            "required": ["id"],
+        },
+    },
+    {
+        "name": "restore_meeting",
+        "description": "Restore a meeting from the Trash.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"id": {"type": "string"}},
+            "required": ["id"],
+        },
+    },
+    {
+        "name": "set_jargon",
+        "description": "Save custom terms and proper names used in summaries and Ask.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"terms": {"type": "array", "items": {"type": "string"}}},
+            "required": ["terms"],
+        },
     },
 ]
 
@@ -101,6 +162,11 @@ def _default_load_sessions() -> list[dict[str, Any]]:
         return data if isinstance(data, list) else []
     except (OSError, ValueError):
         return []
+
+
+def _default_save_sessions(sessions: list[dict[str, Any]]) -> None:
+    path = settings.settings_path().parent / "sessions.json"
+    path.write_text(json.dumps(sessions, ensure_ascii=False), encoding="utf-8")
 
 
 def _default_load_folders() -> list[str]:
@@ -165,6 +231,7 @@ def _call_tool(
     arguments: dict[str, Any],
     *,
     load_sessions: Callable[[], list[dict[str, Any]]],
+    save_sessions: Callable[[list[dict[str, Any]]], Any],
     load_folders: Callable[[], list[str]],
 ) -> tuple[Any, bool]:
     sessions = load_sessions()
@@ -292,10 +359,58 @@ def _call_tool(
         )
 
     if name == "upcoming_meetings":
-        ics_url = os.getenv("CALENDAR_ICS_URL", "").strip()
-        if not ics_url:
-            return {"status": "unconfigured", "events": []}, False
-        return {"status": "ok", "events": calendar_ics.fetch_upcoming(ics_url)}, False
+        ics_url = settings.calendar_ics_url()
+        source, events = calendar_ics.combined_upcoming(ics_url)
+        return {"status": "ok" if (ics_url or events) else "unconfigured", "source": source, "events": events}, False
+
+    if name == "calendar_day":
+        day_str = str(arguments.get("date") or "").strip()
+        if not day_str:
+            return {"error": "date is required"}, True
+        ics_url = settings.calendar_ics_url()
+        return {"date": day_str[:10], "events": calendar_ics.events_for_day(day_str, ics_url)}, False
+
+    if name in {"rename_meeting", "add_meeting_note", "trash_meeting", "restore_meeting", "set_jargon"}:
+        if not settings.mcp_allow_write():
+            return {"error": "MCP write tools are disabled in Settings (MCP_ALLOW_WRITE=0)"}, True
+
+        if name == "set_jargon":
+            terms = [str(t).strip() for t in (arguments.get("terms") or []) if str(t).strip()]
+            settings.save_jargon(terms)
+            return {"ok": True, "jargon": settings.current_jargon()}, False
+
+        target_id = str(arguments.get("id") or "")
+        updated = False
+        for item in sessions:
+            if not isinstance(item, dict) or item.get("id") != target_id:
+                continue
+            if name == "rename_meeting":
+                title = str(arguments.get("title") or "").strip()
+                if not title:
+                    return {"error": "title is required"}, True
+                item["name"] = title
+                updated = True
+            elif name == "add_meeting_note":
+                text = str(arguments.get("text") or "").strip()
+                if not text:
+                    return {"error": "text is required"}, True
+                notes = item.setdefault("notes", [])
+                notes.append({"timeSec": max(0, int(arguments.get("time_sec") or 0)), "text": text})
+                updated = True
+            elif name == "trash_meeting":
+                from datetime import datetime, timezone
+
+                item["deletedAt"] = datetime.now(timezone.utc).isoformat()
+                updated = True
+            elif name == "restore_meeting":
+                item.pop("deletedAt", None)
+                updated = True
+            break
+
+        if not updated:
+            return {"error": f"Meeting not found: {target_id}"}, True
+        save_sessions(sessions)
+        return {"ok": True, "id": target_id}, False
 
     return {"error": f"Unknown tool: {name}"}, True
 
@@ -304,6 +419,7 @@ def handle_jsonrpc(
     message: Any,
     *,
     load_sessions: Callable[[], list[dict[str, Any]]] = _default_load_sessions,
+    save_sessions: Callable[[list[dict[str, Any]]], Any] = _default_save_sessions,
     load_folders: Callable[[], list[str]] = _default_load_folders,
 ) -> dict[str, Any] | None:
     """Handle one JSON-RPC 2.0 MCP message. Returns ``None`` for notifications."""
@@ -334,7 +450,8 @@ def handle_jsonrpc(
         return {"jsonrpc": "2.0", "id": req_id, "result": {}}
 
     if method == "tools/list":
-        return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": TOOLS}}
+        tools = [*TOOLS, *WRITE_TOOLS] if settings.mcp_allow_write() else TOOLS
+        return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": tools}}
 
     if method == "tools/call":
         tool_name = str(params.get("name") or "")
@@ -343,6 +460,7 @@ def handle_jsonrpc(
             tool_name,
             args,
             load_sessions=load_sessions,
+            save_sessions=save_sessions,
             load_folders=load_folders,
         )
         text = payload if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False, indent=2)

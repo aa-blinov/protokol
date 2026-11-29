@@ -109,6 +109,7 @@ export interface Session {
   notes?: MeetingNote[];
   folder?: string;
   deletedAt?: string;
+  attendees?: { name: string; email: string }[];
 }
 
 const jsonHeaders = { "Content-Type": "application/json" };
@@ -321,6 +322,10 @@ export interface SettingsState {
   theme?: "light" | "dark";
   /** Optional iCalendar (.ics) feed URL for upcoming meetings. */
   calendar_ics_url?: string;
+  /** Custom terms and proper names for transcription/LLM accuracy. */
+  jargon?: string[];
+  /** Allow local MCP clients to edit meeting titles/notes. */
+  mcp_allow_write?: boolean;
   /** What the organisation fixed on this Mac, if it deployed a policy. */
   policy: PolicyState;
 }
@@ -393,6 +398,8 @@ export async function saveSettings(
   retentionDays: number | null = null,
   maskPii: boolean | null = null,
   calendarIcsUrl: string | null = null,
+  jargon: string[] | null = null,
+  mcpAllowWrite: boolean | null = null,
 ): Promise<SettingsResult> {
   const response = await request("/api/settings", {
     method: "POST",
@@ -406,6 +413,8 @@ export async function saveSettings(
       retention_days: retentionDays,
       ...(maskPii !== null ? { mask_pii: maskPii } : {}),
       ...(calendarIcsUrl !== null ? { calendar_ics_url: calendarIcsUrl } : {}),
+      ...(jargon !== null ? { jargon } : {}),
+      ...(mcpAllowWrite !== null ? { mcp_allow_write: mcpAllowWrite } : {}),
     }),
   });
   if (!response.ok) await toError(response);
@@ -638,6 +647,16 @@ export async function getUpcomingCalendar(): Promise<{ status: string; events: C
 
 export async function probeLocalLlm(): Promise<LocalLlmProvider[]> {
   const response = await request("/api/local-llm/probe");
+  if (!response.ok) await toError(response);
+  return response.json();
+}
+
+export async function pullLocalLlmModel(model: string): Promise<{ ok: boolean; model: string; status: string }> {
+  const response = await request("/api/local-llm/pull", {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ model }),
+  });
   if (!response.ok) await toError(response);
   return response.json();
 }

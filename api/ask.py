@@ -212,8 +212,10 @@ def ask_meetings(
             }
         )
 
+    jargon = settings.current_jargon()
+    jargon_note = f"\nСловарь терминов и имён (пиши их точно так): {', '.join(jargon)}." if jargon else ""
     prompt = (
-        f"Вопрос пользователя: {clean_q}\n\n"
+        f"Вопрос пользователя: {clean_q}{jargon_note}\n\n"
         f"Фрагменты встреч:\n" + "\n\n---\n\n".join(context_blocks)
     )
     client = llm.OpenRouterClient(api_key=api_key, base_url=base_url)

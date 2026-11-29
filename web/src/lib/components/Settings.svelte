@@ -48,10 +48,13 @@
   let retentionDays: number | null = initialState?.retention_days ?? 30;
   let maskPii = initialState?.mask_pii ?? true;
   let calendarIcsUrl = initialState?.calendar_ics_url ?? "";
+  let jargonText = (initialState?.jargon ?? []).join(", ");
+  let mcpAllowWrite = initialState?.mcp_allow_write ?? false;
 
   let saving = false;
   let checking = false;
   let probingLocal = false;
+  let pullingLocal = false;
   let localProviders: LocalLlmProvider[] = [];
   let status = "";
   let error = "";
@@ -94,6 +97,8 @@
       retentionDays = loaded.retention_days ?? 30;
       maskPii = loaded.mask_pii ?? true;
       calendarIcsUrl = loaded.calendar_ics_url ?? "";
+      jargonText = (loaded.jargon ?? []).join(", ");
+      mcpAllowWrite = loaded.mcp_allow_write ?? false;
       if (loaded.has_key) {
         models = await getModels().catch(() => []);
       }
@@ -135,6 +140,10 @@
     error = "";
     status = "";
     try {
+      const jargonList = jargonText
+        .split(/[,\n]/)
+        .map((s) => s.trim())
+        .filter(Boolean);
       const res = await saveSettings(
         key.trim(),
         model.trim(),
@@ -144,6 +153,8 @@
         retentionDays !== null && Number.isFinite(retentionDays) ? retentionDays : null,
         maskPii,
         calendarIcsUrl.trim(),
+        jargonList,
+        mcpAllowWrite,
       );
       state = res.settings;
       key = "";
@@ -412,6 +423,13 @@
             hint="Инструкции о защите данных остаются в силе при любом выборе."
             disabled={locked}
           />
+
+          <TextField
+            label="Словарь терминов и имён (через запятую)"
+            bind:value={jargonText}
+            placeholder="Протокол, GigaAM, Иван Петров, СБП"
+            disabled={locked}
+          />
         </div>
       </Section>
 
@@ -480,7 +498,27 @@
             disabled={locked}
           />
           <p class="text-xs text-ink-soft">
-            Показывает ближайшие созвоны на Главной и подтягивает имена участников.
+            Показывает ближайшие созвоны на Главной и подтягивает имена участников. Без ссылки на Mac читает Apple Calendar.
+          </p>
+        </div>
+      </Section>
+
+      <Separator />
+
+      <Section spacing="sm">
+        <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">Локальный MCP-сервер</h3>
+        <div class="space-y-2">
+          <label for="mcp-write-cb" class="flex cursor-pointer items-center gap-2.5 text-sm text-ink">
+            <Checkbox
+              id="mcp-write-cb"
+              bind:checked={mcpAllowWrite}
+              disabled={locked}
+              ariaLabel="Разрешить внешним AI-приложениям изменять встречи"
+            />
+            <span>Разрешить AI-приложениям (Claude / Cursor) менять названия, заметки и словарь</span>
+          </label>
+          <p class="pl-6 text-xs text-ink-soft">
+            По умолчанию MCP работает только на чтение (<code>POST /mcp</code> и <code>api/mcp_server.py</code>).
           </p>
         </div>
       </Section>

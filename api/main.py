@@ -200,6 +200,8 @@ def _settings_state() -> schemas.SettingsState:
         mask_pii=settings.mask_pii(),
         theme=settings.current_theme(),
         calendar_ics_url=settings.calendar_ics_url(),
+        jargon=settings.current_jargon(),
+        mcp_allow_write=settings.mcp_allow_write(),
         policy=_policy_state(),
     )
 
@@ -475,6 +477,10 @@ def update_settings(request: schemas.SettingsUpdate) -> schemas.SettingsResult:
         settings.save_theme(request.theme)
     if request.calendar_ics_url is not None:
         settings.save_calendar_ics_url(request.calendar_ics_url)
+    if request.jargon is not None:
+        settings.save_jargon(request.jargon)
+    if request.mcp_allow_write is not None:
+        settings.save_mcp_allow_write(request.mcp_allow_write)
     detail = "Сохранено" if not key else "Ключ проверен и сохранён"
     return schemas.SettingsResult(ok=True, detail=detail, settings=_settings_state())
 
@@ -511,6 +517,18 @@ def probe_local_llm() -> list[schemas.LocalLlmProvider]:
     return [schemas.LocalLlmProvider(**item) for item in settings.probe_local_llm()]
 
 
+@app.post("/api/local-llm/pull")
+def pull_local_llm(payload: dict) -> dict:
+    """Download a model into the local Ollama instance."""
+    model = str((payload or {}).get("model") or "").strip()
+    try:
+        return settings.pull_ollama_model(model)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    except Exception as error:
+        raise HTTPException(502, f"Не удалось скачать модель в Ollama: {error}") from error
+
+
 @app.post("/api/ask", response_model=schemas.AskResponse)
 def ask_across_meetings(request: schemas.AskRequest) -> schemas.AskResponse:
     """Answer a question across saved meetings with numbered source citations."""
@@ -539,12 +557,22 @@ def ask_across_meetings(request: schemas.AskRequest) -> schemas.AskResponse:
 
 @app.get("/api/calendar/upcoming")
 def calendar_upcoming(url: str = "") -> dict:
-    """Return upcoming events from CALENDAR_ICS_URL (or explicit ``url``)."""
+    """Return upcoming events from configured ICS feed and/or macOS Calendar."""
     target = url.strip() or settings.calendar_ics_url()
-    if not target:
-        return {"status": "unconfigured", "events": []}
     try:
-        return {"status": "ok", "events": calendar_ics.fetch_upcoming(target)}
+        source, events = calendar_ics.combined_upcoming(target)
+        return {"status": "ok" if (target or events) else "unconfigured", "source": source, "events": events}
+    except Exception as error:
+        raise HTTPException(502, f"Не удалось прочитать календарь: {error}") from error
+
+
+@app.get("/api/calendar/day")
+def calendar_day(date: str, url: str = "") -> dict:
+    """Return calendar events for a specific ``YYYY-MM-DD`` day."""
+    target = url.strip() or settings.calendar_ics_url()
+    try:
+        events = calendar_ics.events_for_day(date, target)
+        return {"status": "ok", "date": date[:10], "events": events}
     except Exception as error:
         raise HTTPException(502, f"Не удалось прочитать календарь: {error}") from error
 
@@ -555,6 +583,7 @@ def mcp_endpoint(payload: dict) -> Response:
     reply = mcp_server.handle_jsonrpc(
         payload,
         load_sessions=read_sessions,
+        save_sessions=write_sessions,
         load_folders=read_folders,
     )
     if reply is None:
@@ -1041,6 +1070,9 @@ def summarize(request: schemas.SummarizeRequest) -> schemas.SummarizeResult:
         settings.current_extra() if request.extra is None else request.extra,
         entity_map,
     )
+    jargon = settings.current_jargon()
+    if jargon:
+        extra = (extra + "\n" if extra else "") + f"Словарь терминов и имён (пиши их точно так): {', '.join(jargon)}."
     started = time.perf_counter()
     try:
         result = get_llm().complete_meeting(masked_text, request.model, preset, extra)

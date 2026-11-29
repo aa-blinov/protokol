@@ -15,6 +15,7 @@
   export let onStep: (direction: 1 | -1) => void = () => {};
   export let onSeek: ((seconds: number) => void) | null = null;
   export let onRenameSpeaker: ((oldLabel: string, newLabel: string) => void) | null = null;
+  export let suggestedSpeakers: string[] = [];
   export let currentTime = -1;
 
   let editingSpeaker: string | null = null;
@@ -111,16 +112,34 @@
           <li class={`grid grid-cols-[96px_1fr] gap-3 rounded-md px-1.5 py-0.5 transition-colors ${isActive ? "bg-surface/70" : ""}`}>
             <div class="pt-0.5 leading-tight">
               {#if onRenameSpeaker && editingSpeaker === (segment.label || `Спикер ${segment.speaker + 1}`)}
-                <input
-                  type="text"
-                  class="w-full rounded border border-line bg-bg px-1 py-0.5 text-xs font-semibold text-ink focus:outline-none"
-                  bind:value={speakerDraft}
-                  on:blur={() => commitSpeakerEdit(segment.label || `Спикер ${segment.speaker + 1}`)}
-                  on:keydown={(e) => {
-                    if (e.key === "Enter") commitSpeakerEdit(segment.label || `Спикер ${segment.speaker + 1}`);
-                    if (e.key === "Escape") editingSpeaker = null;
-                  }}
-                />
+                <div class="space-y-1">
+                  <input
+                    type="text"
+                    class="w-full rounded border border-line bg-bg px-1 py-0.5 text-xs font-semibold text-ink focus:outline-none"
+                    bind:value={speakerDraft}
+                    on:blur={() => commitSpeakerEdit(segment.label || `Спикер ${segment.speaker + 1}`)}
+                    on:keydown={(e) => {
+                      if (e.key === "Enter") commitSpeakerEdit(segment.label || `Спикер ${segment.speaker + 1}`);
+                      if (e.key === "Escape") editingSpeaker = null;
+                    }}
+                  />
+                  {#if suggestedSpeakers.length > 0}
+                    <div class="flex flex-wrap gap-1">
+                      {#each suggestedSpeakers as name (name)}
+                        <button
+                          type="button"
+                          class="rounded border border-line bg-surface px-1 py-0.5 text-[10px] text-ink-soft hover:text-ink"
+                          on:mousedown|preventDefault={() => {
+                            speakerDraft = name;
+                            commitSpeakerEdit(segment.label || `Спикер ${segment.speaker + 1}`);
+                          }}
+                        >
+                          {name}
+                        </button>
+                      {/each}
+                    </div>
+                  {/if}
+                </div>
               {:else if onRenameSpeaker}
                 <button
                   type="button"

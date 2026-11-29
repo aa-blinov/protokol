@@ -34,6 +34,8 @@ PRESET_ENV = "LLM_PRESET"
 EXTRA_ENV = "LLM_EXTRA"
 KEYS_ENV = "LLM_PROVIDER_KEYS"
 CALENDAR_ICS_ENV = "CALENDAR_ICS_URL"
+JARGON_ENV = "LLM_JARGON"
+MCP_WRITE_ENV = "MCP_ALLOW_WRITE"
 
 KEY_PAGE = "https://openrouter.ai/keys"
 CREDITS_PAGE = "https://openrouter.ai/credits"
@@ -285,6 +287,50 @@ def save_calendar_ics_url(url: str) -> None:
     write_private(path, "\n".join(kept) + "\n")
 
 
+def current_jargon() -> list[str]:
+    raw = (os.getenv(JARGON_ENV, "") or "").strip()
+    if not raw:
+        return []
+    return [part.strip() for part in raw.replace("\n", ",").split(",") if part.strip()]
+
+
+def save_jargon(terms: list[str]) -> None:
+    cleaned = [t.strip() for t in terms if isinstance(t, str) and t.strip()]
+    joined = ", ".join(dict.fromkeys(cleaned))
+    path = settings_path()
+    kept: list[str] = []
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            stripped = line.strip()
+            if stripped and not stripped.startswith("#") and stripped.partition("=")[0].strip() != JARGON_ENV:
+                kept.append(stripped)
+    if joined:
+        kept.append(f"{JARGON_ENV}={joined}")
+        os.environ[JARGON_ENV] = joined
+    else:
+        os.environ.pop(JARGON_ENV, None)
+    write_private(path, "\n".join(kept) + "\n")
+
+
+def mcp_allow_write() -> bool:
+    raw = (os.getenv(MCP_WRITE_ENV, "0") or "0").strip().lower()
+    return raw in ("1", "true", "yes", "on")
+
+
+def save_mcp_allow_write(enabled: bool) -> None:
+    path = settings_path()
+    kept: list[str] = []
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            stripped = line.strip()
+            if stripped and not stripped.startswith("#") and stripped.partition("=")[0].strip() != MCP_WRITE_ENV:
+                kept.append(stripped)
+    val = "1" if enabled else "0"
+    kept.append(f"{MCP_WRITE_ENV}={val}")
+    os.environ[MCP_WRITE_ENV] = val
+    write_private(path, "\n".join(kept) + "\n")
+
+
 def mask_pii() -> bool:
     """Whether NER and rule-based PII masking is enabled (enabled by default)."""
     raw = (os.getenv(MASK_PII_ENV, "1") or "1").strip().lower()
@@ -360,6 +406,20 @@ def probe_local_llm() -> list[dict]:
         except (httpx.HTTPError, ValueError):
             continue
     return found
+
+
+def pull_ollama_model(model_name: str) -> dict:
+    """Pull a local model via running Ollama daemon (non-streaming)."""
+    name = (model_name or "").strip()
+    if not name:
+        raise ValueError("Укажите имя модели, например qwen2.5:3b")
+    resp = httpx.post(
+        "http://127.0.0.1:11434/api/pull",
+        json={"name": name, "stream": False},
+        timeout=300.0,
+    )
+    resp.raise_for_status()
+    return {"ok": True, "model": name, "status": resp.json().get("status", "success")}
 
 
 def verify(key: str, base_url: str = "") -> dict:

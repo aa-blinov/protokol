@@ -153,6 +153,7 @@
   let recLevels: RecorderLevels = { mic: 0, system: 0 };
   let recNotes: MeetingNote[] = [];
   let pendingNotes: MeetingNote[] = [];
+  let pendingCalendarEvent: CalendarEvent | null = null;
   let liveTurns: Array<{ timeSec: number; speaker: string; text: string }> = [];
   let liveQueue: Promise<void> = Promise.resolve();
   let liveSessionSeq = 0;
@@ -333,13 +334,28 @@
         dualChannel,
         diarizeMic,
       );
+      const linkedEvent = pendingCalendarEvent;
+      pendingCalendarEvent = null;
+      let finalResult = result;
+      if (linkedEvent && dualChannel && linkedEvent.attendees?.length === 1) {
+        const peerName = linkedEvent.attendees[0].name;
+        if (peerName) {
+          finalResult = {
+            ...result,
+            segments: result.segments.map((seg) =>
+              seg.label === "Собеседник" ? { ...seg, label: peerName } : seg,
+            ),
+          };
+        }
+      }
       const session: Session = {
         id: crypto.randomUUID(),
-        name: cleanSessionTitle(file.name),
+        name: linkedEvent?.title?.trim() || cleanSessionTitle(file.name),
         createdAt: new Date().toISOString(),
-        analysis: result,
+        analysis: finalResult,
         summaries: {},
         ...(pendingNotes.length ? { notes: pendingNotes } : {}),
+        ...(linkedEvent?.attendees?.length ? { attendees: linkedEvent.attendees } : {}),
       };
       pendingNotes = [];
       sessions = [session, ...sessions].slice(0, 50);
@@ -349,7 +365,7 @@
       docCursor = 0;
       draftRecording = null;
       void clearDraft();
-      view = settings?.has_key ? "review" : "document";
+      view = llmConfigured ? "review" : "document";
     } catch (caught) {
       const msg = caught instanceof Error ? caught.message : String(caught);
       fail(msg);
@@ -415,10 +431,11 @@
     }
   }
 
-  async function startRecording() {
+  async function startRecording(calendarEvent: CalendarEvent | null = null) {
     if (recording || busy !== "none") return;
     error = "";
     try {
+      pendingCalendarEvent = calendarEvent;
       liveSessionSeq += 1;
       const seq = liveSessionSeq;
       liveTurns = [];
@@ -1169,7 +1186,7 @@
                         variant="secondary"
                         size="sm"
                         disabled={busy !== "none" || recording}
-                        on:click={() => void startRecording()}
+                        on:click={() => void startRecording(ev)}
                       >
                         <Mic class="mr-1 inline h-3.5 w-3.5" />
                         Записать
@@ -1865,6 +1882,7 @@
                   showSearch={false}
                   onSeek={hasAudio ? seekTo : null}
                   onRenameSpeaker={renameSpeaker}
+                  suggestedSpeakers={(current.attendees ?? []).map((a) => a.name).filter(Boolean)}
                   currentTime={audioPlaying ? audioTime : -1}
                 />
               {/if}

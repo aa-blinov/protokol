@@ -132,3 +132,47 @@ def test_mcp_endpoint_lists_and_reads_meetings(monkeypatch):
 
         tr_res = client.post("/mcp", json={"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "get_transcript", "arguments": {"id": "s1"}}})
         assert "[00:00] Иван: Релиз выйдет 5 декабря." in tr_res.json()["result"]["content"][0]["text"]
+
+
+def test_jargon_persists_and_enters_ask_prompt(monkeypatch):
+    import settings as st_mod
+
+    monkeypatch.setenv("LLM_JARGON", "Протокол, GigaAM")
+    assert st_mod.current_jargon() == ["Протокол", "GigaAM"]
+
+    monkeypatch.setattr(api, "read_sessions", lambda: SAMPLE_SESSIONS)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+
+    captured: list[str] = []
+
+    def fake_complete(self, masked_text, model="", prompt=None, system="", **kwargs):
+        captured.append(prompt or "")
+        return llm.LlmResult(reply="Ок [1]", model="m", tokens_in=10, tokens_out=5)
+
+    monkeypatch.setattr(llm.OpenRouterClient, "complete", fake_complete)
+    with TestClient(api.app) as client:
+        resp = client.post("/api/ask", json={"question": "Что по релизу?"})
+    assert resp.status_code == 200
+    assert "Протокол, GigaAM" in captured[0]
+
+
+def test_mcp_write_tools_require_opt_in(monkeypatch):
+    sessions_box = [json.loads(json.dumps(SAMPLE_SESSIONS[0]))]
+    monkeypatch.setattr(api, "read_sessions", lambda: sessions_box)
+    monkeypatch.setattr(api, "write_sessions", lambda s: {"saved": len(s)})
+    monkeypatch.setenv("MCP_ALLOW_WRITE", "0")
+
+    with TestClient(api.app) as client:
+        denied = client.post(
+            "/mcp",
+            json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "rename_meeting", "arguments": {"id": "s1", "title": "Новое"}}},
+        )
+        assert denied.json()["result"]["isError"] is True
+
+        monkeypatch.setenv("MCP_ALLOW_WRITE", "1")
+        ok = client.post(
+            "/mcp",
+            json={"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "rename_meeting", "arguments": {"id": "s1", "title": "Новое название"}}},
+        )
+        assert ok.json()["result"]["isError"] is False
+        assert sessions_box[0]["name"] == "Новое название"
