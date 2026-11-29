@@ -1,7 +1,7 @@
 {
   "name": "protokol-desktop",
   "private": true,
-  "version": "0.4.3",
+  "version": "1.0.0",
   "description": "Протокол — приватная расшифровка встреч (macOS, Apple Silicon)",
   "homepage": "https://github.com/aa-blinov/protokol",
   "main": "main.js",

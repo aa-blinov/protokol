@@ -11,6 +11,56 @@ All notable changes to protokol. Versions are ordered newest first.
   works on the code next.
 -->
 
+## [1.0.0] - 2026-11-30
+
+First release the owner can hand to someone else without a list of caveats. The
+number is about the promise, not the feature count: the privacy path is the whole
+product, and this release is the first one where every exit from it is closed.
+
+### Added
+
+- **Diagnostics that name the cause.** `api/diagnostics.py` records a problem with
+  its stage (`stt`, `masking`, `llm`, `storage`…), a hint and the run it belongs to,
+  redacted on the way in and out, in a rotated JSON-lines file written 0600.
+  «Показать проблемы» lists them; «Скопировать отчёт» gives support a text they can
+  paste. The raw log tail is gone from the interface: it told the reader nothing and
+  put whichever line came last at the centre of attention.
+- **Own summary focuses** (`api/presets.py`, `presets.json`): name a focus, say what
+  to pull out of the recording, preview every word that will be sent, save. Built-in
+  focuses stay read-only, and a copy of one is editable. The body is appended to the
+  safety prefix, never in place of it.
+- **Correcting the transcript.** Every turn has «править»; the correction is rebuilt
+  and masked again by `POST /api/retranscript`, so a name typed by hand is masked by
+  the same rules as a name the model heard. A summary made earlier is not rewritten.
+- **File queue:** drop several recordings, they wait their turn and run one at a time.
+- **Interface scale** 85–175%, kept in the settings file (the port changes on every
+  launch, so the browser's storage cannot hold it).
+- **Dictation limit:** five minutes by default, `0` for none.
+- **Hotkey conflict** is reported on the dictation screen instead of leaving a key
+  that looks chosen and does nothing.
+- **The window survives the engine:** when the sidecar stops, the app keeps the
+  history and the open transcript, says what happened and offers a restart.
+- **Whole-history export** as one `.md` or `.json`.
+- **Live provider-address check** with a «локальный сервер / внешний сервис» badge.
+- **Machine load and footprint** in the diagnostics block, and the sidecar runs a
+  little lower (`nice 5`) so the window keeps its turn during a long file.
+- **Sound sets for dictation:** seven pairs, sounds from the reference app, and a WAV
+  of one's own for each cue.
+- **Permissions step that cannot be skipped** in onboarding, with the theme following
+  macOS by default.
+
+### Changed
+
+- A file the decoder refuses is explained in one sentence with the formats that work
+  and the step that fixes the usual case, instead of the decoder's own words.
+
+### Fixed
+
+- Paths that carried personal data out: the export the policy forbids, the glossary
+  entry that named a person, the erased record that could be restored without asking.
+- A caption break inside an initial written with a full stop.
+- Enter in the transcript search switched matches again.
+
 ## [0.4.2] - 2026-11-29
 
 ### Added
