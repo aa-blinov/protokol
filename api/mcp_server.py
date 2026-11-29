@@ -473,8 +473,24 @@ def handle_jsonrpc(
     return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Method not found: {method}"}}
 
 
+def _ensure_frozen_env_file() -> None:
+    """When invoked standalone (e.g. ``sttshka-api --mcp``), point to Electron's userData/.env."""
+    if os.getenv("STTSHKA_ENV_FILE"):
+        return
+    if not getattr(sys, "frozen", False):
+        return
+    support = Path.home() / "Library" / "Application Support"
+    for folder_name in ("sttshka-desktop", "Протокол"):
+        candidate_dir = support / folder_name
+        if (candidate_dir / "sessions.json").is_file() or (candidate_dir / ".env").is_file():
+            os.environ["STTSHKA_ENV_FILE"] = str(candidate_dir / ".env")
+            return
+    os.environ["STTSHKA_ENV_FILE"] = str(support / "sttshka-desktop" / ".env")
+
+
 def main() -> int:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    _ensure_frozen_env_file()
     for line in sys.stdin:
         raw = line.strip()
         if not raw:

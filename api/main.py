@@ -10,6 +10,7 @@ import io
 import json
 import logging
 import mimetypes
+import os
 import re
 import sys
 import time
@@ -646,23 +647,80 @@ def calendar_day(date: str, url: str = "") -> dict:
         raise HTTPException(502, f"Не удалось прочитать календарь: {error}") from error
 
 
-@app.get("/api/mcp/config")
-def mcp_client_config() -> dict[str, object]:
-    """Return a ready-to-paste mcpServers config without requiring system python3."""
+def _mcp_server_entry() -> dict[str, object]:
     if getattr(sys, "frozen", False):
         command = sys.executable
         args = ["--mcp"]
     else:
         command = sys.executable
         args = [str(Path(__file__).with_name("mcp_server.py"))]
+    entry: dict[str, object] = {"command": command, "args": args}
+    env_file = os.getenv("STTSHKA_ENV_FILE", "").strip()
+    if env_file:
+        entry["env"] = {"STTSHKA_ENV_FILE": env_file}
+    return entry
+
+
+def _mcp_target_paths() -> dict[str, Path]:
+    home = Path.home()
     return {
-        "mcpServers": {
-            "protokol": {
-                "command": command,
-                "args": args,
-            }
-        }
+        "claude-code": home / ".claude.json",
+        "claude-desktop": home / "Library" / "Application Support" / "Claude" / "claude_desktop_config.json",
+        "cursor": home / ".cursor" / "mcp.json",
     }
+
+
+@app.get("/api/mcp/config")
+def mcp_client_config() -> dict[str, object]:
+    """Return a ready-to-paste mcpServers config without requiring system python3."""
+    entry = _mcp_server_entry()
+    cmd = str(entry["command"])
+    args = " ".join(str(a) for a in entry["args"])  # type: ignore[union-attr]
+    return {
+        "mcpServers": {"protokol": entry},
+        "claude_cli": f'claude mcp add --scope user protokol -- "{cmd}" {args}',
+    }
+
+
+@app.get("/api/mcp/install")
+def mcp_install_status() -> dict[str, bool]:
+    status: dict[str, bool] = {}
+    for name, path in _mcp_target_paths().items():
+        connected = False
+        if path.is_file():
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                connected = isinstance(data, dict) and isinstance(data.get("mcpServers"), dict) and "protokol" in data["mcpServers"]
+            except (OSError, ValueError):
+                connected = False
+        status[name] = connected
+    return status
+
+
+@app.post("/api/mcp/install")
+def mcp_install(payload: dict | None = None) -> dict[str, object]:
+    """Register Protokol MCP in Claude Code (~/.claude.json), Claude Desktop, or Cursor."""
+    target = str((payload or {}).get("target") or "claude-code").strip()
+    paths = _mcp_target_paths()
+    if target not in paths:
+        raise HTTPException(400, f"Неизвестный клиент: {target}")
+    path = paths[target]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data: dict = {}
+    if path.is_file():
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                data = loaded
+        except ValueError as err:
+            raise HTTPException(400, f"Некорректный JSON в {path}: {err}") from err
+    servers = data.setdefault("mcpServers", {})
+    if not isinstance(servers, dict):
+        servers = {}
+        data["mcpServers"] = servers
+    servers["protokol"] = _mcp_server_entry()
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return {"ok": True, "target": target, "path": str(path)}
 
 
 @app.post("/mcp")

@@ -4,6 +4,9 @@
   import { onMount } from "svelte";
 
   let copiedMcp = false;
+  let claudeCli = 'claude mcp add --scope user protokol -- "/Applications/Протокол.app/Contents/Resources/sidecar/sttshka-api/sttshka-api" --mcp';
+  let mcpInstalled: Record<string, boolean> = {};
+  let mcpBusy = "";
   let mcpSnippet = JSON.stringify(
     {
       mcpServers: {
@@ -17,11 +20,37 @@
     2,
   );
 
+  async function refreshMcpStatus() {
+    try {
+      const resp = await fetch("/api/mcp/install");
+      if (resp.ok) mcpInstalled = await resp.json();
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async function installMcp(target: "claude-code" | "claude-desktop" | "cursor") {
+    mcpBusy = target;
+    try {
+      const resp = await fetch("/api/mcp/install", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ target }),
+      });
+      if (resp.ok) await refreshMcpStatus();
+    } finally {
+      mcpBusy = "";
+    }
+  }
+
   onMount(async () => {
+    void refreshMcpStatus();
     try {
       const resp = await fetch("/api/mcp/config");
       if (resp.ok) {
-        mcpSnippet = JSON.stringify(await resp.json(), null, 2);
+        const data = await resp.json();
+        if (data.claude_cli) claudeCli = data.claude_cli;
+        mcpSnippet = JSON.stringify({ mcpServers: data.mcpServers }, null, 2);
       }
     } catch {
       /* keep default bundle snippet */
@@ -121,9 +150,33 @@
         </Button>
       </div>
       <p class="mb-3">
-        Подключите Claude Desktop, Cursor или локальных агентов к встречам через <code>api/mcp_server.py</code> (stdio)
-        или <code>POST /mcp</code>. По умолчанию доступ только на чтение; запись включается в Настройках.
+        Подключите Claude Code, Claude Desktop или Cursor в один клик (без системного Python) — при установке из DMG
+        Claude Code подключается автоматически.
       </p>
+      <div class="mb-3 flex flex-wrap gap-2">
+        {#each [
+          { id: "claude-code", label: "Claude Code" },
+          { id: "claude-desktop", label: "Claude Desktop" },
+          { id: "cursor", label: "Cursor" },
+        ] as client (client.id)}
+          <Button
+            variant={mcpInstalled[client.id] ? "secondary" : "primary"}
+            size="sm"
+            loading={mcpBusy === client.id}
+            disabled={mcpBusy !== ""}
+            on:click={() => void installMcp(client.id === "claude-code" ? "claude-code" : client.id === "claude-desktop" ? "claude-desktop" : "cursor")}
+          >
+            {#if mcpInstalled[client.id]}
+              <Check class="mr-1 inline h-3.5 w-3.5" />
+              {client.label} подключён
+            {:else}
+              Подключить {client.label}
+            {/if}
+          </Button>
+        {/each}
+      </div>
+      <div class="mb-2 text-[11px] text-ink-faint">Команда для Claude Code CLI:</div>
+      <pre class="mb-3 overflow-x-auto rounded-md border border-line bg-bg p-2.5 text-[11px] text-ink">{claudeCli}</pre>
       <pre class="overflow-x-auto rounded-md border border-line bg-bg p-3 text-xs text-ink">{mcpSnippet}</pre>
     </Section>
   </Card>

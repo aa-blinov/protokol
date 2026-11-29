@@ -321,6 +321,32 @@ app.whenReady().then(() => {
     updateTrayMenu();
   });
 
+  // Auto-register Protokol MCP in Claude Code (~/.claude.json) if Claude Code is present on this Mac.
+  if (app.isPackaged) {
+    try {
+      const claudeCfg = path.join(app.getPath("home"), ".claude.json");
+      if (fs.existsSync(claudeCfg)) {
+        const raw = fs.readFileSync(claudeCfg, "utf8");
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") {
+          const servers = parsed.mcpServers && typeof parsed.mcpServers === "object" ? parsed.mcpServers : {};
+          const binPath = path.join(process.resourcesPath, "sidecar", "sttshka-api", "sttshka-api");
+          if (!servers.protokol && fs.existsSync(binPath)) {
+            servers.protokol = {
+              command: binPath,
+              args: ["--mcp"],
+              env: { STTSHKA_ENV_FILE: path.join(app.getPath("userData"), ".env") },
+            };
+            parsed.mcpServers = servers;
+            fs.writeFileSync(claudeCfg, JSON.stringify(parsed, null, 2) + "\n", "utf8");
+          }
+        }
+      }
+    } catch {
+      /* best effort */
+    }
+  }
+
   setupTray();
 
   if (process.platform === "darwin") {

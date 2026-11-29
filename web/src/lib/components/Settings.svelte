@@ -609,8 +609,24 @@
             <span>Разрешить AI-приложениям (Claude / Cursor) менять названия, заметки и словарь</span>
           </label>
           <p class="pl-6 text-xs text-ink-soft">
-            По умолчанию MCP работает только на чтение (<code>POST /mcp</code> и <code>api/mcp_server.py</code>).
+            По умолчанию MCP работает только на чтение (<code>sttshka-api --mcp</code> и <code>POST /mcp</code>).
           </p>
+          <div class="pl-6 pt-1">
+            <Button
+              variant="secondary"
+              size="sm"
+              on:click={async () => {
+                const resp = await fetch("/api/mcp/install", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ target: "claude-code" }),
+                });
+                if (resp.ok) status = "MCP Протокола подключён к Claude Code (~/.claude.json)";
+              }}
+            >
+              Подключить к Claude Code
+            </Button>
+          </div>
         </div>
       </Section>
 
