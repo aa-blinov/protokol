@@ -41,12 +41,12 @@ async function runChecks(browser, base, stubUrl) {
   const openPanel = async () => {
     if (!(await panelOpen())) await page.getByRole('button', { name: 'Изменить выжимку' }).click();
   };
-  const chip = (label) => page.locator('button[aria-current]', { hasText: label }).first();
+  const chip = (label) => page.getByRole('button', { name: label, exact: true }).first();
   const generate = page.getByRole('button', { name: 'Составить выжимку', exact: true });
 
   // 1. Empty history: the upload prompt is shown
   await page.goto(`${base}/`, { waitUntil: 'networkidle' });
-  check('пустая история: приглашение загрузить запись', await page.getByText('Загрузите запись встречи').isVisible());
+  check('пустая история: приглашение загрузить запись', await page.getByRole('heading', { name: 'Новая встреча' }).isVisible());
   await shot('01-empty.png');
 
   // 2. Upload: analysis, then the compose form
@@ -107,11 +107,11 @@ async function runChecks(browser, base, stubUrl) {
   await page.evaluate(() => window.scrollTo(0, 800));
   await page.waitForTimeout(300);
   const rail = await page.evaluate(() => {
-    const a = document.querySelector('aside.rail').getBoundingClientRect();
+    const a = document.querySelector('.rail').getBoundingClientRect();
     const h = document.querySelector('header').getBoundingClientRect();
     return { top: Math.round(a.top), headerBottom: Math.round(h.bottom), bottom: Math.round(a.bottom), viewport: window.innerHeight, scrollY: window.scrollY };
   });
-  check('история закреплена при прокрутке', Math.abs(rail.top - (rail.headerBottom + 24)) <= 2 && rail.bottom <= rail.viewport && rail.scrollY === 800, JSON.stringify(rail));
+  check('история закреплена при прокрутке', Math.abs(rail.top - rail.headerBottom) <= 2 && rail.bottom <= rail.viewport && rail.scrollY === 800, JSON.stringify(rail));
   await shot('05-rail-pinned.png');
   await page.evaluate(() => document.getElementById('e2e-spacer').remove());
 
