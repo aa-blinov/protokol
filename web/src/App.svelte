@@ -82,6 +82,7 @@
   import AudioPlayer from "./lib/components/AudioPlayer.svelte";
   import ComposeGate from "./lib/components/ComposeGate.svelte";
   import DictationOverlay from "./lib/components/DictationOverlay.svelte";
+  import DictationScreen from "./lib/components/DictationScreen.svelte";
   import FirstRun from "./lib/components/FirstRun.svelte";
   import HelpPanel from "./lib/components/Help.svelte";
   import Highlight from "./lib/components/Highlight.svelte";
@@ -109,7 +110,7 @@
   import { clearDraft, loadDraft, type RecoverableDraft } from "./lib/recStore";
   import { startMeetingRecorder, type MeetingRecorder, type RecorderLevels } from "./lib/recorder";
 
-  type View = "empty" | "ask" | "history" | "review" | "document" | "vocabulary" | "help";
+  type View = "empty" | "ask" | "history" | "review" | "document" | "dictation" | "vocabulary" | "help";
   type Busy = "none" | "analysing" | "summarising";
 
   const isDictationOverlay =
@@ -981,6 +982,20 @@
               </div>
             </SidebarItem>
             <SidebarItem
+              active={!settingsOpen && view === "dictation"}
+              label="Диктовка"
+              on:click={() => {
+                settingsOpen = false;
+                view = "dictation";
+                error = "";
+              }}
+            >
+              <div class="flex items-center gap-2.5 text-sm font-medium">
+                <Mic class="h-4 w-4 shrink-0" />
+                <span>Диктовка</span>
+              </div>
+            </SidebarItem>
+            <SidebarItem
               active={!settingsOpen && view === "vocabulary"}
               label="Словарь"
               on:click={() => {
@@ -1326,6 +1341,21 @@
               </Card>
             {/if}
           </div>
+        {:else if view === "dictation"}
+          <section aria-label="Диктовка" class="space-y-5">
+            <header class="border-b border-line pb-4">
+              <h2 class="text-xl font-bold tracking-tight text-ink">Диктовка</h2>
+              <p class="mt-1 text-sm text-ink-soft">
+                Голосовой ввод по горячей клавише поверх любых приложений и история быстрых диктовок.
+              </p>
+            </header>
+            <DictationScreen
+              initialState={settings}
+              onSaved={(next) => {
+                settings = next;
+              }}
+            />
+          </section>
         {:else if view === "vocabulary"}
           <section aria-label="Словарь" class="space-y-5">
             <header class="border-b border-line pb-4">
