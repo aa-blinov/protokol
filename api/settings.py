@@ -251,6 +251,9 @@ DICTATION_HOTKEY_ENV = "DICTATION_HOTKEY"
 DICTATION_PASTE_ENV = "DICTATION_AUTO_PASTE"
 DICTATION_MODE_ENV = "DICTATION_MODE"
 DICTATION_PRESET_ENV = "DICTATION_PRESET"
+DICTATION_SOUND_ENV = "DICTATION_SOUND"
+DICTATION_MIC_ID_ENV = "DICTATION_MIC_ID"
+DICTATION_CUSTOM_PROMPT_ENV = "DICTATION_CUSTOM_PROMPT"
 START_AT_LOGIN_ENV = "START_AT_LOGIN"
 
 
@@ -297,12 +300,40 @@ def save_dictation_mode(mode: str) -> None:
 
 def current_dictation_preset() -> str:
     val = (os.getenv(DICTATION_PRESET_ENV, "none") or "none").strip().lower()
-    return val if val in ("none", "clean", "message", "task") else "none"
+    return val if val in ("none", "clean", "message", "task", "custom") else "none"
 
 
 def save_dictation_preset(preset: str) -> None:
-    clean = preset if preset in ("none", "clean", "message", "task") else "none"
+    clean = preset if preset in ("none", "clean", "message", "task", "custom") else "none"
     _save_env_value(DICTATION_PRESET_ENV, clean)
+
+
+def current_dictation_sound() -> str:
+    val = (os.getenv(DICTATION_SOUND_ENV, "soft") or "soft").strip().lower()
+    return val if val in ("none", "soft", "click") else "soft"
+
+
+def save_dictation_sound(sound: str) -> None:
+    clean = sound if sound in ("none", "soft", "click") else "soft"
+    _save_env_value(DICTATION_SOUND_ENV, clean)
+
+
+def current_dictation_mic_id() -> str:
+    return (os.getenv(DICTATION_MIC_ID_ENV, "") or "").strip()
+
+
+def save_dictation_mic_id(mic_id: str) -> None:
+    _save_env_value(DICTATION_MIC_ID_ENV, (mic_id or "").strip())
+
+
+def current_dictation_custom_prompt() -> str:
+    return (os.getenv(DICTATION_CUSTOM_PROMPT_ENV, "") or "").strip()
+
+
+def save_dictation_custom_prompt(prompt: str) -> None:
+    # Keep single-line in .env by escaping newlines.
+    clean = (prompt or "").strip().replace("\r\n", "\n").replace("\n", "\\n")
+    _save_env_value(DICTATION_CUSTOM_PROMPT_ENV, clean)
 
 
 def start_at_login() -> bool:

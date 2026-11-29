@@ -112,6 +112,9 @@ class SettingsState(BaseModel):
     dictation_auto_paste: bool = Field(default=True, description="Auto-paste dictated text into the active window")
     dictation_mode: str = Field(default="hold", description="Dictation stop mode: hold, toggle, or silence")
     dictation_preset: str = Field(default="none", description="Optional LLM post-processing preset for dictation")
+    dictation_sound: str = Field(default="soft", description="Audio feedback preset: none, soft, or click")
+    dictation_mic_id: str = Field(default="", description="Preferred microphone deviceId; empty uses system default")
+    dictation_custom_prompt: str = Field(default="", description="Custom LLM prompt for dictation when preset=custom")
     start_at_login: bool = Field(default=False, description="Launch app at login")
     policy: PolicyState = Field(default_factory=PolicyState, description="What the organisation fixed")
 
@@ -137,6 +140,9 @@ class SettingsUpdate(BaseModel):
     dictation_auto_paste: bool | None = Field(default=None, description="Auto-paste dictated text into active window")
     dictation_mode: str | None = Field(default=None, description="Dictation stop mode: toggle or silence")
     dictation_preset: str | None = Field(default=None, description="Optional LLM post-processing preset for dictation")
+    dictation_sound: str | None = Field(default=None, description="Audio feedback preset: none, soft, or click")
+    dictation_mic_id: str | None = Field(default=None, description="Preferred microphone deviceId")
+    dictation_custom_prompt: str | None = Field(default=None, description="Custom LLM prompt for dictation")
     start_at_login: bool | None = Field(default=None, description="Launch app at login")
 
 

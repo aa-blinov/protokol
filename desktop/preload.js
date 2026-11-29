@@ -6,7 +6,13 @@ contextBridge.exposeInMainWorld("protokolDesktop", {
   hideDictationOverlay: () => ipcRenderer.send("dictation-hide"),
   setDictationConfig: (cfg) => ipcRenderer.send("dictation-config", cfg),
   openAccessibilitySettings: () => ipcRenderer.send("open-accessibility-settings"),
+  getDesktopLogs: () => ipcRenderer.invoke("get-desktop-logs"),
   deliverDictation: (text) => ipcRenderer.invoke("dictation-deliver", String(text ?? "")),
+  onOpenAudioFile: (callback) => {
+    const handler = (_event, payload) => callback(payload);
+    ipcRenderer.on("open-audio-file", handler);
+    return () => ipcRenderer.removeListener("open-audio-file", handler);
+  },
   onDictationToggle: (callback) => {
     const handler = () => callback();
     ipcRenderer.on("dictation-toggle", handler);

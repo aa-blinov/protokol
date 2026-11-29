@@ -34,6 +34,13 @@
         { "target": "zip", "arch": ["arm64"] }
       ],
       "category": "public.app-category.productivity",
+      "fileAssociations": [
+        {
+          "ext": ["wav", "mp3", "m4a", "ogg", "flac", "aac", "webm", "mp4", "mov", "mkv"],
+          "name": "Audio / Video Recording",
+          "role": "Viewer"
+        }
+      ],
       "hardenedRuntime": true,
       "gatekeeperAssess": false,
       "entitlements": "entitlements.mac.plist",

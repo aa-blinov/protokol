@@ -8,26 +8,62 @@
   let phase: Phase = "idle";
   let seconds = 0;
   let statusText = "";
+  let bars: number[] = [0.2, 0.25, 0.3, 0.25, 0.2, 0.25, 0.2];
   let timer: ReturnType<typeof setInterval> | null = null;
-  let silenceTimer: ReturnType<typeof setInterval> | null = null;
+  let meterTimer: ReturnType<typeof setInterval> | null = null;
   let hideTimer: ReturnType<typeof setTimeout> | null = null;
   let recorder: MediaRecorder | null = null;
   let stream: MediaStream | null = null;
   let audioCtx: AudioContext | null = null;
   let chunks: Blob[] = [];
   let startedAtMs = 0;
+  let soundPreset: "none" | "soft" | "click" = "soft";
   let unsubToggle: (() => void) | null = null;
   let unsubStart: (() => void) | null = null;
   let unsubStop: (() => void) | null = null;
+
+  function playCue(kind: "start" | "stop", preset: "none" | "soft" | "click") {
+    if (preset === "none" || typeof AudioContext === "undefined") return;
+    try {
+      const ctx = new AudioContext();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      const now = ctx.currentTime;
+      if (preset === "click") {
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(kind === "start" ? 880 : 620, now);
+        gain.gain.setValueAtTime(0.08, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+        osc.start(now);
+        osc.stop(now + 0.06);
+      } else {
+        osc.type = "sine";
+        const f1 = kind === "start" ? 520 : 660;
+        const f2 = kind === "start" ? 680 : 480;
+        osc.frequency.setValueAtTime(f1, now);
+        osc.frequency.exponentialRampToValueAtTime(f2, now + 0.09);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.06, now + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+        osc.start(now);
+        osc.stop(now + 0.12);
+      }
+      setTimeout(() => void ctx.close().catch(() => {}), 220);
+    } catch {
+      /* ignore audio cue errors */
+    }
+  }
 
   function clearTimers() {
     if (timer) {
       clearInterval(timer);
       timer = null;
     }
-    if (silenceTimer) {
-      clearInterval(silenceTimer);
-      silenceTimer = null;
+    if (meterTimer) {
+      clearInterval(meterTimer);
+      meterTimer = null;
     }
     if (hideTimer) {
       clearTimeout(hideTimer);
@@ -56,12 +92,28 @@
     }, ms);
   }
 
+  async function openMicStream(deviceId: string): Promise<MediaStream> {
+    if (deviceId) {
+      try {
+        return await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: deviceId } } });
+      } catch {
+        /* fallback to default mic if previously selected device was unplugged */
+      }
+    }
+    return navigator.mediaDevices.getUserMedia({ audio: true });
+  }
+
   async function startRecording() {
     clearTimers();
     chunks = [];
     seconds = 0;
+    bars = [0.2, 0.25, 0.3, 0.25, 0.2, 0.25, 0.2];
+    const cfg = await getSettings().catch(() => null);
+    soundPreset = (cfg?.dictation_sound as "none" | "soft" | "click") || "soft";
+    const micId = (cfg?.dictation_mic_id || "").trim();
+
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await openMicStream(micId);
       const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
         ? "audio/webm;codecs=opus"
         : "audio/webm";
@@ -77,43 +129,54 @@
       startedAtMs = Date.now();
       phase = "recording";
       statusText = "Идёт диктовка…";
+      playCue("start", soundPreset);
       window.protokolDesktop?.setDictationState?.(true);
       timer = setInterval(() => {
         seconds += 1;
       }, 1000);
 
-      const cfg = await getSettings().catch(() => null);
-      if (cfg?.dictation_mode === "silence" && stream) {
-        try {
-          audioCtx = new AudioContext();
-          const source = audioCtx.createMediaStreamSource(stream);
-          const analyser = audioCtx.createAnalyser();
-          analyser.fftSize = 1024;
-          source.connect(analyser);
-          const buf = new Uint8Array(analyser.fftSize);
-          let heardSpeech = false;
-          let silentSince = 0;
-          const startedAt = Date.now();
-          silenceTimer = setInterval(() => {
-            if (phase !== "recording") return;
-            analyser.getByteTimeDomainData(buf);
+      try {
+        audioCtx = new AudioContext();
+        const source = audioCtx.createMediaStreamSource(stream);
+        const analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 256;
+        source.connect(analyser);
+        const buf = new Uint8Array(analyser.frequencyBinCount);
+        const timeBuf = new Uint8Array(analyser.fftSize);
+        let heardSpeech = false;
+        let silentSince = 0;
+        const silenceMode = cfg?.dictation_mode === "silence";
+
+        meterTimer = setInterval(() => {
+          if (phase !== "recording") return;
+          analyser.getByteFrequencyData(buf);
+          const nextBars: number[] = [];
+          const stride = Math.max(1, Math.floor(buf.length / 7));
+          for (let i = 0; i < 7; i += 1) {
+            const v = buf[Math.min(buf.length - 1, i * stride)] / 255;
+            nextBars.push(Math.max(0.18, Math.min(1, v * 1.45)));
+          }
+          bars = nextBars;
+
+          if (silenceMode) {
+            analyser.getByteTimeDomainData(timeBuf);
             let sum = 0;
-            for (let i = 0; i < buf.length; i += 1) {
-              const v = (buf[i] - 128) / 128;
+            for (let i = 0; i < timeBuf.length; i += 1) {
+              const v = (timeBuf[i] - 128) / 128;
               sum += v * v;
             }
-            const rms = Math.sqrt(sum / buf.length);
+            const rms = Math.sqrt(sum / timeBuf.length);
             if (rms > 0.025) {
               heardSpeech = true;
               silentSince = 0;
-            } else if (heardSpeech || Date.now() - startedAt > 2500) {
+            } else if (heardSpeech || Date.now() - startedAtMs > 2500) {
               if (!silentSince) silentSince = Date.now();
               if (Date.now() - silentSince >= 1600) stopRecording();
             }
-          }, 150);
-        } catch {
-          /* fallback to manual stop if AudioContext unavailable */
-        }
+          }
+        }, 85);
+      } catch {
+        /* ignore AudioContext errors */
       }
     } catch (e) {
       releaseMic();
@@ -125,12 +188,10 @@
   }
 
   function stopRecording() {
-    if (timer) {
-      clearInterval(timer);
-      timer = null;
-    }
+    clearTimers();
     window.protokolDesktop?.setDictationState?.(false);
     if (recorder && recorder.state !== "inactive") {
+      playCue("stop", soundPreset);
       phase = "transcribing";
       statusText = "Расшифровка…";
       recorder.stop();
@@ -231,11 +292,22 @@
   >
     <span
       class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full {phase === 'recording'
-        ? 'bg-danger text-white animate-pulse'
+        ? 'bg-danger text-white'
         : 'bg-accent/20 text-accent'}"
     >
       <Mic class="h-3.5 w-3.5" />
     </span>
+
+    {#if phase === "recording"}
+      <div class="flex h-5 items-center gap-0.5" aria-hidden="true">
+        {#each bars as level, idx (idx)}
+          <span
+            class="w-1 rounded-full bg-accent transition-all duration-75"
+            style="height: {Math.round(level * 18)}px"
+          ></span>
+        {/each}
+      </div>
+    {/if}
 
     <div class="min-w-0">
       <div class="flex items-center gap-2 text-xs font-semibold">

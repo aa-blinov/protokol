@@ -16,6 +16,7 @@ import sys
 import time
 import tomllib
 import uuid
+from collections import deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import Event, Lock
@@ -219,6 +220,9 @@ def _settings_state() -> schemas.SettingsState:
         dictation_auto_paste=settings.dictation_auto_paste(),
         dictation_mode=settings.current_dictation_mode(),
         dictation_preset=settings.current_dictation_preset(),
+        dictation_sound=settings.current_dictation_sound(),
+        dictation_mic_id=settings.current_dictation_mic_id(),
+        dictation_custom_prompt=settings.current_dictation_custom_prompt().replace("\\n", "\n"),
         start_at_login=settings.start_at_login(),
         policy=_policy_state(),
     )
@@ -507,6 +511,12 @@ def update_settings(request: schemas.SettingsUpdate) -> schemas.SettingsResult:
         settings.save_dictation_mode(request.dictation_mode)
     if request.dictation_preset is not None:
         settings.save_dictation_preset(request.dictation_preset)
+    if request.dictation_sound is not None:
+        settings.save_dictation_sound(request.dictation_sound)
+    if request.dictation_mic_id is not None:
+        settings.save_dictation_mic_id(request.dictation_mic_id)
+    if request.dictation_custom_prompt is not None:
+        settings.save_dictation_custom_prompt(request.dictation_custom_prompt)
     if request.start_at_login is not None:
         settings.save_start_at_login(request.start_at_login)
     detail = "Сохранено" if not key else "Ключ проверен и сохранён"
@@ -1050,7 +1060,10 @@ def _record_dictation(text: str, raw_text: str, duration: float, preset: str) ->
 
 
 def _apply_dictation_preset(raw_text: str, preset: str) -> str:
-    instruction = _DICTATION_PRESETS.get(preset)
+    if preset == "custom":
+        instruction = settings.current_dictation_custom_prompt().replace("\\n", "\n").strip()
+    else:
+        instruction = _DICTATION_PRESETS.get(preset)
     if not instruction or not raw_text.strip():
         return raw_text
     key = settings.current_key()
@@ -1124,6 +1137,27 @@ def clear_dictations() -> dict:
     with _dictations_lock:
         storage.write_private(_dictations_path(), "[]\n")
     return {"ok": True}
+
+
+_log_ring: deque[str] = deque(maxlen=300)
+
+
+class _RingLogHandler(logging.Handler):
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            _log_ring.append(self.format(record))
+        except Exception:
+            pass
+
+
+_ring_handler = _RingLogHandler()
+_ring_handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s", "%H:%M:%S"))
+logging.getLogger().addHandler(_ring_handler)
+
+
+@app.get("/api/logs")
+def backend_logs() -> dict:
+    return {"lines": list(_log_ring)}
 
 
 @app.get("/api/health")

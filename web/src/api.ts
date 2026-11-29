@@ -13,7 +13,9 @@ declare global {
         startAtLogin?: boolean;
       }) => void;
       openAccessibilitySettings?: () => void;
+      getDesktopLogs?: () => Promise<string>;
       deliverDictation?: (text: string) => Promise<{ copied: boolean; pasted: boolean }>;
+      onOpenAudioFile?: (callback: (payload: { name: string; bytes: Uint8Array }) => void) => () => void;
       onDictationToggle?: (callback: () => void) => () => void;
       onDictationStart?: (callback: () => void) => () => void;
       onDictationStop?: (callback: () => void) => () => void;
@@ -347,7 +349,13 @@ export interface SettingsState {
   /** Dictation stop mode: toggle, hold, or silence. */
   dictation_mode?: "toggle" | "hold" | "silence";
   /** Optional LLM post-processing preset for dictation. */
-  dictation_preset?: "none" | "clean" | "message" | "task";
+  dictation_preset?: "none" | "clean" | "message" | "task" | "custom";
+  /** Audio feedback preset: none, soft, or click. */
+  dictation_sound?: "none" | "soft" | "click";
+  /** Preferred microphone deviceId. */
+  dictation_mic_id?: string;
+  /** Custom LLM prompt for dictation when preset=custom. */
+  dictation_custom_prompt?: string;
   /** Launch app at login. */
   start_at_login?: boolean;
   /** What the organisation fixed on this Mac, if it deployed a policy. */
@@ -429,6 +437,9 @@ export async function saveSettings(
   dictationMode: string | null = null,
   dictationPreset: string | null = null,
   startAtLogin: boolean | null = null,
+  dictationSound: string | null = null,
+  dictationMicId: string | null = null,
+  dictationCustomPrompt: string | null = null,
 ): Promise<SettingsResult> {
   const response = await request("/api/settings", {
     method: "POST",
@@ -449,6 +460,9 @@ export async function saveSettings(
       ...(dictationMode !== null ? { dictation_mode: dictationMode } : {}),
       ...(dictationPreset !== null ? { dictation_preset: dictationPreset } : {}),
       ...(startAtLogin !== null ? { start_at_login: startAtLogin } : {}),
+      ...(dictationSound !== null ? { dictation_sound: dictationSound } : {}),
+      ...(dictationMicId !== null ? { dictation_mic_id: dictationMicId } : {}),
+      ...(dictationCustomPrompt !== null ? { dictation_custom_prompt: dictationCustomPrompt } : {}),
     }),
   });
   if (!response.ok) await toError(response);
@@ -590,6 +604,13 @@ export async function deleteDictation(id: string): Promise<void> {
 export async function clearDictations(): Promise<void> {
   const response = await request("/api/dictations", { method: "DELETE" });
   if (!response.ok) await toError(response);
+}
+
+export async function getBackendLogs(): Promise<string[]> {
+  const response = await request("/api/logs");
+  if (!response.ok) await toError(response);
+  const body = await response.json();
+  return Array.isArray(body?.lines) ? body.lines : [];
 }
 
 export async function getHealth(): Promise<HealthState> {

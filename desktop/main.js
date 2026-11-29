@@ -27,14 +27,48 @@ let dictationHotkey = "CommandOrControl+Shift+Space";
 let dictationMode = "hold";
 let dictationAutoPaste = true;
 let keymonProc = null;
+const pendingFiles = [];
+
+function queueAudioFile(filePath) {
+  if (!filePath || typeof filePath !== "string") return;
+  if (!fs.existsSync(filePath)) return;
+  pendingFiles.push(filePath);
+  void flushPendingFiles();
+}
+
+async function flushPendingFiles() {
+  if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isLoading()) return;
+  while (pendingFiles.length > 0) {
+    const filePath = pendingFiles.shift();
+    if (!filePath) continue;
+    try {
+      const buf = await fs.promises.readFile(filePath);
+      mainWindow.webContents.send("open-audio-file", {
+        name: path.basename(filePath),
+        bytes: new Uint8Array(buf),
+      });
+    } catch {
+      /* ignore unreadable file */
+    }
+  }
+}
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
+  app.on("second-instance", (_event, argv) => {
     focusMainWindow();
+    for (const arg of argv.slice(1)) {
+      if (arg && !arg.startsWith("-") && fs.existsSync(arg)) queueAudioFile(arg);
+    }
   });
 }
+
+app.on("open-file", (event, filePath) => {
+  event.preventDefault();
+  focusMainWindow();
+  queueAudioFile(filePath);
+});
 
 function focusMainWindow() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
@@ -454,6 +488,10 @@ async function openMainWindow(port) {
   await mainWindow.loadURL(appOrigin);
   syncDictationFromSidecar(port);
   void ensureDictationOverlay();
+  for (const arg of process.argv.slice(app.isPackaged ? 1 : 2)) {
+    if (arg && !arg.startsWith("-") && fs.existsSync(arg)) queueAudioFile(arg);
+  }
+  void flushPendingFiles();
 }
 
 app.on("window-all-closed", () => {
@@ -542,6 +580,8 @@ app.whenReady().then(() => {
       void shell.openExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility");
     }
   });
+
+  ipcMain.handle("get-desktop-logs", () => sidecarLog);
 
   ipcMain.handle("dictation-deliver", (_event, text) => {
     const clean = String(text || "").trim();

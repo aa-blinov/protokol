@@ -765,12 +765,18 @@
   }
 
   let unsubDictation: (() => void) | undefined;
+  let unsubOpenFile: (() => void) | undefined;
 
   onMount(async () => {
     if (isDictationOverlay) return;
     void refreshDictations();
     unsubDictation = window.protokolDesktop?.onDictationUpdated?.(() => {
       void refreshDictations();
+    });
+    unsubOpenFile = window.protokolDesktop?.onOpenAudioFile?.((payload) => {
+      if (!payload?.name || !payload?.bytes) return;
+      const file = new File([new Uint8Array(payload.bytes)], payload.name);
+      if (busy === "none" && !recording) void analyse(file);
     });
     if (typeof window !== "undefined" && window.matchMedia) {
       const mq = window.matchMedia("(prefers-color-scheme: dark)");
@@ -835,6 +841,7 @@
     unsubCall?.();
     unsubSystemTheme?.();
     unsubDictation?.();
+    unsubOpenFile?.();
   });
 
   async function pushToS3() {
