@@ -51,14 +51,18 @@
 </script>
 
 {#if showSearch}
-  <div class="flex flex-wrap items-center gap-2">
+  <!-- keydown вешаем на обёртку, а не на сам SearchField: набор не пробрасывает
+       наружу событие поля, поэтому Enter в поиске раньше ничего не делал, хотя
+       кнопки «Предыдущее/Следующее совпадение» рядом работали. keydown
+       всплывает от input к этой строке. -->
+  <!-- svelte-ignore a11y-no-noninteractive-element-interactions -->
+  <div class="flex flex-wrap items-center gap-2" role="search" aria-label="Поиск по расшифровке" on:keydown={onSearchKeydown}>
     <div class="min-w-[12rem] flex-1">
       <SearchField
         bind:value={query}
         placeholder="Поиск по расшифровке"
         label="Поиск по расшифровке"
         clearLabel="Очистить поиск"
-        on:keydown={onSearchKeydown}
       />
     </div>
     {#if query}
