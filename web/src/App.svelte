@@ -1684,8 +1684,9 @@
                       {@const showingRaw = Boolean(showRawIds[item.id])}
                       <li class="flex items-start justify-between gap-4 p-4">
                         <div class="min-w-0 flex-1 space-y-1.5">
-                          <div class="flex flex-wrap items-center gap-2 text-xs text-ink-faint">
+                          <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-faint">
                             <span>{new Date(item.created_at).toLocaleString("ru-RU")}</span>
+                            <span class="text-line" aria-hidden="true">/</span>
                             <span class="tabular-nums">{humanDuration(item.duration)}</span>
                             {#if item.preset && item.preset !== "none"}
                               <Badge tone="neutral">{item.preset}</Badge>
@@ -1928,13 +1929,16 @@
                         }}
                       >
                         <div class="truncate text-sm font-semibold text-ink">{session.name}</div>
-                        <div class="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs tabular-nums text-ink-soft">
+                        <div class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs tabular-nums text-ink-soft">
                           <span>{dateLabel}</span>
+                          <span class="text-line" aria-hidden="true">/</span>
                           <span>{humanDuration(session.analysis.duration_sec)}</span>
+                          <span class="text-line" aria-hidden="true">/</span>
                           <span class={hasSummary ? "font-medium text-accent-text" : "text-ink-faint"}>
                             {hasSummary ? "С выжимкой" : "Оригинал"}
                           </span>
                           {#if session.folder}
+                            <span class="text-line" aria-hidden="true">/</span>
                             <span class="inline-flex items-center gap-1 text-ink-faint">
                               <Folder class="h-3 w-3" />
                               {session.folder}
@@ -2060,13 +2064,16 @@
                       : "Выжимка в другом режиме"
                     : "Оригинал встречи"}
                 </span>
+                <span class="text-line" aria-hidden="true">/</span>
                 <time datetime={current.createdAt}>
                   {new Date(current.createdAt).toLocaleString("ru-RU", {
                     dateStyle: "short",
                     timeStyle: "short",
                   })}
                 </time>
+                <span class="text-line" aria-hidden="true">/</span>
                 <span>{humanDuration(currentAnalysis.duration_sec)}</span>
+                <span class="text-line" aria-hidden="true">/</span>
                 <span>
                   {currentAnalysis.entities.length}{" "}
                   {pluralRu(
@@ -2077,6 +2084,7 @@
                   )}
                 </span>
                 {#if docSpeakers > 1}
+                  <span class="text-line" aria-hidden="true">/</span>
                   <span>{docSpeakers} {pluralRu(docSpeakers, "спикер", "спикера", "спикеров")}</span>
                 {/if}
               </p>
