@@ -946,7 +946,7 @@
 {#if isDictationOverlay}
   <DictationOverlay />
 {:else}
-<div class="flex min-h-screen flex-col bg-bg text-ink">
+<div class="flex min-h-screen flex-col bg-canvas text-ink">
   <TopBar title="" sticky bordered class="macos-titlebar">
     <div slot="leading" class={`flex min-w-0 items-center gap-2 ${isDesktopMac ? "pl-[72px]" : "pl-2"}`}>
       <button
@@ -1358,7 +1358,7 @@
                     type="button"
                     disabled={busy !== "none" || recording}
                     on:click={() => fileInput?.click()}
-                    class="flex w-full flex-col items-center justify-center gap-1.5 rounded-md border border-dashed border-line-strong bg-bg/50 px-4 py-6 text-center transition-colors hover:border-ink-soft hover:bg-bg disabled:opacity-50"
+                    class="flex w-full flex-col items-center justify-center gap-1.5 rounded-md border border-dashed border-line-strong bg-canvas/50 px-4 py-6 text-center transition-colors hover:border-ink-soft hover:bg-canvas disabled:opacity-50"
                   >
                     <span class="text-sm font-bold text-ink">Выбрать аудиофайл</span>
                     <span class="text-xs text-ink-soft">
@@ -1553,7 +1553,7 @@
                       <div class="text-xs font-semibold uppercase tracking-wider text-ink-faint">Источники</div>
                       <ul class="space-y-1.5">
                         {#each entry.result.sources as src (src.session_id)}
-                          <li class="rounded-md border border-line bg-bg px-3 py-2 text-xs">
+                          <li class="rounded-md border border-line bg-canvas px-3 py-2 text-xs">
                             <button
                               type="button"
                               class="font-semibold text-ink underline decoration-ink-faint hover:text-accent"
@@ -1616,9 +1616,9 @@
                   >
                     Очистить диктовки
                   </Button>
-                {:else if activeSessions.length > 0}
+                {:else if visibleSessions.length > 0}
                   <span class="text-xs tabular-nums text-ink-faint">
-                    {activeSessions.length} {pluralRu(activeSessions.length, "запись", "записи", "записей")}
+                    {visibleSessions.length} {pluralRu(visibleSessions.length, "запись", "записи", "записей")}
                   </span>
                 {/if}
               </div>
@@ -2120,7 +2120,7 @@
               </div>
             {/if}
 
-            <div class="no-print sticky top-[var(--ui-bar-height,52px)] z-[5] flex flex-wrap items-center gap-3 border-b border-line bg-bg py-3">
+            <div class="no-print sticky top-[var(--ui-bar-height,52px)] z-[5] flex flex-wrap items-center gap-3 border-b border-line bg-canvas py-3">
               <div class="min-w-[13rem] flex-1">
                 <Transcript
                   analysis={currentAnalysis}

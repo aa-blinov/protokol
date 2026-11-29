@@ -117,7 +117,7 @@
   <button
     type="button"
     title="Скорость воспроизведения"
-    class="shrink-0 rounded-ui px-1.5 py-0.5 tabular-nums text-xs font-medium text-ink-soft transition-colors hover:bg-bg hover:text-ink"
+    class="shrink-0 rounded-ui px-1.5 py-0.5 tabular-nums text-xs font-medium text-ink-soft transition-colors hover:bg-canvas hover:text-ink"
     on:click={cycleRate}
   >
     {RATES[rateIndex]}×

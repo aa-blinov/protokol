@@ -45,7 +45,7 @@
   <Card padding="lg" class="space-y-5">
     {#if step === 0}
       <div class="grid gap-3 sm:grid-cols-2">
-        <div class="rounded-md border border-line bg-bg p-4 space-y-2">
+        <div class="rounded-md border border-line bg-canvas p-4 space-y-2">
           <div class="flex items-center gap-2 text-sm font-semibold text-ink">
             <Mic class="h-4 w-4 text-accent" />
             <span>Быстрая диктовка</span>
@@ -58,7 +58,7 @@
             в любом приложении, продиктуйте текст и отпустите — он сразу вставится к курсору.
           </p>
         </div>
-        <div class="rounded-md border border-line bg-bg p-4 space-y-2">
+        <div class="rounded-md border border-line bg-canvas p-4 space-y-2">
           <div class="flex items-center gap-2 text-sm font-semibold text-ink">
             <ShieldCheck class="h-4 w-4 text-accent" />
             <span>Встречи и созвоны</span>
@@ -74,7 +74,7 @@
         <PermissionsStatus embedded />
       {:else}
         <div class="space-y-4">
-          <div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-bg p-3.5">
+          <div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-canvas p-3.5">
             <div class="min-w-0 flex-1">
               <div class="text-sm font-semibold text-ink">1. Доступ к микрофону</div>
               <p class="text-xs text-ink-soft">Нужен для диктовки и записи вашего голоса на встречах.</p>
@@ -91,7 +91,7 @@
             {/if}
           </div>
 
-          <div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-bg p-3.5">
+          <div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-canvas p-3.5">
             <div class="min-w-0 flex-1">
               <div class="text-sm font-semibold text-ink">2. Универсальный доступ macOS</div>
               <p class="text-xs text-ink-soft">

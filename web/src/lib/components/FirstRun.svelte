@@ -110,7 +110,7 @@
         {#if activeSttModel}
           <li class="flex items-center justify-between gap-4 py-3 first:pt-1">
             <div class="flex min-w-0 items-start gap-3">
-              <div class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-line bg-bg text-ink-soft">
+              <div class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-line bg-canvas text-ink-soft">
                 <Mic class="h-4 w-4" />
               </div>
               <div class="min-w-0">
@@ -119,7 +119,7 @@
                   <button
                     type="button"
                     disabled={busy}
-                    class="inline-flex items-center gap-1 rounded border border-line bg-bg px-2 py-0.5 text-[11px] text-ink-soft transition-colors hover:border-ink-faint hover:text-ink disabled:opacity-50"
+                    class="inline-flex items-center gap-1 rounded border border-line bg-canvas px-2 py-0.5 text-[11px] text-ink-soft transition-colors hover:border-ink-faint hover:text-ink disabled:opacity-50"
                     on:click={() => (catalogOpen = true)}
                   >
                     <SlidersHorizontal class="h-3 w-3" />
@@ -147,7 +147,7 @@
           {@const meta = BASE_META[model.id]}
           <li class="flex items-center justify-between gap-4 py-3 last:pb-1">
             <div class="flex min-w-0 items-start gap-3">
-              <div class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-line bg-bg text-ink-soft">
+              <div class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-line bg-canvas text-ink-soft">
                 {#if meta?.icon === "users"}
                   <Users class="h-4 w-4" />
                 {:else}

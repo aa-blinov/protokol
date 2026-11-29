@@ -430,7 +430,7 @@
                 </div>
               {/if}
               {#if runnerStatus?.llama_server_available}
-                <div class="flex flex-wrap items-center justify-between gap-2 rounded-ui border border-line bg-bg px-3 py-2 text-xs text-ink-soft">
+                <div class="flex flex-wrap items-center justify-between gap-2 rounded-ui border border-line bg-canvas px-3 py-2 text-xs text-ink-soft">
                   <div>
                     <span class="font-semibold text-ink">Встроенная LLM (llama-server):</span>
                     {#if runnerStatus.running}
@@ -464,7 +464,7 @@
           {/if}
 
           {#if isLocalProvider}
-            <div class="flex flex-wrap items-center justify-between gap-3 rounded-ui border border-line bg-bg px-3 py-2 text-xs text-ink-soft">
+            <div class="flex flex-wrap items-center justify-between gap-3 rounded-ui border border-line bg-canvas px-3 py-2 text-xs text-ink-soft">
               <span>Для локальной модели ключ API не требуется.</span>
               <Button variant="secondary" size="sm" disabled={checking || locked} loading={checking} on:click={() => void checkKey()}>
                 Проверить подключение
@@ -742,7 +742,7 @@
   {#if logsLoading}
     <p class="text-sm text-ink-soft">Загружаем логи…</p>
   {:else}
-    <pre class="max-h-96 overflow-auto rounded-md border border-line bg-bg p-3 text-[11px] leading-relaxed text-ink">{logsText}</pre>
+    <pre class="max-h-96 overflow-auto rounded-md border border-line bg-canvas p-3 text-[11px] leading-relaxed text-ink">{logsText}</pre>
   {/if}
   <div slot="footer" class="flex justify-end gap-2">
     <Button

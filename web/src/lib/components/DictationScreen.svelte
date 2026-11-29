@@ -294,7 +294,7 @@
             }}
             class="flex items-center gap-2 rounded-md border px-3 py-2 text-xs transition-colors {hotkey === opt.value
               ? 'border-accent bg-accent/15 text-ink'
-              : 'border-line bg-bg text-ink-soft hover:border-accent/50'}"
+              : 'border-line bg-canvas text-ink-soft hover:border-accent/50'}"
           >
             <span class="flex items-center gap-1">
               {#each opt.keys as key}
@@ -327,7 +327,7 @@
           }}
           class="flex items-center gap-2 rounded-md border px-3 py-2 text-xs transition-colors {capturingHotkey
             ? 'border-accent bg-accent/15 text-ink'
-            : 'border-dashed border-line bg-bg text-ink-soft hover:border-accent/50'}"
+            : 'border-dashed border-line bg-canvas text-ink-soft hover:border-accent/50'}"
         >
           {#if capturingHotkey}
             <span class="font-medium text-accent">Нажмите комбинацию (Esc — отмена)…</span>
@@ -376,7 +376,7 @@
     </div>
 
     {#if mode === "hold"}
-      <div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-bg px-3.5 py-2.5">
+      <div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-canvas px-3.5 py-2.5">
         <div class="min-w-0 flex-1">
           <div class="text-xs font-medium text-ink">Минимальное удержание (защита от случайного нажатия)</div>
           <p class="text-[11px] text-ink-faint">
@@ -416,7 +416,7 @@
       </div>
       <Select bind:value={micId} options={micOptions} disabled={locked} />
       {#if testingMic}
-        <div class="space-y-1 rounded-md border border-line bg-bg px-3 py-2">
+        <div class="space-y-1 rounded-md border border-line bg-canvas px-3 py-2">
           <div class="flex items-center justify-between text-[11px] text-ink-soft">
             <span>Уровень сигнала</span>
             <span class="tabular-nums">{Math.round(micLevel * 100)}%</span>
@@ -469,14 +469,14 @@
                 type="time"
                 bind:value={quietHoursStart}
                 disabled={locked}
-                class="rounded border border-line bg-bg px-2 py-1 text-xs text-ink focus:border-accent focus:outline-none"
+                class="rounded border border-line bg-canvas px-2 py-1 text-xs text-ink focus:border-accent focus:outline-none"
               />
               <span>до</span>
               <input
                 type="time"
                 bind:value={quietHoursEnd}
                 disabled={locked}
-                class="rounded border border-line bg-bg px-2 py-1 text-xs text-ink focus:border-accent focus:outline-none"
+                class="rounded border border-line bg-canvas px-2 py-1 text-xs text-ink focus:border-accent focus:outline-none"
               />
             </div>
           {/if}
@@ -501,7 +501,7 @@
           rows="2"
           disabled={locked}
           placeholder="Например: Переведи на деловой английский, сохраняя имена."
-          class="w-full rounded-md border border-line bg-bg px-3 py-2 text-sm text-ink placeholder:text-ink-faint focus:border-accent focus:outline-none"
+          class="w-full rounded-md border border-line bg-canvas px-3 py-2 text-sm text-ink placeholder:text-ink-faint focus:border-accent focus:outline-none"
         ></textarea>
       </label>
     {/if}
@@ -514,7 +514,7 @@
       </Checkbox>
 
       {#if autoPaste}
-        <div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-bg px-3.5 py-2">
+        <div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-canvas px-3.5 py-2">
           <span class="text-xs text-ink-soft">Задержка перед вставкой (если фокус переключается медленно)</span>
           <div class="flex items-center gap-1.5">
             <input

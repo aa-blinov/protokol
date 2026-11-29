@@ -114,7 +114,7 @@
     </div>
   </Section>
 
-  <div class="no-print sticky bottom-0 border-t border-line bg-bg py-3">
+  <div class="no-print sticky bottom-0 border-t border-line bg-canvas py-3">
     <div class="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center md:justify-between">
       <p class="text-xs text-ink-soft">
         {#if settings.has_key}

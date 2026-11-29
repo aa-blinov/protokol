@@ -124,7 +124,7 @@
       <div class="flex flex-wrap gap-2">
         {#each terms as term, i (term)}
           <span
-            class="inline-flex items-center gap-1.5 rounded-full border border-line bg-bg px-3 py-1 text-xs text-ink"
+            class="inline-flex items-center gap-1.5 rounded-full border border-line bg-canvas px-3 py-1 text-xs text-ink"
           >
             <span>{term}</span>
             {#if !locked}

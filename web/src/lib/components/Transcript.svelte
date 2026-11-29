@@ -115,7 +115,7 @@
                 <div class="space-y-1">
                   <input
                     type="text"
-                    class="w-full rounded border border-line bg-bg px-1 py-0.5 text-xs font-semibold text-ink focus:outline-none"
+                    class="w-full rounded border border-line bg-canvas px-1 py-0.5 text-xs font-semibold text-ink focus:outline-none"
                     bind:value={speakerDraft}
                     on:blur={() => commitSpeakerEdit(segment.label || `Спикер ${segment.speaker + 1}`)}
                     on:keydown={(e) => {

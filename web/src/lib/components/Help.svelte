@@ -341,31 +341,31 @@
         </div>
         {#if activeTab === "standard"}
           <div class="mb-1.5 text-[11px] text-ink-faint">Команда для Claude Code CLI:</div>
-          <pre class="mb-2.5 overflow-x-auto rounded-md border border-line bg-bg p-2.5 text-[11px] text-ink">{claudeCli}</pre>
+          <pre class="mb-2.5 overflow-x-auto rounded-md border border-line bg-canvas p-2.5 text-[11px] text-ink">{claudeCli}</pre>
           <div class="mb-1.5 text-[11px] text-ink-faint">Команда для Antigravity (agy) CLI:</div>
-          <pre class="mb-2.5 overflow-x-auto rounded-md border border-line bg-bg p-2.5 text-[11px] text-ink">{agyCli}</pre>
+          <pre class="mb-2.5 overflow-x-auto rounded-md border border-line bg-canvas p-2.5 text-[11px] text-ink">{agyCli}</pre>
           <div class="mb-1.5 text-[11px] text-ink-faint">Команда для Gemini CLI:</div>
-          <pre class="mb-2.5 overflow-x-auto rounded-md border border-line bg-bg p-2.5 text-[11px] text-ink">{geminiCli}</pre>
+          <pre class="mb-2.5 overflow-x-auto rounded-md border border-line bg-canvas p-2.5 text-[11px] text-ink">{geminiCli}</pre>
           <div class="mb-1.5 text-[11px] text-ink-faint">
             Конфиг для <code>~/.claude.json</code>, <code>~/.cursor/mcp.json</code>, <code>~/.gemini/config/mcp_config.json</code>,
             <code>~/.codeium/windsurf/mcp_config.json</code>, <code>~/.gemini/settings.json</code> или Claude Desktop:
           </div>
-          <pre class="overflow-x-auto rounded-md border border-line bg-bg p-3 text-xs text-ink">{mcpSnippet}</pre>
+          <pre class="overflow-x-auto rounded-md border border-line bg-canvas p-3 text-xs text-ink">{mcpSnippet}</pre>
         {:else if activeTab === "codex"}
           <div class="mb-1.5 text-[11px] text-ink-faint">Команда для Codex CLI:</div>
-          <pre class="mb-2.5 overflow-x-auto rounded-md border border-line bg-bg p-2.5 text-[11px] text-ink">{codexCli}</pre>
+          <pre class="mb-2.5 overflow-x-auto rounded-md border border-line bg-canvas p-2.5 text-[11px] text-ink">{codexCli}</pre>
           <div class="mb-1.5 text-[11px] text-ink-faint">Блок для <code>~/.codex/config.toml</code>:</div>
-          <pre class="overflow-x-auto rounded-md border border-line bg-bg p-3 text-xs text-ink">{codexSnippet}</pre>
+          <pre class="overflow-x-auto rounded-md border border-line bg-canvas p-3 text-xs text-ink">{codexSnippet}</pre>
         {:else if activeTab === "opencode"}
           <div class="mb-1.5 text-[11px] text-ink-faint">
             Блок для <code>~/.config/opencode/opencode.json</code> (или <code>opencode.jsonc</code>):
           </div>
-          <pre class="overflow-x-auto rounded-md border border-line bg-bg p-3 text-xs text-ink">{opencodeSnippet}</pre>
+          <pre class="overflow-x-auto rounded-md border border-line bg-canvas p-3 text-xs text-ink">{opencodeSnippet}</pre>
         {:else}
           <div class="mb-1.5 text-[11px] text-ink-faint">
             Блок для <code>~/Library/Application Support/Code/User/mcp.json</code> (или <code>.vscode/mcp.json</code>):
           </div>
-          <pre class="overflow-x-auto rounded-md border border-line bg-bg p-3 text-xs text-ink">{vscodeSnippet}</pre>
+          <pre class="overflow-x-auto rounded-md border border-line bg-canvas p-3 text-xs text-ink">{vscodeSnippet}</pre>
         {/if}
       </Section>
     </Card>

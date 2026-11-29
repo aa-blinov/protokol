@@ -188,7 +188,7 @@
         {#if notes.length > 0}
           <ul class="flex flex-wrap gap-2 text-xs text-ink-soft">
             {#each notes as item, idx (idx)}
-              <li class="rounded-md border border-line bg-bg px-2 py-0.5 tabular-nums">
+              <li class="rounded-md border border-line bg-canvas px-2 py-0.5 tabular-nums">
                 <span class="font-semibold text-ink">{formatClock(item.timeSec)}</span> {item.text}
               </li>
             {/each}
