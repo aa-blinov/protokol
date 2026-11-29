@@ -76,6 +76,10 @@ Python 3.11 or newer, Node 18 or newer. Always work inside a venv: pip refuses t
   behind at every size above the baseline.
 - **A summary is not rewritten when the transcript is corrected.** The reply came from the
   text that was sent; the interface says so and offers to run it again.
+- **GitHub drops the Cyrillic part of an uploaded asset name.** A build named
+  «Протокол-1.0.0-arm64.dmg» lands as `-1.0.0-arm64.dmg` and the release page looks
+  broken. `build.artifactName` keeps the files ASCII; the app itself is still
+  «Протокол».
 - **Do not rename `await fetch(` to `await request(` in `web/src/api.ts`.** A bulk rename once made the wrapper call itself, every request failed, the errors were swallowed and the history came out empty.
 - **The dictation sounds are two values, and `DICTATION_SOUND` is a mirror.**
   The pair lives in `sounds.json` beside the settings file (`api/sounds.py`); the env

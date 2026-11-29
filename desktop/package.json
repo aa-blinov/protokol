@@ -21,6 +21,7 @@
     "productName": "Протокол",
     "icon": "icon.png",
     "executableName": "protokol",
+    "artifactName": "protokol-${version}-${arch}.${ext}",
     "directories": { "output": "release" },
     "files": ["main.js", "preload.js", "icon.png"],
     "extraResources": [
