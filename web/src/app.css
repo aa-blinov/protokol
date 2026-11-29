@@ -12,6 +12,11 @@ body,
   height: 100%;
 }
 
+html,
+body {
+  scrollbar-gutter: stable;
+}
+
 /* Placeholder chips in the masked text. Colour maps to entity type. */
 .chip {
   font-family: var(--ui-font-mono);
