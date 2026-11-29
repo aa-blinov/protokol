@@ -1007,11 +1007,11 @@
 
   {#if booted}
   <div
-    class={modelsMissing && !settingsOpen
+    class={(modelsMissing || showOnboarding) && !settingsOpen
       ? "mx-auto w-full max-w-6xl flex-1 px-4 py-6"
       : "grid flex-1 grid-cols-1 lg:grid-cols-[270px_1fr] print:grid-cols-1"}
   >
-    {#if !(modelsMissing && !settingsOpen)}
+    {#if !((modelsMissing || showOnboarding) && !settingsOpen)}
     <div class="rail no-print order-2 border-t border-line bg-surface lg:order-1 lg:border-r lg:border-t-0">
       <Sidebar label="Навигация" width="100%" bordered={false} scroll={false} class="!bg-surface">
         <div class="px-2 py-3">
