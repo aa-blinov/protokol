@@ -1,20 +1,32 @@
 <script lang="ts">
   import { Button, Card, Section, Separator } from "@monos/ui";
   import { Check, Copy } from "lucide-svelte";
+  import { onMount } from "svelte";
 
   let copiedMcp = false;
-  const mcpSnippet = JSON.stringify(
+  let mcpSnippet = JSON.stringify(
     {
       mcpServers: {
         protokol: {
-          command: "python3",
-          args: ["api/mcp_server.py"],
+          command: "/Applications/Протокол.app/Contents/Resources/sidecar/sttshka-api/sttshka-api",
+          args: ["--mcp"],
         },
       },
     },
     null,
     2,
   );
+
+  onMount(async () => {
+    try {
+      const resp = await fetch("/api/mcp/config");
+      if (resp.ok) {
+        mcpSnippet = JSON.stringify(await resp.json(), null, 2);
+      }
+    } catch {
+      /* keep default bundle snippet */
+    }
+  });
 
   async function copyMcp() {
     try {

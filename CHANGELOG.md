@@ -11,6 +11,15 @@ All notable changes to protokol. Versions are ordered newest first.
   works on the code next.
 -->
 
+## [0.4.2] - 2026-11-29
+
+### Added
+
+- **MCP without system Python:** `--mcp` flag in the bundled `sttshka-api` binary and `GET /api/mcp/config` returning the exact executable path for Claude Desktop / Cursor.
+- **Built-in local LLM runner** (`api/local_llm_runner.py`): detects `llama-server`, downloads `Qwen2.5-3B-Instruct-Q4_K_M.gguf` into `models/llm/`, and starts/stops the local OpenAI-compatible server directly from Settings.
+- **Update checker** (`GET /api/app/update`): checks GitHub Releases for newer versions and shows a non-intrusive update banner with a direct download link.
+- **In-app Help guide** («Справка» in the left sidebar).
+
 ## [0.4.1] - 2026-11-29
 
 ### Added

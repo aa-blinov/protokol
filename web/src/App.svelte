@@ -49,6 +49,7 @@
     analyseAudio,
     askMeetings,
     estimateCost,
+    getAppUpdate,
     getFolders,
     getLocalModels,
     getS3,
@@ -63,6 +64,7 @@
     uploadToS3,
     type AnalysisProgress,
     type AnalysisResult,
+    type AppUpdateInfo,
     type AskResponse,
     type CalendarEvent,
     type EstimateResult,
@@ -185,6 +187,8 @@
   let askHistory: Array<{ question: string; result: AskResponse }> = [];
   let askError = "";
   let upcomingEvents: CalendarEvent[] = [];
+  let appUpdate: AppUpdateInfo | null = null;
+  let updateDismissed = false;
   let sessionsLoaded = false;
   let booted = false;
 
@@ -746,6 +750,9 @@
       getUpcomingCalendar()
         .then((res) => (upcomingEvents = res.events ?? []))
         .catch(() => (upcomingEvents = [])),
+      getAppUpdate()
+        .then((u) => (appUpdate = u.update_available ? u : null))
+        .catch(() => (appUpdate = null)),
       getSettings()
         .then((loaded) => {
           settings = loaded;
@@ -1016,6 +1023,31 @@
                 >
                   Восстановить и расшифровать
                 </Button>
+              </div>
+            </Notice>
+          </div>
+        {/if}
+
+        {#if appUpdate?.update_available && !updateDismissed}
+          <div class="no-print mb-4">
+            <Notice
+              tone="info"
+              title={`Доступна новая версия Протокола (${appUpdate.latest_version})`}
+              dismissible
+              on:dismiss={() => (updateDismissed = true)}
+            >
+              <div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span>Текущая версия: {appUpdate.current_version}</span>
+                {#if appUpdate.download_url}
+                  <a
+                    href={appUpdate.download_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    class="font-semibold underline hover:text-ink"
+                  >
+                    Скачать обновление
+                  </a>
+                {/if}
               </div>
             </Notice>
           </div>

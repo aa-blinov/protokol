@@ -11,12 +11,14 @@ import json
 import logging
 import mimetypes
 import re
+import sys
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import Event, Lock
 
 import av
+import httpx
 
 from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -28,6 +30,7 @@ import analysis_cache
 import ask as ask_mod
 import calendar_ics
 import licensing
+import local_llm_runner
 import mcp_server
 import model_store
 import llm
@@ -529,6 +532,72 @@ def pull_local_llm(payload: dict) -> dict:
         raise HTTPException(502, f"Не удалось скачать модель в Ollama: {error}") from error
 
 
+@app.get("/api/local-llm/runner")
+def local_llm_runner_status() -> dict:
+    return local_llm_runner.status()
+
+
+@app.post("/api/local-llm/runner/download")
+def local_llm_runner_download() -> dict:
+    return local_llm_runner.start_download()
+
+
+@app.post("/api/local-llm/runner/start")
+def local_llm_runner_start(payload: dict | None = None) -> dict:
+    model_path = str((payload or {}).get("model_path") or "").strip()
+    try:
+        return local_llm_runner.start_server(model_path)
+    except FileNotFoundError as error:
+        raise HTTPException(404, str(error)) from error
+    except RuntimeError as error:
+        raise HTTPException(502, str(error)) from error
+
+
+@app.post("/api/local-llm/runner/stop")
+def local_llm_runner_stop() -> dict:
+    return local_llm_runner.stop_server()
+
+
+def _parse_semver(tag: str) -> tuple[int, ...]:
+    nums = []
+    for part in tag.lstrip("v").split("."):
+        digits = "".join(ch for ch in part if ch.isdigit())
+        nums.append(int(digits) if digits else 0)
+    return tuple(nums)
+
+
+@app.get("/api/app/update")
+def check_app_update() -> dict:
+    """Check GitHub Releases for a newer version of Протокол."""
+    current = (os.getenv("PROTOKOL_VERSION") or "0.4.1").strip()
+    try:
+        resp = httpx.get(
+            "https://api.github.com/repos/aa-blinov/protokol/releases/latest",
+            headers={"Accept": "application/vnd.github+json"},
+            timeout=3.0,
+        )
+        if resp.status_code != 200:
+            return {"current_version": current, "update_available": False}
+        data = resp.json()
+        latest_tag = str(data.get("tag_name") or "").strip()
+        latest = latest_tag.lstrip("v")
+        assets = data.get("assets") or []
+        dmg = next(
+            (a.get("browser_download_url") for a in assets if isinstance(a, dict) and str(a.get("name", "")).endswith(".dmg")),
+            None,
+        )
+        available = bool(latest) and _parse_semver(latest) > _parse_semver(current)
+        return {
+            "current_version": current,
+            "latest_version": latest,
+            "update_available": available,
+            "release_url": data.get("html_url") or "",
+            "download_url": dmg or data.get("html_url") or "",
+        }
+    except Exception:
+        return {"current_version": current, "update_available": False}
+
+
 @app.post("/api/ask", response_model=schemas.AskResponse)
 def ask_across_meetings(request: schemas.AskRequest) -> schemas.AskResponse:
     """Answer a question across saved meetings with numbered source citations."""
@@ -575,6 +644,25 @@ def calendar_day(date: str, url: str = "") -> dict:
         return {"status": "ok", "date": date[:10], "events": events}
     except Exception as error:
         raise HTTPException(502, f"Не удалось прочитать календарь: {error}") from error
+
+
+@app.get("/api/mcp/config")
+def mcp_client_config() -> dict[str, object]:
+    """Return a ready-to-paste mcpServers config without requiring system python3."""
+    if getattr(sys, "frozen", False):
+        command = sys.executable
+        args = ["--mcp"]
+    else:
+        command = sys.executable
+        args = [str(Path(__file__).with_name("mcp_server.py"))]
+    return {
+        "mcpServers": {
+            "protokol": {
+                "command": command,
+                "args": args,
+            }
+        }
+    }
 
 
 @app.post("/mcp")
@@ -1347,6 +1435,9 @@ if config.WEB_DIST_DIR.is_dir():
 
 
 if __name__ == "__main__":
+    if "--mcp" in sys.argv:
+        raise SystemExit(mcp_server.main())
+
     # Entry point for the packaged desktop sidecar: it reads PORT/HOST itself so
     # the Electron shell only has to pick a free port and spawn this binary.
     import os

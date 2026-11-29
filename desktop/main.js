@@ -127,7 +127,12 @@ function sidecarCommand() {
 }
 
 function sidecarEnv(port) {
-  const env = { ...process.env, HOST: "127.0.0.1", PORT: String(port) };
+  const env = {
+    ...process.env,
+    HOST: "127.0.0.1",
+    PORT: String(port),
+    PROTOKOL_VERSION: app.getVersion(),
+  };
   if (!env.MODELS_DIR) {
     // Packaged builds fetch their models on first launch into the user's data folder,
     // so the installer stays small and the models survive an app update. A development

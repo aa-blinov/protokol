@@ -176,3 +176,22 @@ def test_mcp_write_tools_require_opt_in(monkeypatch):
         )
         assert ok.json()["result"]["isError"] is False
         assert sessions_box[0]["name"] == "Новое название"
+
+
+def test_mcp_config_uses_current_executable_and_no_system_python():
+    with TestClient(api.app) as client:
+        resp = client.get("/api/mcp/config")
+    assert resp.status_code == 200
+    cfg = resp.json()["mcpServers"]["protokol"]
+    assert cfg["command"] == sys.executable
+    assert cfg["args"]
+
+
+def test_local_llm_runner_status_and_update_semver():
+    assert api._parse_semver("v0.4.2") > api._parse_semver("0.4.1")
+    with TestClient(api.app) as client:
+        resp = client.get("/api/local-llm/runner")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert "llama_server_available" in body
+    assert body["default_gguf"].endswith(".gguf")

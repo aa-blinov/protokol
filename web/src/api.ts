@@ -661,6 +661,60 @@ export async function pullLocalLlmModel(model: string): Promise<{ ok: boolean; m
   return response.json();
 }
 
+export interface LocalLlmRunnerStatus {
+  llama_server_available: boolean;
+  ollama_available: boolean;
+  running: boolean;
+  port: number | null;
+  base_url: string;
+  model: string;
+  gguf_files: { name: string; path: string; size_mb: number }[];
+  default_gguf: string;
+  downloading: { active: boolean; model: string; downloaded_mb: number; total_mb: number; error: string };
+}
+
+export interface AppUpdateInfo {
+  current_version: string;
+  latest_version?: string;
+  update_available: boolean;
+  release_url?: string;
+  download_url?: string;
+}
+
+export async function getLocalLlmRunner(): Promise<LocalLlmRunnerStatus> {
+  const response = await request("/api/local-llm/runner");
+  if (!response.ok) await toError(response);
+  return response.json();
+}
+
+export async function downloadLocalGguf(): Promise<LocalLlmRunnerStatus["downloading"]> {
+  const response = await request("/api/local-llm/runner/download", { method: "POST" });
+  if (!response.ok) await toError(response);
+  return response.json();
+}
+
+export async function startLocalLlmRunner(modelPath = ""): Promise<LocalLlmRunnerStatus> {
+  const response = await request("/api/local-llm/runner/start", {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ model_path: modelPath }),
+  });
+  if (!response.ok) await toError(response);
+  return response.json();
+}
+
+export async function stopLocalLlmRunner(): Promise<LocalLlmRunnerStatus> {
+  const response = await request("/api/local-llm/runner/stop", { method: "POST" });
+  if (!response.ok) await toError(response);
+  return response.json();
+}
+
+export async function getAppUpdate(): Promise<AppUpdateInfo> {
+  const response = await request("/api/app/update");
+  if (!response.ok) await toError(response);
+  return response.json();
+}
+
 /* ------------------------------------------------------------------- history */
 
 /** Recordings kept by the sidecar in a file next to the settings.

@@ -3,17 +3,22 @@
   import { onMount } from "svelte";
   import {
     activateLicence,
+    downloadLocalGguf,
     getHealth,
+    getLocalLlmRunner,
     getModels,
     getS3,
     getSettings,
     probeLocalLlm,
     saveS3,
     saveSettings,
+    startLocalLlmRunner,
+    stopLocalLlmRunner,
     testS3,
     verifyKey,
     type HealthState,
     type LocalLlmProvider,
+    type LocalLlmRunnerStatus,
     type ModelInfo,
     type S3State,
     type SettingsState,
@@ -55,6 +60,8 @@
   let checking = false;
   let probingLocal = false;
   let pullingLocal = false;
+  let runnerBusy = false;
+  let runnerStatus: LocalLlmRunnerStatus | null = null;
   let localProviders: LocalLlmProvider[] = [];
   let status = "";
   let error = "";
@@ -79,6 +86,7 @@
         getHealth().catch(() => null),
         getS3().catch(() => null),
       ]);
+      void getLocalLlmRunner().then((r) => (runnerStatus = r)).catch(() => {});
       state = loaded;
       health = h;
       if (s3) {
@@ -209,6 +217,7 @@
     status = "";
     try {
       localProviders = await probeLocalLlm();
+      runnerStatus = await getLocalLlmRunner().catch(() => runnerStatus);
       if (localProviders.length === 0) {
         status = "Локальные серверы (Ollama :11434, LM Studio :1234, MLX :8080) не найдены";
       } else {
@@ -226,6 +235,57 @@
       error = e instanceof Error ? e.message : String(e);
     } finally {
       probingLocal = false;
+    }
+  }
+
+  async function startBuiltInLlm() {
+    runnerBusy = true;
+    error = "";
+    status = "";
+    try {
+      runnerStatus = await startLocalLlmRunner();
+      if (runnerStatus.running && runnerStatus.base_url) {
+        providerMode = "custom";
+        baseUrl = runnerStatus.base_url;
+        if (runnerStatus.model) {
+          model = runnerStatus.model;
+          models = [{ id: runnerStatus.model, name: runnerStatus.model, context: null, prompt_price: null, completion_price: null }];
+        }
+        status = `Встроенная LLM запущена (${runnerStatus.model})`;
+        const refreshed = await getSettings().catch(() => null);
+        if (refreshed) {
+          state = refreshed;
+          onSaved(refreshed);
+        }
+      }
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    } finally {
+      runnerBusy = false;
+    }
+  }
+
+  async function stopBuiltInLlm() {
+    runnerBusy = true;
+    try {
+      runnerStatus = await stopLocalLlmRunner();
+      status = "Встроенная LLM остановлена";
+    } finally {
+      runnerBusy = false;
+    }
+  }
+
+  async function downloadBuiltInGguf() {
+    runnerBusy = true;
+    error = "";
+    try {
+      await downloadLocalGguf();
+      runnerStatus = await getLocalLlmRunner();
+      status = "Скачивание Qwen2.5 3B (GGUF) запущено в фоне…";
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    } finally {
+      runnerBusy = false;
     }
   }
 
@@ -342,6 +402,37 @@
                       {lp.name} ({lp.models.length})
                     </FilterChip>
                   {/each}
+                </div>
+              {/if}
+              {#if runnerStatus?.llama_server_available}
+                <div class="flex flex-wrap items-center justify-between gap-2 rounded-ui border border-line bg-bg px-3 py-2 text-xs text-ink-soft">
+                  <div>
+                    <span class="font-semibold text-ink">Встроенная LLM (llama-server):</span>
+                    {#if runnerStatus.running}
+                      запущена ({runnerStatus.model})
+                    {:else if runnerStatus.downloading?.active}
+                      скачивание {runnerStatus.downloading.downloaded_mb} / {runnerStatus.downloading.total_mb} МБ…
+                    {:else if runnerStatus.gguf_files.length > 0}
+                      готова ({runnerStatus.gguf_files[0].name})
+                    {:else}
+                      нет GGUF-модели
+                    {/if}
+                  </div>
+                  <div class="flex flex-wrap gap-1.5">
+                    {#if runnerStatus.running}
+                      <Button variant="secondary" size="sm" disabled={runnerBusy} on:click={() => void stopBuiltInLlm()}>
+                        Остановить
+                      </Button>
+                    {:else if runnerStatus.gguf_files.length > 0}
+                      <Button variant="secondary" size="sm" disabled={runnerBusy} loading={runnerBusy} on:click={() => void startBuiltInLlm()}>
+                        Запустить
+                      </Button>
+                    {:else if !runnerStatus.downloading?.active}
+                      <Button variant="secondary" size="sm" disabled={runnerBusy} loading={runnerBusy} on:click={() => void downloadBuiltInGguf()}>
+                        Скачать Qwen2.5 3B
+                      </Button>
+                    {/if}
+                  </div>
                 </div>
               {/if}
             </div>
