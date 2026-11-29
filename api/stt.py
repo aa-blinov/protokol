@@ -67,7 +67,7 @@ class Stt:
         quantization: str | None = QUANTIZATION,
     ):
         self.model_dir = Path(model_dir)
-        if not (self.model_dir / "config.json").is_file():
+        if not self.model_dir.is_dir() or not any(self.model_dir.iterdir()):
             raise FileNotFoundError(f"Missing model artifacts in {self.model_dir}")
         options = config.session_options(threads)
         self.model = onnx_asr.load_model(

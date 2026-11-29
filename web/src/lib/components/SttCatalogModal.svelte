@@ -49,9 +49,7 @@
               <div class="flex flex-wrap items-center gap-2">
                 <span class="text-sm font-semibold text-ink">{option.title}</span>
                 {#if option.digits_safe === false}
-                  <span class="rounded border border-warning/40 px-1.5 py-0.5 text-[10px] text-warning">
-                    числа словами
-                  </span>
+                  <Badge tone="warning">числа словами</Badge>
                 {/if}
               </div>
               {#if option.description}
@@ -76,9 +74,7 @@
                 <Badge tone="success">Активна</Badge>
               {/if}
               {#if option.digits_safe === false}
-                <span class="rounded border border-warning/40 px-1.5 py-0.5 text-[10px] text-warning">
-                  числа словами
-                </span>
+                <Badge tone="warning">числа словами</Badge>
               {/if}
             </div>
             <p class="mt-0.5 text-xs text-ink-soft">
