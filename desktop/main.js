@@ -222,6 +222,12 @@ async function openMainWindow(port) {
     minWidth: 900,
     minHeight: 600,
     title: "Протокол",
+    ...(process.platform === "darwin"
+      ? {
+          titleBarStyle: "hiddenInset",
+          trafficLightPosition: { x: 16, y: 18 },
+        }
+      : {}),
     // The UI is our own local page; keep node out of it.
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),

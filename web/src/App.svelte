@@ -158,7 +158,12 @@
   let recTimer: number | undefined;
 
   let theme: "light" | "dark" =
-    typeof localStorage !== "undefined" && localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light";
+    typeof localStorage !== "undefined" && localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark";
+  const isDesktopMac =
+    typeof navigator !== "undefined" &&
+    typeof window !== "undefined" &&
+    Boolean(window.protokolDesktop) &&
+    /Mac/i.test(navigator.platform || navigator.userAgent);
 
   let fileInput: HTMLInputElement | null = null;
   let listEl: HTMLUListElement | null = null;
@@ -715,8 +720,8 @@
 <svelte:window on:keydown={onGlobalKey} on:beforeunload={onBeforeUnload} />
 
 <div class="flex min-h-screen flex-col bg-bg text-ink">
-  <TopBar title="" sticky bordered>
-    <div slot="leading" class="flex min-w-0 items-center gap-2 pl-2">
+  <TopBar title="" sticky bordered class="macos-titlebar">
+    <div slot="leading" class={`flex min-w-0 items-center gap-2 ${isDesktopMac ? "pl-[72px]" : "pl-2"}`}>
       <button
         type="button"
         class="flex shrink-0 items-center gap-2.5 rounded-ui text-left transition-opacity hover:opacity-80"

@@ -11,6 +11,14 @@ All notable changes to protokol. Versions are ordered newest first.
   works on the code next.
 -->
 
+## [0.3.2] - 2026-11-29
+
+### Changed
+
+- Replaced native `<input type="number">` fields (participants count and retention days in Settings) with `@monos/ui` `NumberField` with themed `−`/`+` steppers and underline styling.
+- Enabled Gruvbox dark theme by default (both backend and frontend pre-paint) with seamless toggling to light mode.
+- Integrated macOS `hiddenInset` titlebar (`trafficLightPosition`) with draggable `TopBar` styling in the desktop app.
+
 ## [0.3.1] - 2026-11-29
 
 ### Added

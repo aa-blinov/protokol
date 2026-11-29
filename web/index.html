@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru" data-theme="gruvbox" data-mode="light">
+<html lang="ru" data-theme="gruvbox" data-mode="dark" class="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -11,10 +11,10 @@
     <script>
       // Apply the saved theme before first paint so dark users get no white flash.
       try {
-        var mode = localStorage.getItem("sttshka.theme") === "dark" ? "dark" : "light";
+        var mode = localStorage.getItem("sttshka.theme") === "light" ? "light" : "dark";
         document.documentElement.setAttribute("data-theme", "gruvbox");
         document.documentElement.setAttribute("data-mode", mode);
-        if (mode === "dark") document.documentElement.classList.add("dark");
+        document.documentElement.classList.toggle("dark", mode === "dark");
       } catch (e) {}
     </script>
   </head>

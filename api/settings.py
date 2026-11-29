@@ -245,8 +245,8 @@ THEME_ENV = "UI_THEME"
 
 
 def current_theme() -> str:
-    val = (os.getenv(THEME_ENV, "light") or "light").strip().lower()
-    return "dark" if val == "dark" else "light"
+    val = (os.getenv(THEME_ENV, "dark") or "dark").strip().lower()
+    return "light" if val == "light" else "dark"
 
 
 def save_theme(mode: str) -> None:

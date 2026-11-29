@@ -115,10 +115,14 @@ async function runChecks(browser, base, stubUrl) {
   await shot('05-rail-pinned.png');
   await page.evaluate(() => document.getElementById('e2e-spacer').remove());
 
-  // 8. Dark theme
+  // 8. Theme toggle (dark is default)
+  check('тёмная тема включена по умолчанию', await page.evaluate(() => document.documentElement.classList.contains('dark')));
+  await page.getByRole('button', { name: 'Светлая тема' }).click();
+  await page.waitForTimeout(300);
+  check('светлая тема включается', await page.evaluate(() => !document.documentElement.classList.contains('dark')));
   await page.getByRole('button', { name: 'Тёмная тема' }).click();
   await page.waitForTimeout(300);
-  check('тёмная тема включается', await page.evaluate(() => document.documentElement.classList.contains('dark')));
+  check('тёмная тема включается обратно', await page.evaluate(() => document.documentElement.classList.contains('dark')));
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.waitForTimeout(200);
   await shot('06-dark.png');

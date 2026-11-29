@@ -104,7 +104,7 @@ class SettingsState(BaseModel):
     )
     retention_days: int = Field(default=0, description="Days of history to keep; 0 keeps everything")
     mask_pii: bool = Field(default=True, description="Whether NER and rule-based PII masking is enabled")
-    theme: str = Field(default="light", description="UI theme: light or dark")
+    theme: str = Field(default="dark", description="UI theme: light or dark")
     policy: PolicyState = Field(default_factory=PolicyState, description="What the organisation fixed")
 
 
