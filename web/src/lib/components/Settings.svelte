@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Checkbox, FilterChip, Notice, RadioGroup, Section, Select, TextArea, TextField } from "@monos/ui";
+  import { Button, Checkbox, FilterChip, Notice, NumberField, RadioGroup, Section, Select, TextArea, TextField } from "@monos/ui";
   import { onMount } from "svelte";
   import {
     activateLicence,
@@ -26,10 +26,10 @@
 
   const OPENROUTER_URL = "https://openrouter.ai/api/v1";
   const RETENTION_PRESETS = [
-    { value: "7", label: "7 дней" },
-    { value: "30", label: "30 дней" },
-    { value: "90", label: "90 дней" },
-    { value: "0", label: "Бессрочно" },
+    { value: 7, label: "7 дней" },
+    { value: 30, label: "30 дней" },
+    { value: 90, label: "90 дней" },
+    { value: 0, label: "Бессрочно" },
   ];
 
   let state: SettingsState | null = initialState;
@@ -43,7 +43,7 @@
   let model = initialState?.model ?? "";
   let preset = initialState?.preset ?? "decisions";
   let extra = initialState?.extra ?? "";
-  let retentionDays = String(initialState?.retention_days ?? 30);
+  let retentionDays: number | null = initialState?.retention_days ?? 30;
   let maskPii = initialState?.mask_pii ?? true;
 
   let saving = false;
@@ -86,7 +86,7 @@
       model = loaded.model;
       preset = loaded.preset;
       extra = loaded.extra;
-      retentionDays = String(loaded.retention_days ?? 30);
+      retentionDays = loaded.retention_days ?? 30;
       maskPii = loaded.mask_pii ?? true;
       if (loaded.has_key) {
         models = await getModels().catch(() => []);
@@ -128,14 +128,13 @@
     error = "";
     status = "";
     try {
-      const days = Number.parseInt(retentionDays, 10);
       const res = await saveSettings(
         key.trim(),
         model.trim(),
         effectiveUrl,
         preset,
         extra,
-        Number.isFinite(days) ? days : null,
+        retentionDays !== null && Number.isFinite(retentionDays) ? retentionDays : null,
         maskPii,
       );
       state = res.settings;
@@ -365,11 +364,15 @@
             {/each}
           </div>
           <div class="max-w-md">
-            <TextField
+            <NumberField
               label="Срок хранения в днях (0 — бессрочно)"
-              type="number"
               bind:value={retentionDays}
+              min={0}
+              max={3650}
+              name="retentionDays"
               disabled={retentionLocked}
+              decrementLabel="Уменьшить срок хранения"
+              incrementLabel="Увеличить срок хранения"
             />
           </div>
         </div>

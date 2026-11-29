@@ -8,6 +8,7 @@
     FilterChip,
     IconButton,
     Notice,
+    NumberField,
     Progress,
     SearchField,
     Section,
@@ -111,7 +112,7 @@
 
   let localModels: LocalModelsState | null = null;
   let separate = true;
-  let participants = "";
+  let participants: number | null = null;
 
   let query = "";
   let historyFilter: "all" | "summary" | "transcript" = "all";
@@ -301,11 +302,11 @@
     view = "empty";
     progress = { stage: "transcribe", pct: 0, message: "Загрузка файла" };
     try {
-      const count = Number.parseInt(participants, 10);
+      const count = participants !== null && participants > 0 ? participants : null;
       const result: AnalysisResult = await analyseAudio(
         file,
         (event) => (progress = event),
-        separating && Number.isFinite(count) ? count : null,
+        separating ? count : null,
         separating,
         dualChannel,
         diarizeMic,
@@ -1025,12 +1026,17 @@
                     </label>
                     <div class="flex items-center gap-2">
                       <span>Участников:</span>
-                      <div class="w-20">
-                        <TextField
-                          type="number"
+                      <div class="w-28">
+                        <NumberField
+                          bind:value={participants}
+                          min={0}
+                          max={50}
+                          size="sm"
+                          name="participants"
                           placeholder="авто"
                           disabled={!separating}
-                          bind:value={participants}
+                          decrementLabel="Убрать участника"
+                          incrementLabel="Добавить участника"
                         />
                       </div>
                     </div>
