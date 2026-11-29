@@ -426,7 +426,10 @@ export async function getSettings(): Promise<SettingsState> {
   return response.json();
 }
 
-export async function saveTheme(theme: "light" | "dark"): Promise<void> {
+/** The stored choice: `system` follows macOS, the other two pin it. */
+export type ThemeMode = "system" | "light" | "dark";
+
+export async function saveTheme(theme: ThemeMode): Promise<void> {
   const response = await request("/api/settings", {
     method: "POST",
     headers: jsonHeaders,

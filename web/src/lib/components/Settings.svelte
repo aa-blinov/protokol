@@ -32,6 +32,15 @@
   export let onSaved: (saved: SettingsState) => void = () => {};
   export let onModelsChanged: () => void = () => {};
   export let onS3Saved: (s3: S3State) => void = () => {};
+  /** The theme is not part of this form: it applies the moment it is chosen. */
+  export let themeMode: "system" | "light" | "dark" = "system";
+  export let onThemeChange: (mode: "system" | "light" | "dark") => void = () => {};
+
+  const THEME_OPTIONS = [
+    { value: "system" as const, label: "Системная" },
+    { value: "light" as const, label: "Светлая" },
+    { value: "dark" as const, label: "Тёмная" },
+  ];
 
   const OPENROUTER_URL = "https://openrouter.ai/api/v1";
   const RETENTION_PRESETS = [
@@ -610,6 +619,22 @@
       <Section spacing="sm">
         <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">Система</h3>
         <div class="space-y-4">
+          <div>
+            <span class="mb-1.5 block text-sm text-ink">Тема</span>
+            <div class="flex flex-wrap gap-2">
+              {#each THEME_OPTIONS as option (option.value)}
+                <FilterChip
+                  active={themeMode === option.value}
+                  on:click={() => onThemeChange(option.value)}
+                >
+                  {option.label}
+                </FilterChip>
+              {/each}
+            </div>
+            <p class="mt-1 text-xs text-ink-faint">
+              Системная следует оформлению macOS. Выбор применяется сразу.
+            </p>
+          </div>
           <div>
             <label for="start-login-cb" class="flex cursor-pointer items-center gap-2.5 text-sm text-ink">
               <Checkbox

@@ -45,6 +45,7 @@
     ShieldCheck,
     Sun,
     Trash2,
+    Monitor,
     X,
   } from "lucide-svelte";
   import { onDestroy, onMount, tick } from "svelte";
@@ -66,6 +67,7 @@
     saveFolders,
     saveSessions,
     saveTheme,
+    type ThemeMode,
     summarize,
     transcribeLiveChunk,
     uploadToS3,
@@ -270,12 +272,23 @@
     return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   }
 
-  let themePinned =
-    typeof localStorage !== "undefined" &&
-    (localStorage.getItem(THEME_KEY) === "light" || localStorage.getItem(THEME_KEY) === "dark");
-  let theme: "light" | "dark" = themePinned
-    ? (localStorage.getItem(THEME_KEY) as "light" | "dark")
-    : systemTheme();
+  // Three states, and `system` is the default: the app follows macOS until someone
+  // pins a theme, and it can be unpinned again. The port changes on every launch,
+  // which is why the choice is kept in the settings file as well as here.
+  function readThemeMode(): ThemeMode {
+    try {
+      const stored = localStorage.getItem(THEME_KEY);
+      if (stored === "light" || stored === "dark" || stored === "system") return stored;
+    } catch {
+      /* private mode */
+    }
+    return "system";
+  }
+
+  let themeMode: ThemeMode = readThemeMode();
+  let systemPrefersDark = systemTheme() === "dark";
+  let theme: "light" | "dark" = themeMode === "system" ? (systemPrefersDark ? "dark" : "light") : themeMode;
+  $: theme = themeMode === "system" ? (systemPrefersDark ? "dark" : "light") : themeMode;
   const isDesktopMac =
     typeof navigator !== "undefined" &&
     typeof window !== "undefined" &&
@@ -305,16 +318,25 @@
     document.documentElement.classList.toggle("dark", mode === "dark");
   }
 
-  function toggleTheme() {
-    const next = theme === "dark" ? "light" : "dark";
-    themePinned = true;
-    theme = next;
+  /** Темная → светлая → системная → снова тёмная: три состояния по кругу. */
+  function cycleTheme() {
+    const order: ThemeMode[] = ["system", "light", "dark"];
+    setTheme(order[(order.indexOf(themeMode) + 1) % order.length]);
+  }
+
+  function setTheme(mode: ThemeMode) {
+    themeMode = mode;
     try {
-      localStorage.setItem(THEME_KEY, next);
+      localStorage.setItem(THEME_KEY, mode);
     } catch {
       /* ignore */
     }
-    void saveTheme(next).catch(() => {});
+    void saveTheme(mode).catch(() => {});
+  }
+
+  function themeLabel(mode: ThemeMode): string {
+    if (mode === "system") return "Тема: системная";
+    return mode === "dark" ? "Тема: тёмная" : "Тема: светлая";
   }
 
   $: window.protokolDesktop?.setRecording(recording);
@@ -982,7 +1004,7 @@
     if (typeof window !== "undefined" && window.matchMedia) {
       const mq = window.matchMedia("(prefers-color-scheme: dark)");
       const onMqChange = (e: MediaQueryListEvent) => {
-        if (!themePinned) theme = e.matches ? "dark" : "light";
+        systemPrefersDark = e.matches;
       };
       mq.addEventListener?.("change", onMqChange);
       unsubSystemTheme = () => mq.removeEventListener?.("change", onMqChange);
@@ -1024,12 +1046,8 @@
         .then((loaded) => {
           settings = loaded;
           preset = loaded.preset;
-          if (loaded.theme === "dark" || loaded.theme === "light") {
-            themePinned = true;
-            theme = loaded.theme;
-          } else {
-            themePinned = false;
-            theme = systemTheme();
+          if (loaded.theme === "dark" || loaded.theme === "light" || loaded.theme === "system") {
+            themeMode = loaded.theme;
           }
         })
         .catch(() => (settings = null)),
@@ -1125,11 +1143,14 @@
           </Button>
         {/if}
         <IconButton
-          label={theme === "dark" ? "Светлая тема" : "Тёмная тема"}
+          label="{themeLabel(themeMode)}. Переключить"
+          title="{themeLabel(themeMode)}. Переключить: тёмная, светлая, системная"
           size="sm"
-          on:click={toggleTheme}
+          on:click={cycleTheme}
         >
-          {#if theme === "dark"}
+          {#if themeMode === "system"}
+            <Monitor class="h-4 w-4" />
+          {:else if theme === "dark"}
             <Sun class="h-4 w-4" />
           {:else}
             <Moon class="h-4 w-4" />
@@ -1298,6 +1319,8 @@
             }}
             onModelsChanged={() => void refreshModels()}
             onS3Saved={(saved) => (s3State = saved)}
+            {themeMode}
+            onThemeChange={setTheme}
           />
         </section>
       {:else if modelsMissing && localModels}

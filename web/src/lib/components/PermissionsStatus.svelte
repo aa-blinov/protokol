@@ -5,6 +5,10 @@
 
   export let compact = false;
   export let embedded = false;
+  /** Told `true`/`false` when the verdict is known, `null` where it cannot be read
+   *  (a browser without the desktop shell). The onboarding uses it to keep the
+   *  "Далее" button shut while a permission is missing. */
+  export let onStatusChange: ((ok: boolean | null) => void) | null = null;
 
   let micStatus: string = "unknown";
   let axGranted: boolean | null = null;
@@ -33,6 +37,7 @@
   $: axOk = axGranted === true;
   $: allOk = micOk && axOk;
   $: available = typeof window !== "undefined" && Boolean(window.protokolDesktop?.getPermissionsStatus);
+  $: onStatusChange?.(available ? allOk : null);
 
   onMount(() => {
     void refresh();

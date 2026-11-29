@@ -10,6 +10,10 @@
   let step = 0;
   let micGranted: boolean | null = null;
   let micBusy = false;
+  // `null` while unknown: a browser without the desktop shell never reports, and
+  // blocking there would make the screen unusable for no reason.
+  let permissionsOk: boolean | null = null;
+  $: canAdvance = step !== 1 || permissionsOk !== false;
 
   async function checkMic() {
     micBusy = true;
@@ -75,7 +79,7 @@
       </div>
     {:else if step === 1}
       {#if typeof window !== "undefined" && window.protokolDesktop?.getPermissionsStatus}
-        <PermissionsStatus embedded />
+        <PermissionsStatus embedded onStatusChange={(ok) => (permissionsOk = ok)} />
       {:else}
         <div class="space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-canvas p-3.5">
@@ -130,6 +134,13 @@
       </div>
     {/if}
 
+    {#if step === 1 && permissionsOk === false}
+      <p class="text-xs text-ink-soft">
+        Пока хотя бы одно разрешение не выдано, дальше не пойдём: без микрофона нечего записывать, а без
+        Универсального доступа не работают Правый ⌘ и вставка.
+      </p>
+    {/if}
+
     <div class="flex items-center justify-between gap-3 border-t border-line pt-4">
       <div class="shrink-0">
         {#if step > 0}
@@ -141,7 +152,15 @@
 
       <div class="flex flex-wrap items-center justify-end gap-2">
         {#if step < 2}
-          <Button variant="primary" size="md" on:click={() => (step += 1)}>
+          <Button
+            variant="primary"
+            size="md"
+            disabled={!canAdvance}
+            title={canAdvance ? undefined : "Выдайте оба разрешения, чтобы продолжить"}
+            on:click={() => {
+              if (canAdvance) step += 1;
+            }}
+          >
             <span>Далее</span>
             <ArrowRight class="ml-1 inline h-4 w-4" />
           </Button>

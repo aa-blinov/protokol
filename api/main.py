@@ -593,7 +593,7 @@ def update_settings(request: schemas.SettingsUpdate) -> schemas.SettingsResult:
         if config.POLICY.mask_pii is True and not request.mask_pii:
             raise HTTPException(403, "Маскирование личных данных задано организацией и не отключается.")
         settings.save_mask_pii(request.mask_pii)
-    if request.theme in ("light", "dark"):
+    if request.theme in ("light", "dark", "system"):
         settings.save_theme(request.theme)
     if request.calendar_ics_url is not None:
         settings.save_calendar_ics_url(request.calendar_ics_url)

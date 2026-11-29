@@ -468,7 +468,12 @@ def current_theme() -> str:
 
 
 def save_theme(mode: str) -> None:
-    clean = "dark" if mode == "dark" else "light"
+    """Store the choice: `system` follows macOS, the other two pin it.
+
+    `system` is not "no value": it is the default, and it has to survive the next
+    launch, which is why it is written down rather than left out.
+    """
+    clean = mode if mode in ("light", "dark", "system") else "system"
     path = settings_path()
     kept: list[str] = []
     if path.is_file():

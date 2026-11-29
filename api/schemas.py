@@ -140,7 +140,7 @@ class SettingsUpdate(BaseModel):
         default=None, ge=0, le=3650, description="Days of history to keep; null keeps the stored value"
     )
     mask_pii: bool | None = Field(default=None, description="Enable or disable NER/rule PII masking")
-    theme: str | None = Field(default=None, description="UI theme: light or dark")
+    theme: str | None = Field(default=None, description="UI theme: system, light or dark")
     calendar_ics_url: str | None = Field(default=None, description="Optional iCalendar (.ics) feed URL; empty clears")
     jargon: list[str] | None = Field(default=None, description="Custom terms and proper names")
     mcp_allow_write: bool | None = Field(default=None, description="Allow MCP clients to edit meeting titles/notes")

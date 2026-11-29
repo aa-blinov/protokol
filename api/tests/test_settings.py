@@ -209,3 +209,26 @@ class TestKeysPerService:
         settings.save("", "gpt-5.4-mini", self.OPENAI)
         assert settings.current_key() == ""
         assert settings.provider_keys()[self.OPENROUTER] == "sk-or-v1-old"
+
+
+class TestThemeMode:
+    """`system` is the default and has to survive a restart like the other two."""
+
+    def test_system_is_the_default(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("PROTOKOL_ENV_FILE", str(tmp_path / ".env"))
+        monkeypatch.delenv(settings.THEME_ENV, raising=False)
+        assert settings.current_theme() == "system"
+
+    def test_system_is_stored_rather_than_left_out(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("PROTOKOL_ENV_FILE", str(tmp_path / ".env"))
+        monkeypatch.delenv(settings.THEME_ENV, raising=False)
+        settings.save_theme("dark")
+        settings.save_theme("system")
+        assert settings.current_theme() == "system"
+        assert "UI_THEME=system" in (tmp_path / ".env").read_text(encoding="utf-8")
+
+    def test_light_and_dark_still_pin(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("PROTOKOL_ENV_FILE", str(tmp_path / ".env"))
+        monkeypatch.delenv(settings.THEME_ENV, raising=False)
+        settings.save_theme("light")
+        assert settings.current_theme() == "light"
