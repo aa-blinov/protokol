@@ -15,7 +15,10 @@
   let stream: MediaStream | null = null;
   let audioCtx: AudioContext | null = null;
   let chunks: Blob[] = [];
+  let startedAtMs = 0;
   let unsubToggle: (() => void) | null = null;
+  let unsubStart: (() => void) | null = null;
+  let unsubStop: (() => void) | null = null;
 
   function clearTimers() {
     if (timer) {
@@ -71,6 +74,7 @@
         void finishRecording();
       };
       rec.start(200);
+      startedAtMs = Date.now();
       phase = "recording";
       statusText = "Идёт диктовка…";
       window.protokolDesktop?.setDictationState?.(true);
@@ -183,6 +187,21 @@
     }
   }
 
+  function handleStart() {
+    if (phase === "idle" || phase === "done" || phase === "error") {
+      void startRecording();
+    }
+  }
+
+  function handleStop() {
+    if (phase !== "recording") return;
+    if (Date.now() - startedAtMs < 250) {
+      cancelRecording();
+      return;
+    }
+    stopRecording();
+  }
+
   function fmt(sec: number): string {
     const m = Math.floor(sec / 60);
     const s = sec % 60;
@@ -193,12 +212,16 @@
     document.documentElement.style.background = "transparent";
     document.body.style.background = "transparent";
     unsubToggle = window.protokolDesktop?.onDictationToggle?.(handleToggle) ?? null;
+    unsubStart = window.protokolDesktop?.onDictationStart?.(handleStart) ?? null;
+    unsubStop = window.protokolDesktop?.onDictationStop?.(handleStop) ?? null;
   });
 
   onDestroy(() => {
     clearTimers();
     releaseMic();
     unsubToggle?.();
+    unsubStart?.();
+    unsubStop?.();
   });
 </script>
 

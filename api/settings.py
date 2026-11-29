@@ -287,11 +287,11 @@ def save_dictation_auto_paste(enabled: bool) -> None:
 
 def current_dictation_mode() -> str:
     val = (os.getenv(DICTATION_MODE_ENV, "toggle") or "toggle").strip().lower()
-    return val if val in ("toggle", "silence") else "toggle"
+    return val if val in ("toggle", "hold", "silence") else "toggle"
 
 
 def save_dictation_mode(mode: str) -> None:
-    clean = mode if mode in ("toggle", "silence") else "toggle"
+    clean = mode if mode in ("toggle", "hold", "silence") else "toggle"
     _save_env_value(DICTATION_MODE_ENV, clean)
 
 

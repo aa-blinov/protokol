@@ -142,6 +142,10 @@ if [ "$TARGET" = mac ]; then
   # The unpacked app is built first. The DMG and ZIP are cut from it only after it is
   # signed below: packing all three at once put an unsigned bundle inside the images,
   # and the checks that followed looked only at the unpacked copy.
+  if [ "$TARGET" = mac ] && command -v swiftc >/dev/null 2>&1; then
+    mkdir -p "$ROOT/desktop/bin"
+    swiftc -O "$ROOT/desktop/keymon.swift" -o "$ROOT/desktop/bin/keymon"
+  fi
   npx electron-builder --mac dir --arm64
 
   APP_DIR="$ROOT/desktop/release/mac-arm64/protokol.app"

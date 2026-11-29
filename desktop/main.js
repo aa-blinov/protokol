@@ -24,7 +24,9 @@ let tray = null;
 let isRecording = false;
 let dictationActive = false;
 let dictationHotkey = "CommandOrControl+Shift+Space";
+let dictationMode = "toggle";
 let dictationAutoPaste = true;
+let keymonProc = null;
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -118,21 +120,77 @@ async function ensureDictationOverlay() {
   return dictationOverlay;
 }
 
-async function triggerDictation() {
+async function triggerDictation(action = "toggle") {
   const win = await ensureDictationOverlay();
   if (!win || win.isDestroyed()) return;
-  positionDictationOverlay(win);
-  win.showInactive();
-  win.webContents.send("dictation-toggle");
+  if (action !== "stop") {
+    positionDictationOverlay(win);
+    win.showInactive();
+  }
+  win.webContents.send(
+    action === "start" ? "dictation-start" : action === "stop" ? "dictation-stop" : "dictation-toggle",
+  );
 }
 
-function registerDictationHotkey(nextHotkey) {
+function stopKeymon() {
+  if (keymonProc) {
+    try {
+      keymonProc.kill("SIGTERM");
+    } catch {
+      /* ignore */
+    }
+    keymonProc = null;
+  }
+}
+
+function startKeymon(hotkey) {
+  stopKeymon();
+  if (process.platform !== "darwin") return false;
+  const bin = app.isPackaged ? path.join(process.resourcesPath, "keymon") : path.join(__dirname, "bin", "keymon");
+  if (!fs.existsSync(bin)) return false;
+  const proc = spawn(bin, [hotkey], { stdio: ["ignore", "pipe", "ignore"] });
+  keymonProc = proc;
+  let buf = "";
+  proc.stdout.on("data", (chunk) => {
+    buf += chunk.toString("utf8");
+    const lines = buf.split("\n");
+    buf = lines.pop() || "";
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      try {
+        const msg = JSON.parse(trimmed);
+        if (msg.event === "down") void triggerDictation("start");
+        else if (msg.event === "up") void triggerDictation("stop");
+        else if (msg.event === "permission_needed") {
+          mainWindow?.webContents.send("dictation-permission-needed");
+        }
+      } catch {
+        /* ignore malformed line */
+      }
+    }
+  });
+  proc.on("exit", () => {
+    if (keymonProc === proc) keymonProc = null;
+  });
+  return true;
+}
+
+function registerDictationHotkey(nextHotkey, nextMode = dictationMode) {
   const clean = String(nextHotkey || "").trim() || "CommandOrControl+Shift+Space";
+  const modeClean = nextMode === "hold" || nextMode === "silence" ? nextMode : "toggle";
+  stopKeymon();
   globalShortcut.unregisterAll();
   dictationHotkey = clean;
+  dictationMode = modeClean;
+
+  if (modeClean === "hold" && startKeymon(clean)) {
+    updateTrayMenu();
+    return;
+  }
   try {
     globalShortcut.register(clean, () => {
-      void triggerDictation();
+      void triggerDictation("toggle");
     });
   } catch {
     /* ignore invalid accelerator */
@@ -162,8 +220,10 @@ function syncDictationFromSidecar(port) {
       res.on("end", () => {
         try {
           const parsed = JSON.parse(body);
-          if (parsed?.dictation_hotkey) registerDictationHotkey(parsed.dictation_hotkey);
+          const hk = parsed?.dictation_hotkey || dictationHotkey;
+          const mode = parsed?.dictation_mode || dictationMode;
           if (typeof parsed?.dictation_auto_paste === "boolean") dictationAutoPaste = parsed.dictation_auto_paste;
+          registerDictationHotkey(hk, mode);
           if (typeof parsed?.start_at_login === "boolean" && app.isPackaged) {
             applyStartAtLogin(parsed.start_at_login);
           }
@@ -405,6 +465,7 @@ app.on("activate", () => {
 });
 
 app.on("before-quit", () => {
+  stopKeymon();
   globalShortcut.unregisterAll();
   stopSidecar();
 });
@@ -456,14 +517,20 @@ app.whenReady().then(() => {
   });
 
   ipcMain.on("dictation-config", (_event, cfg) => {
-    if (cfg && typeof cfg.hotkey === "string" && cfg.hotkey.trim()) {
-      registerDictationHotkey(cfg.hotkey);
-    }
+    const nextHk = cfg && typeof cfg.hotkey === "string" && cfg.hotkey.trim() ? cfg.hotkey : dictationHotkey;
+    const nextMode = cfg && typeof cfg.mode === "string" ? cfg.mode : dictationMode;
+    registerDictationHotkey(nextHk, nextMode);
     if (cfg && typeof cfg.autoPaste === "boolean") {
       dictationAutoPaste = cfg.autoPaste;
     }
     if (cfg && typeof cfg.startAtLogin === "boolean") {
       applyStartAtLogin(cfg.startAtLogin);
+    }
+  });
+
+  ipcMain.on("open-accessibility-settings", () => {
+    if (process.platform === "darwin") {
+      void shell.openExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility");
     }
   });
 

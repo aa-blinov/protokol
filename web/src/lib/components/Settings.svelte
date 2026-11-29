@@ -69,6 +69,7 @@
 
   const DICTATION_MODES = [
     { value: "toggle", label: "Переключатель (нажал — говорю — нажал)" },
+    { value: "hold", label: "По удержанию (держите клавишу — отпустили и вставилось)" },
     { value: "silence", label: "Автостоп по паузе (1,6 с тишины)" },
   ];
 
@@ -194,6 +195,7 @@
       );
       window.protokolDesktop?.setDictationConfig?.({
         hotkey: dictationHotkey,
+        mode: dictationMode,
         autoPaste: dictationAutoPaste,
         startAtLogin,
       });
@@ -684,8 +686,19 @@
           </label>
           <p class="pl-6 text-xs text-ink-soft">
             LLM-обработка диктовки тоже проходит через локальное маскирование личных данных (если оно включено).
-            Для автовставки разрешите «Протоколу» доступ в Настройках macOS → Конфиденциальность → Универсальный доступ.
+            Для режима удержания и автовставки нужен доступ в Настройках macOS → Конфиденциальность → Универсальный доступ.
           </p>
+          {#if dictationMode === "hold" && window.protokolDesktop?.openAccessibilitySettings}
+            <div class="pl-6">
+              <Button
+                variant="secondary"
+                size="sm"
+                on:click={() => window.protokolDesktop?.openAccessibilitySettings?.()}
+              >
+                Открыть Универсальный доступ macOS
+              </Button>
+            </div>
+          {/if}
         </div>
       </Section>
 

@@ -5,11 +5,22 @@ contextBridge.exposeInMainWorld("protokolDesktop", {
   setDictationState: (active) => ipcRenderer.send("dictation-state", Boolean(active)),
   hideDictationOverlay: () => ipcRenderer.send("dictation-hide"),
   setDictationConfig: (cfg) => ipcRenderer.send("dictation-config", cfg),
+  openAccessibilitySettings: () => ipcRenderer.send("open-accessibility-settings"),
   deliverDictation: (text) => ipcRenderer.invoke("dictation-deliver", String(text ?? "")),
   onDictationToggle: (callback) => {
     const handler = () => callback();
     ipcRenderer.on("dictation-toggle", handler);
     return () => ipcRenderer.removeListener("dictation-toggle", handler);
+  },
+  onDictationStart: (callback) => {
+    const handler = () => callback();
+    ipcRenderer.on("dictation-start", handler);
+    return () => ipcRenderer.removeListener("dictation-start", handler);
+  },
+  onDictationStop: (callback) => {
+    const handler = () => callback();
+    ipcRenderer.on("dictation-stop", handler);
+    return () => ipcRenderer.removeListener("dictation-stop", handler);
   },
   onDictationUpdated: (callback) => {
     const handler = () => callback();

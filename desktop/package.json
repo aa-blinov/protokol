@@ -25,7 +25,8 @@
     "files": ["main.js", "preload.js", "icon.png"],
     "extraResources": [
       { "from": "../api/dist/protokol-api", "to": "sidecar/protokol-api", "filter": ["**/*"] },
-      { "from": "../web/dist", "to": "web", "filter": ["**/*"] }
+      { "from": "../web/dist", "to": "web", "filter": ["**/*"] },
+      { "from": "bin/keymon", "to": "keymon" }
     ],
     "mac": {
       "target": [

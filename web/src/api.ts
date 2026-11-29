@@ -6,9 +6,17 @@ declare global {
       setRecording: (active: boolean) => void;
       setDictationState?: (active: boolean) => void;
       hideDictationOverlay?: () => void;
-      setDictationConfig?: (cfg: { hotkey?: string; autoPaste?: boolean; startAtLogin?: boolean }) => void;
+      setDictationConfig?: (cfg: {
+        hotkey?: string;
+        mode?: string;
+        autoPaste?: boolean;
+        startAtLogin?: boolean;
+      }) => void;
+      openAccessibilitySettings?: () => void;
       deliverDictation?: (text: string) => Promise<{ copied: boolean; pasted: boolean }>;
       onDictationToggle?: (callback: () => void) => () => void;
+      onDictationStart?: (callback: () => void) => () => void;
+      onDictationStop?: (callback: () => void) => () => void;
       onDictationUpdated?: (callback: () => void) => () => void;
       onTrayAction: (callback: (action: "start" | "stop") => void) => () => void;
       onCallDetected?: (callback: (appName: string) => void) => () => void;
@@ -336,8 +344,8 @@ export interface SettingsState {
   dictation_hotkey?: string;
   /** Auto-paste dictated text into the active window. */
   dictation_auto_paste?: boolean;
-  /** Dictation stop mode: toggle or silence. */
-  dictation_mode?: "toggle" | "silence";
+  /** Dictation stop mode: toggle, hold, or silence. */
+  dictation_mode?: "toggle" | "hold" | "silence";
   /** Optional LLM post-processing preset for dictation. */
   dictation_preset?: "none" | "clean" | "message" | "task";
   /** Launch app at login. */
