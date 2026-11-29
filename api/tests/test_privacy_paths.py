@@ -131,7 +131,7 @@ class TestMaskedTextFromTheInterface:
     def test_a_raw_text_is_masked_before_it_is_sent(self, client, monkeypatch):
         sent: list[str] = []
 
-        def fake_complete_meeting(self, masked_text, model="", preset="", extra=""):
+        def fake_complete_meeting(self, masked_text, model="", preset="", extra="", body=None):
             sent.append(masked_text)
             return llm.LlmResult(reply="Готово", model="test", tokens_in=1, tokens_out=1)
 

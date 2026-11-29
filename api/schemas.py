@@ -166,6 +166,28 @@ class SettingsUpdate(BaseModel):
     dictation_max_seconds: int | None = Field(default=None, ge=0, le=3600, description="A dictation stops itself after this long; 0 is no limit")
 
 
+class PresetItem(BaseModel):
+    """One focus the summary can be asked for."""
+
+    key: str
+    label: str
+    body: str
+    builtin: bool = False
+
+
+class PresetWrite(BaseModel):
+    """A new focus, or an edit of one the person made."""
+
+    label: str = Field(description="Shown in the settings dialog")
+    body: str = Field(description="What to pull out of the recording")
+
+
+class PresetPreview(BaseModel):
+    """The prompt as it will be sent, safety rules included."""
+
+    prompt: str
+
+
 class SettingsResult(BaseModel):
     ok: bool
     detail: str = ""

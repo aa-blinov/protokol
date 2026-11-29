@@ -58,6 +58,7 @@
     getAppUpdate,
     getDictations,
     getFolders,
+    getFormats,
     getLocalModels,
     getS3,
     getSessions,
@@ -238,6 +239,9 @@
   // is committed: `pendingScale` is what the chips set, the settings value is what
   // the file holds.
   let pendingScale: number | null = null;
+  // The list of accepted formats comes from the decoder, so the hint cannot claim
+  // something the API then refuses.
+  let audioFormats: string[] = ["WAV", "MP3", "M4A", "OGG", "FLAC", "MP4"];
   $: applyTextScale(pendingScale ?? settings?.text_scale ?? 1);
   function applyTextScale(scale: number) {
     if (typeof document === "undefined") return;
@@ -1111,6 +1115,9 @@
       loadDraft().then((d) => (draftRecording = d)),
       getS3().then((s) => (s3State = s)).catch(() => (s3State = null)),
       getFolders().then((f) => (folders = f)).catch(() => (folders = [])),
+      getFormats()
+        .then((f) => (audioFormats = f.audio))
+        .catch(() => {}),
       getUpcomingCalendar()
         .then((res) => (upcomingEvents = res.events ?? []))
         .catch(() => (upcomingEvents = [])),
@@ -1608,7 +1615,7 @@
                   >
                     <span class="text-sm font-bold text-ink">Выбрать аудиофайлы</span>
                     <span class="text-xs text-ink-soft">
-                      или перетащите WAV, MP3, M4A, OGG, FLAC, MP4 сюда — можно несколько сразу
+                      или перетащите {audioFormats.join(", ")} сюда — можно несколько сразу
                     </span>
                   </button>
 

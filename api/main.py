@@ -46,6 +46,7 @@ import numpy as np
 from dialogue import assign_words_to_turns, build_dialogue, words_to_turns
 from diarization import Diarizer
 from llm import DEFAULT_MODEL, PRESET_LABELS, LlmError, OpenRouterClient
+import presets
 from masking import UnboundRequirement, bind_requirements, mask, unknown_tokens, unmask
 from ner import PiiNer
 import settings
@@ -53,6 +54,12 @@ import s3_store
 import sounds
 from rules import fill_gaps, fill_word_gaps, find_candidates, find_word_candidates, relabel_by_name
 from stt import TARGET_SAMPLE_RATE, Stt
+
+#: What the decoder reads. Kept here rather than in the interface so the hint the
+#: person sees and the list the endpoint serves cannot drift apart.
+AUDIO_FORMATS = (
+    "WAV", "MP3", "M4A", "AAC", "OGG", "Opus", "FLAC", "WebM", "MP4", "MOV",
+)
 
 log = logging.getLogger("protokol")
 diagnostics.install()
@@ -329,9 +336,7 @@ def _settings_state() -> schemas.SettingsState:
         models_page="https://openrouter.ai/models",
         preset=settings.current_preset(),
         extra=settings.current_extra(),
-        presets=[
-            {"key": key, "label": label} for key, label in PRESET_LABELS.items()
-        ],
+        presets=presets.list_for_ui(),
         saved_keys={
             address: settings.KeyHint.of(saved).masked
             for address, saved in settings.provider_keys().items()
@@ -681,6 +686,62 @@ def update_settings(request: schemas.SettingsUpdate) -> schemas.SettingsResult:
         settings.save_dictation_max_seconds(request.dictation_max_seconds)
     detail = "Сохранено" if not key else "Ключ проверен и сохранён"
     return schemas.SettingsResult(ok=True, detail=detail, settings=_settings_state())
+
+
+def _presets_editable() -> None:
+    """The organisation's policy can lock the focuses along with everything else."""
+    if config.POLICY.lock_settings:
+        raise HTTPException(403, "Настройки задаёт организация. Свои пресеты добавить нельзя.")
+
+
+@app.get("/api/presets", response_model=list[schemas.PresetItem])
+def list_presets() -> list[schemas.PresetItem]:
+    """Built-in focuses and the person's own, in one list."""
+    return [schemas.PresetItem(**item) for item in presets.list_items()]
+
+
+@app.post("/api/presets", response_model=schemas.PresetItem)
+def create_preset(request: schemas.PresetWrite) -> schemas.PresetItem:
+    _presets_editable()
+    try:
+        return schemas.PresetItem(**presets.create(request.label, request.body))
+    except presets.PresetError as error:
+        raise HTTPException(400, str(error)) from error
+
+
+@app.put("/api/presets/{key}", response_model=schemas.PresetItem)
+def update_preset(key: str, request: schemas.PresetWrite) -> schemas.PresetItem:
+    _presets_editable()
+    try:
+        return schemas.PresetItem(**presets.update(key, request.label, request.body))
+    except presets.PresetError as error:
+        raise HTTPException(400, str(error)) from error
+
+
+@app.delete("/api/presets/{key}")
+def delete_preset(key: str) -> dict:
+    _presets_editable()
+    try:
+        presets.delete(key)
+    except presets.PresetError as error:
+        raise HTTPException(400, str(error)) from error
+    return {"ok": True}
+
+
+@app.post("/api/presets/{key}/duplicate", response_model=schemas.PresetItem)
+def duplicate_preset(key: str) -> schemas.PresetItem:
+    """A built-in focus is read-only; a copy of it is not."""
+    _presets_editable()
+    try:
+        return schemas.PresetItem(**presets.duplicate(key))
+    except presets.PresetError as error:
+        raise HTTPException(400, str(error)) from error
+
+
+@app.post("/api/presets/preview", response_model=schemas.PresetPreview)
+def preview_preset(request: schemas.PresetWrite) -> schemas.PresetPreview:
+    """Every word that would be sent, including the part nobody can edit."""
+    return schemas.PresetPreview(prompt=llm.build_system_prompt("own", "", body=request.body))
 
 
 @app.post("/api/settings/verify", response_model=schemas.KeyCheckResult)
@@ -1519,6 +1580,33 @@ def install_license(request: schemas.LicenceActivate) -> dict:
         raise HTTPException(400, str(error)) from error
 
 
+def readable_audio_error(message: str) -> str:
+    """A decode failure in words that name the way out.
+
+    "Cannot decode audio: Invalid data found when processing input" is what the
+    decoder says, and it tells the person nothing about what to do next. The file
+    is usually fine and the container is unusual: re-saving it as .m4a or .mp3 is
+    one step in QuickTime, Voice Memos or any messenger.
+    """
+    if "Cannot decode audio" in message or "no samples" in message:
+        return (
+            "Этот файл не читается как звук. Поддерживаются: "
+            + ", ".join(AUDIO_FORMATS)
+            + ". Если запись из мессенджера или диктофона, сохраните её заново в .m4a или .mp3 — "
+            "и пришлите этот файл."
+        )
+    return message
+
+
+@app.get("/api/formats")
+def read_formats() -> dict:
+    """What the drop zone accepts, and what to do with the rest."""
+    return {
+        "audio": list(AUDIO_FORMATS),
+        "note": "Любой файл, где есть дорожка звука. Видео тоже подходит: звук из него берётся отдельно.",
+    }
+
+
 @app.post("/api/transcribe", response_model=schemas.TranscribeResponse)
 async def transcribe(file: UploadFile = File(...)) -> schemas.TranscribeResponse:
     _licensed()
@@ -1529,7 +1617,7 @@ async def transcribe(file: UploadFile = File(...)) -> schemas.TranscribeResponse
     try:
         text, duration = get_stt().transcribe(audio, suffix)
     except ValueError as error:
-        raise HTTPException(400, str(error)) from error
+        raise HTTPException(400, readable_audio_error(str(error))) from error
     return schemas.TranscribeResponse(text=text, duration_sec=round(duration, 2))
 
 
@@ -1851,7 +1939,7 @@ async def analyse(
         except HTTPException as error:
             yield _analysis_line("error", 100, str(error.detail))
         except ValueError as error:
-            yield _analysis_line("error", 100, str(error))
+            yield _analysis_line("error", 100, readable_audio_error(str(error)))
         except Exception as error:  # keep the stream well-formed for the UI
             log.exception("analyse failed")
             yield _analysis_line("error", 100, f"Не удалось разобрать запись: {error}")
@@ -1898,7 +1986,9 @@ def summarize(request: schemas.SummarizeRequest) -> schemas.SummarizeResult:
         extra = (extra + "\n" if extra else "") + jargon_line
     started = time.perf_counter()
     try:
-        result = get_llm().complete_meeting(masked_text, request.model, preset, extra)
+        result = get_llm().complete_meeting(
+            masked_text, request.model, preset, extra, body=presets.body_for(preset)
+        )
     except LlmError as error:
         raise HTTPException(502, str(error)) from error
     elapsed = round(time.perf_counter() - started, 2)
@@ -2061,6 +2151,7 @@ async def process(
                 llm_model,
                 settings.current_preset(),
                 extra,
+                body=presets.body_for(settings.current_preset()),
             )
             timings["llm"] = round(time.perf_counter() - started, 2)
 

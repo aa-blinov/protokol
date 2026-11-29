@@ -33,7 +33,7 @@ class RecordingLlm:
         self.calls: list[tuple[str, str, str, str]] = []
         self.reply = reply
 
-    def complete_meeting(self, masked_text, model, preset, extra=""):
+    def complete_meeting(self, masked_text, model, preset, extra="", body=None):
         self.calls.append((masked_text, model, preset, extra))
         return llm.LlmResult(reply=self.reply, model=model, tokens_in=10, tokens_out=5)
 

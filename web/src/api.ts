@@ -670,6 +670,74 @@ export async function restoreDictation(item: DictationItem): Promise<void> {
   if (!response.ok) await toError(response);
 }
 
+/** One focus the summary can be asked for. */
+export interface PresetItem {
+  key: string;
+  label: string;
+  body: string;
+  builtin: boolean;
+}
+
+export async function getPresets(): Promise<PresetItem[]> {
+  const response = await request("/api/presets");
+  if (!response.ok) await toError(response);
+  return response.json();
+}
+
+export async function createPreset(label: string, body: string): Promise<PresetItem> {
+  const response = await request("/api/presets", {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ label, body }),
+  });
+  if (!response.ok) await toError(response);
+  return response.json();
+}
+
+export async function updatePreset(key: string, label: string, body: string): Promise<PresetItem> {
+  const response = await request(`/api/presets/${encodeURIComponent(key)}`, {
+    method: "PUT",
+    headers: jsonHeaders,
+    body: JSON.stringify({ label, body }),
+  });
+  if (!response.ok) await toError(response);
+  return response.json();
+}
+
+export async function deletePreset(key: string): Promise<void> {
+  const response = await request(`/api/presets/${encodeURIComponent(key)}`, { method: "DELETE" });
+  if (!response.ok) await toError(response);
+}
+
+export async function duplicatePreset(key: string): Promise<PresetItem> {
+  const response = await request(`/api/presets/${encodeURIComponent(key)}/duplicate`, { method: "POST" });
+  if (!response.ok) await toError(response);
+  return response.json();
+}
+
+/** Every word the model would receive for this focus, safety rules included. */
+export async function previewPreset(label: string, body: string): Promise<string> {
+  const response = await request("/api/presets/preview", {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ label, body }),
+  });
+  if (!response.ok) await toError(response);
+  return (await response.json()).prompt;
+}
+
+/** What the drop zone reads, and what to do with a file it refuses. */
+export interface FormatsState {
+  audio: string[];
+  note: string;
+}
+
+export async function getFormats(): Promise<FormatsState> {
+  const response = await request("/api/formats");
+  if (!response.ok) await toError(response);
+  return response.json();
+}
+
 /** One thing that went wrong: where, when, and what to do about it. */
 export interface ProblemRecord {
   ts: string;

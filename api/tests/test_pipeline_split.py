@@ -79,8 +79,8 @@ class FakeLlm:
     def __init__(self):
         self.calls = []
 
-    def complete_meeting(self, masked_text, model, preset, extra=""):
-        self.calls.append((masked_text, preset, extra))
+    def complete_meeting(self, masked_text, model, preset, extra="", body=None):
+        self.calls.append((masked_text, preset, extra, body))
         return llm.LlmResult(reply="Позвонил [PERSON_1]", model=model, tokens_in=100, tokens_out=50)
 
 
@@ -258,6 +258,18 @@ class TestSummarize:
         client.post("/api/summarize", json={"cache_key": key, "preset": "agreements"})
         assert FakeStt.calls == 1
         assert [call[1] for call in pipeline.calls] == ["decisions", "agreements"]
+
+    def test_an_own_focus_reaches_the_model_after_the_safety_rules(self, client, pipeline):
+        """A focus the person wrote is *their* body, not a replacement for the rules."""
+        created = client.post("/api/presets", json={"label": "Риски", "body": "Дай только риски и сроки."}).json()
+        key = ndjson(upload(client))[-1]["result"]["cache_key"]
+        response = client.post("/api/summarize", json={"cache_key": key, "preset": created["key"]})
+        assert response.status_code == 200
+        assert pipeline.calls[-1][1] == created["key"]
+        assert pipeline.calls[-1][3] == "Дай только риски и сроки."
+        prompt = llm.build_system_prompt(created["key"], "", body=pipeline.calls[-1][3])
+        assert prompt.startswith(llm.SAFETY_PREFIX)
+        assert prompt.index("Дай только риски и сроки.") > prompt.index(llm.SAFETY_PREFIX)
 
     def test_focus_is_echoed_back(self, client, pipeline):
         key = ndjson(upload(client))[-1]["result"]["cache_key"]

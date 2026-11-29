@@ -91,9 +91,15 @@ PRESET_LABELS = {
 DEFAULT_PRESET = "decisions"
 
 
-def build_system_prompt(preset: str = DEFAULT_PRESET, extra: str = "") -> str:
-    """Assemble the system prompt: safety rules, then the chosen focus."""
-    body = PRESET_BODIES.get(preset, PRESET_BODIES[DEFAULT_PRESET])
+def build_system_prompt(preset: str = DEFAULT_PRESET, extra: str = "", body: str | None = None) -> str:
+    """Assemble the system prompt: safety rules, then the chosen focus.
+
+    ``body`` is the person's own focus, resolved by the API layer from their file.
+    The safety prefix is prepended to it exactly as it is to a built-in one: a
+    custom focus picks what to pull out of the recording and never whether the
+    masking rules apply.
+    """
+    body = (body or "").strip() or PRESET_BODIES.get(preset, PRESET_BODIES[DEFAULT_PRESET])
     extra = (extra or "").strip()
     tail = f"\n\nДополнительные требования: {extra}" if extra else ""
     return f"{SAFETY_PREFIX}\n\n{body}{tail}"
@@ -379,6 +385,7 @@ class OpenRouterClient:
         model: str = DEFAULT_MODEL,
         preset: str = DEFAULT_PRESET,
         extra: str = "",
+        body: str | None = None,
     ) -> LlmResult:
         """The summary. A long transcript is summarised in parts first, then the
         summary is composed from those parts. Every request carries masked text
@@ -387,7 +394,7 @@ class OpenRouterClient:
         The reported token counts cover every request made, not only the last one:
         the cost shown to the user has to be what was actually billed.
         """
-        system = build_system_prompt(preset, extra)
+        system = build_system_prompt(preset, extra, body=body)
         if len(masked_text) <= MEETING_MAP_CHARS:
             return self.complete(masked_text, model, system=system)
         parts = [

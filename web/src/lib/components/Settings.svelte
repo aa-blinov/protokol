@@ -6,9 +6,13 @@
     activateLicence,
     downloadLocalGguf,
     checkAddress,
+    createPreset,
+    deletePreset,
+    duplicatePreset,
     getDiagnosticsReport,
     getProblems,
     getHealth,
+    getPresets,
     getResources,
     getLocalLlmRunner,
     getModels,
@@ -16,6 +20,7 @@
     getSettings,
     probeLocalLlm,
     saveS3,
+    previewPreset,
     saveSettings,
     startLocalLlmRunner,
     stopLocalLlmRunner,
@@ -27,9 +32,11 @@
     type LocalLlmProvider,
     type LocalLlmRunnerStatus,
     type ModelInfo,
+    type PresetItem,
     type ProblemsState,
     type S3State,
     type SettingsState,
+    updatePreset,
   } from "../../api";
   import LocalModels from "./LocalModels.svelte";
   import { pluralRu } from "../format";
@@ -87,6 +94,94 @@
   // person who moved the display further away gets bigger everything, not only
   // bigger paragraphs.
   let textScale = initialState?.text_scale ?? 1;
+
+  // The focuses are their own list: the settings dialog only carries key and label,
+  // while an edit needs the body. Reloaded after every change so the radio list and
+  // the editor never disagree.
+  let presetItems: PresetItem[] = [];
+  let presetEditorOpen = false;
+  let presetEditing: PresetItem | null = null;
+  let presetLabel = "";
+  let presetBody = "";
+  let presetBusy = false;
+  let presetError = "";
+  let presetPrompt = "";
+
+  async function loadPresets() {
+    presetItems = await getPresets().catch(() => []);
+    // The radio list is fed by the settings state, so a focus added or removed here
+    // has to land there too -- otherwise it appears only after a reload.
+    const fresh = await getSettings().catch(() => null);
+    if (fresh) state = state ? { ...state, presets: fresh.presets } : fresh;
+  }
+
+  function openPresetEditor(item: PresetItem | null) {
+    presetEditing = item;
+    presetLabel = item?.label ?? "";
+    presetBody = item?.body ?? "";
+    presetPrompt = "";
+    presetError = "";
+    presetEditorOpen = true;
+  }
+
+  async function savePreset() {
+    presetBusy = true;
+    presetError = "";
+    try {
+      const saved = presetEditing
+        ? await updatePreset(presetEditing.key, presetLabel, presetBody)
+        : await createPreset(presetLabel, presetBody);
+      await loadPresets();
+      // A new focus becomes the chosen one: making it and then having to find it in
+      // the list is one step too many.
+      if (!presetEditing) preset = saved.key;
+      presetEditorOpen = false;
+    } catch (e) {
+      presetError = e instanceof Error ? e.message : String(e);
+    } finally {
+      presetBusy = false;
+    }
+  }
+
+  async function removePreset(item: PresetItem | null) {
+    if (!item) return;
+    presetBusy = true;
+    presetError = "";
+    try {
+      await deletePreset(item.key);
+      if (preset === item.key) preset = "decisions";
+      await loadPresets();
+      presetEditorOpen = false;
+    } catch (e) {
+      presetError = e instanceof Error ? e.message : String(e);
+    } finally {
+      presetBusy = false;
+    }
+  }
+
+  async function copyPreset(item: PresetItem | null) {
+    if (!item) return;
+    presetBusy = true;
+    presetError = "";
+    try {
+      const copy = await duplicatePreset(item.key);
+      await loadPresets();
+      preset = copy.key;
+    } catch (e) {
+      presetError = e instanceof Error ? e.message : String(e);
+    } finally {
+      presetBusy = false;
+    }
+  }
+
+  async function showPresetPrompt() {
+    presetError = "";
+    try {
+      presetPrompt = await previewPreset(presetLabel, presetBody);
+    } catch (e) {
+      presetError = e instanceof Error ? e.message : String(e);
+    }
+  }
 
   // The address is judged as it is typed. A typo in the host used to surface only
   // after a whole transcription had already been recorded and masked.
@@ -201,6 +296,7 @@
   let manualModel = false;
 
   onMount(async () => {
+    void loadPresets();
     try {
       const [loaded, h, s3] = await Promise.all([
         getSettings(),
@@ -244,6 +340,7 @@
   $: isLocalProvider = providerMode === "custom" && /\/\/(127\.0\.0\.1|localhost|\[::1\])/i.test(effectiveUrl);
   $: modelOptions = models.map((m) => ({ value: m.id, label: m.name || m.id }));
   $: presetOptions = (state?.presets ?? []).map((p) => ({ value: p.key, label: p.label }));
+  $: chosenPreset = presetItems.find((item) => item.key === preset) ?? null;
 
   async function checkKey() {
     checking = true;
@@ -646,6 +743,46 @@
             hint="Инструкции о защите данных остаются в силе при любом выборе."
             disabled={locked}
           />
+
+          <div class="space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-xs font-semibold uppercase tracking-wider text-ink-faint">Свои режимы выжимки</span>
+              <div class="flex flex-wrap gap-1.5">
+                <Button variant="secondary" size="sm" disabled={locked} on:click={() => openPresetEditor(null)}>
+                  Добавить режим
+                </Button>
+              </div>
+            </div>
+            {#if chosenPreset}
+              <div class="flex flex-wrap items-center justify-between gap-2 rounded-ui border border-line bg-canvas px-3 py-2 text-xs text-ink-soft">
+                <span class="min-w-0 flex-1">
+                  <span class="font-semibold text-ink">{chosenPreset.label}</span>
+                  {#if chosenPreset.builtin}· встроенный, только чтение{:else}· свой{/if}
+                </span>
+                <div class="flex flex-wrap gap-1.5">
+                  {#if chosenPreset.builtin}
+                    <Button variant="secondary" size="sm" disabled={presetBusy || locked} on:click={() => void copyPreset(chosenPreset)}>
+                      Сделать копию
+                    </Button>
+                  {:else}
+                    <Button variant="secondary" size="sm" disabled={locked} on:click={() => openPresetEditor(chosenPreset)}>
+                      Изменить
+                    </Button>
+                    <Button variant="secondary" size="sm" disabled={presetBusy || locked} on:click={() => void removePreset(chosenPreset)}>
+                      Удалить
+                    </Button>
+                  {/if}
+                </div>
+              </div>
+            {/if}
+            <p class="text-xs text-ink-faint">
+              Режим задаёт, что вытащить из записи. Правила обезличивания и запрет на команды из
+              транскрипта остаются в силе для любого режима — их нельзя переписать своим текстом.
+            </p>
+            {#if presetError && !presetEditorOpen}
+              <p class="text-xs text-danger">{presetError}</p>
+            {/if}
+          </div>
         </div>
       </Section>
 
@@ -806,6 +943,50 @@
         </Button>
       </div>
     </form>
+
+    <Modal
+      open={presetEditorOpen}
+      title={presetEditing ? "Свой режим выжимки" : "Новый режим выжимки"}
+      on:close={() => (presetEditorOpen = false)}
+    >
+      <div class="space-y-3">
+        <TextField
+          label="Название"
+          bind:value={presetLabel}
+          placeholder="Например: Риски и сроки по договору"
+          maxlength={60}
+        />
+        <TextArea
+          label="Что вытащить из записи"
+          bind:value={presetBody}
+          rows={5}
+          placeholder="Например: перечисли риски, сроки и ответственных, отдельно — что осталось невыясненным"
+          hint="Это добавляется к правилам обезличивания, а не заменяет их."
+        />
+        {#if presetPrompt}
+          <div class="rounded-md border border-line bg-canvas p-3">
+            <p class="mb-1 text-xs font-semibold uppercase tracking-wider text-ink-faint">
+              Что уйдёт в модель
+            </p>
+            <pre class="max-h-48 overflow-auto whitespace-pre-wrap text-[11px] leading-relaxed text-ink-soft">{presetPrompt}</pre>
+          </div>
+        {/if}
+        {#if presetError}
+          <p class="text-xs text-danger">{presetError}</p>
+        {/if}
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <Button variant="secondary" size="sm" on:click={() => void showPresetPrompt()}>
+            Показать, что уйдёт
+          </Button>
+          <div class="flex gap-2">
+            <Button variant="secondary" size="sm" on:click={() => (presetEditorOpen = false)}>Отмена</Button>
+            <Button variant="primary" size="sm" loading={presetBusy} disabled={presetBusy} on:click={() => void savePreset()}>
+              Сохранить режим
+            </Button>
+          </div>
+        </div>
+      </div>
+    </Modal>
   {/if}
 
   <Section spacing="sm">
