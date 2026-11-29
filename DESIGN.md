@@ -1,29 +1,29 @@
 ---
 name: Protokol
-description: A private meeting transcriber. Warm paper and ink, one ledger green accent, and colour reserved for the entities the app masks.
+description: A private meeting transcriber. The interface ships the gruvbox theme from the Monos kit, one mono face for everything, and colour reserved for the entities the app masks.
 colors:
-  primary: "#1f5a46"
-  primary-foreground: "#ffffff"
-  foreground: "#1d1b16"
-  background: "#ece7dc"
-  sheet: "#faf8f3"
-  paper: "#efebe3"
-  muted-foreground: "#6b6556"
-  border: "#e3ded3"
-  destructive: "#b91c1c"
+  primary: "#3c3836"
+  primary-foreground: "#fbf1c7"
+  foreground: "#3c3836"
+  background: "#fbf1c7"
+  sheet: "#ebdbb2"
+  paper: "#d5c4a1"
+  muted-foreground: "#6a5e55"
+  border: "#d5c4a1"
+  destructive: "#a11c17"
   dark:
-    background: "#12110e"
-    sheet: "#1a1915"
-    foreground: "#ece8dc"
-    border: "#33312a"
+    background: "#282828"
+    sheet: "#3c3836"
+    foreground: "#ebdbb2"
+    border: "#504945"
 typography:
   body:
-    fontFamily: '"Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif'
-    fontSize: "15px"
+    fontFamily: '"Medeo Sans", system-ui, sans-serif'
+    fontSize: "14px"
     fontWeight: 400
-    lineHeight: "28px"
+    lineHeight: "22px"
   label:
-    fontFamily: '"SF Mono", "Cascadia Code", Consolas, "Liberation Mono", monospace'
+    fontFamily: '"Medeo Mono", "SF Mono", Consolas, monospace'
     fontSize: "12px"
     letterSpacing: "0.12em"
 rounded:
@@ -74,6 +74,42 @@ floating cards with shields on them. The masking is shown inline, in the
 running text, so the privacy is something the reader reads rather than a
 panel they glance at.
 
+## Theme in the build (facts, not intent)
+
+The interface does not use the paper-and-ledger-green palette this document was
+first written around: it ships the kit's **gruvbox** theme
+(`@monos/ui/src/styles/themes.css`) and the **Medeo Mono** face for the whole
+interface, prose included. Where this document and the build disagree, the build
+wins, and this section is the record of what the build actually paints.
+
+| Token | Light | Dark |
+|---|---|---|
+| `--ui-bg` (page) | `#fbf1c7` | `#282828` |
+| `--ui-surface` (card, sidebar) | `#ebdbb2` | `#3c3836` |
+| `--ui-surface-2` | `#d5c4a1` | `#504945` |
+| `--ui-ink` (text, primary button fill) | `#3c3836` | `#ebdbb2` |
+| `--ui-ink-soft` (labels, meta) | `#544b42` | `#cdbda3` |
+| `--ui-ink-faint` (quietest meta) | `#6a5e55` | `#b1a491` |
+| `--ui-accent` (masked entity chip) | `#458588` | `#83a598` |
+| `--ui-danger` | `#a11c17` | `#fb4934` |
+| `--ui-line` (hairline) | `#d5c4a1` | `#504945` |
+
+Two consequences worth knowing before touching the styles:
+
+- **The primary button is the ink colour, not the accent.** `#3c3836` on
+  `#fbf1c7` reads at 10.2:1; the accent is spent on masked data and links, so a
+  view still carries one accent and it still means "this is personal data".
+- **`--ui-ink-soft` is deliberately darker than the kit ships it.** gruvbox came
+  with soft and faint at one value, which flattened three levels of text into
+  two. `web/src/app.css` overrides soft (`#544b42` / `#cdbda3`), which also
+  lifts `--ui-line-control` — derived from it at 78% — from 1.5:1 to 3.8:1 on a
+  card and 4.3:1 on the page, above the 3:1 that HIG and WCAG ask of control
+  borders.
+
+The narrative below describes the intent the interface was designed for. Where
+it names a colour or a face, the table above is what a screenshot will show.
+
+
 Key characteristics:
 
 - **Document, not cards.** Sections are separated by a 1px rule and a small
@@ -94,9 +130,10 @@ The interface language is Russian. The name on screen is "Протокол".
 
 ## Colors
 
-Warm paper and ink with one green accent. The neutrals lean warm so that the
-page reads as a sheet of paper rather than a screen. The accent is the green
-of a ledger stamp, and it is used once per view.
+Warm paper and ink with one green accent — this was the intent, and the palette
+this paragraph names was never what shipped. **The shipped tokens are in "Theme
+in the build" above**; the values below are kept as the record of the original
+world, not as the current palette.
 
 ### Dark theme
 
