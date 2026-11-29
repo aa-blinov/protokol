@@ -25,7 +25,11 @@
   }
 </script>
 
-<div class="mx-auto flex min-h-[calc(100vh-8rem)] max-w-2xl flex-col justify-center space-y-6 py-4">
+<!-- Экран занимает оставшуюся высоту окна, а не считает её сам: прежняя
+     min-h-[calc(100vh-8rem)] прибавляла к высоте окна шапку и отступы и
+     давала лишние 21px прокрутки, а max-w-2xl сжимал блок до 672px на
+     широком окне, отчего текст переносился и содержимое не влезало. -->
+<div class="mx-auto flex w-full max-w-4xl flex-col space-y-6 py-4">
   <header class="space-y-2">
     <div class="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-accent-text">
       <Sparkles class="h-4 w-4" />

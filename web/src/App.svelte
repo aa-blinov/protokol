@@ -1080,7 +1080,7 @@
   {#if booted}
   <div
     class={(modelsMissing || showOnboarding) && !settingsOpen
-      ? "mx-auto w-full max-w-6xl flex-1 px-4 py-6"
+      ? "mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-4 py-6"
       : "grid flex-1 grid-cols-1 min-[900px]:grid-cols-[270px_1fr] print:grid-cols-1"}
   >
     {#if !((modelsMissing || showOnboarding) && !settingsOpen)}

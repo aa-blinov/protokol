@@ -82,7 +82,7 @@
   }
 </script>
 
-<div class="mx-auto max-w-2xl space-y-6 py-4">
+<div class="mx-auto w-full max-w-4xl space-y-6 py-4">
   <header class="space-y-2">
     <div class="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-accent-text">
       <ShieldCheck class="h-4 w-4" />
