@@ -22,6 +22,7 @@
     toast,
   } from "@monos/ui";
   import {
+    BookOpen,
     Calendar,
     Check,
     ChevronDown,
@@ -83,6 +84,7 @@
   import Recorder from "./lib/components/Recorder.svelte";
   import Review from "./lib/components/Review.svelte";
   import SettingsPanel from "./lib/components/Settings.svelte";
+  import VocabularyPanel from "./lib/components/Vocabulary.svelte";
   import Transcript from "./lib/components/Transcript.svelte";
   import {
     PRODUCT_NAME,
@@ -102,7 +104,7 @@
   import { clearDraft, loadDraft, type RecoverableDraft } from "./lib/recStore";
   import { startMeetingRecorder, type MeetingRecorder, type RecorderLevels } from "./lib/recorder";
 
-  type View = "empty" | "ask" | "history" | "review" | "document" | "help";
+  type View = "empty" | "ask" | "history" | "review" | "document" | "vocabulary" | "help";
   type Busy = "none" | "analysing" | "summarising";
 
   let sessions: Session[] = [];
@@ -947,6 +949,25 @@
               </div>
             </SidebarItem>
             <SidebarItem
+              active={!settingsOpen && view === "vocabulary"}
+              label="Словарь"
+              on:click={() => {
+                settingsOpen = false;
+                view = "vocabulary";
+                error = "";
+              }}
+            >
+              <div class="flex items-center justify-between gap-2 text-sm font-medium">
+                <span class="flex items-center gap-2.5">
+                  <BookOpen class="h-4 w-4 shrink-0" />
+                  <span>Словарь</span>
+                </span>
+                {#if (settings?.jargon?.length ?? 0) > 0}
+                  <span class="text-xs tabular-nums text-ink-faint">{settings?.jargon?.length}</span>
+                {/if}
+              </div>
+            </SidebarItem>
+            <SidebarItem
               active={settingsOpen}
               label="Настройки"
               on:click={openSettings}
@@ -1273,6 +1294,21 @@
               </Card>
             {/if}
           </div>
+        {:else if view === "vocabulary"}
+          <section aria-label="Словарь" class="space-y-5">
+            <header class="border-b border-line pb-4">
+              <h2 class="text-xl font-bold tracking-tight text-ink">Словарь</h2>
+              <p class="mt-1 text-sm text-ink-soft">
+                Термины, названия продуктов и имена, которые модель должна писать точно.
+              </p>
+            </header>
+            <VocabularyPanel
+              initialState={settings}
+              onSaved={(next) => {
+                settings = next;
+              }}
+            />
+          </section>
         {:else if view === "help"}
           <section aria-label="Справка" class="space-y-5">
             <header class="border-b border-line pb-4">

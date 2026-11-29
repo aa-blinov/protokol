@@ -53,7 +53,6 @@
   let retentionDays: number | null = initialState?.retention_days ?? 30;
   let maskPii = initialState?.mask_pii ?? true;
   let calendarIcsUrl = initialState?.calendar_ics_url ?? "";
-  let jargonText = (initialState?.jargon ?? []).join(", ");
   let mcpAllowWrite = initialState?.mcp_allow_write ?? false;
 
   let saving = false;
@@ -105,7 +104,6 @@
       retentionDays = loaded.retention_days ?? 30;
       maskPii = loaded.mask_pii ?? true;
       calendarIcsUrl = loaded.calendar_ics_url ?? "";
-      jargonText = (loaded.jargon ?? []).join(", ");
       mcpAllowWrite = loaded.mcp_allow_write ?? false;
       if (loaded.has_key) {
         models = await getModels().catch(() => []);
@@ -148,10 +146,6 @@
     error = "";
     status = "";
     try {
-      const jargonList = jargonText
-        .split(/[,\n]/)
-        .map((s) => s.trim())
-        .filter(Boolean);
       const res = await saveSettings(
         key.trim(),
         model.trim(),
@@ -161,7 +155,7 @@
         retentionDays !== null && Number.isFinite(retentionDays) ? retentionDays : null,
         maskPii,
         calendarIcsUrl.trim(),
-        jargonList,
+        null,
         mcpAllowWrite,
       );
       state = res.settings;
@@ -514,13 +508,6 @@
             hint="Инструкции о защите данных остаются в силе при любом выборе."
             disabled={locked}
           />
-
-          <TextField
-            label="Словарь терминов и имён (через запятую)"
-            bind:value={jargonText}
-            placeholder="Протокол, GigaAM, Иван Петров, СБП"
-            disabled={locked}
-          />
         </div>
       </Section>
 
@@ -610,23 +597,8 @@
           </label>
           <p class="pl-6 text-xs text-ink-soft">
             По умолчанию MCP работает только на чтение (<code>protokol-api --mcp</code> и <code>POST /mcp</code>).
+            Подключение к агентам (Claude, Codex, Cursor, OpenCode, AGY и др.) — в разделе «Справка».
           </p>
-          <div class="pl-6 pt-1">
-            <Button
-              variant="secondary"
-              size="sm"
-              on:click={async () => {
-                const resp = await fetch("/api/mcp/install", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ target: "claude-code" }),
-                });
-                if (resp.ok) status = "MCP Протокола подключён к Claude Code (~/.claude.json)";
-              }}
-            >
-              Подключить к Claude Code
-            </Button>
-          </div>
         </div>
       </Section>
 
