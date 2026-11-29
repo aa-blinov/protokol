@@ -11,6 +11,7 @@ declare module "@monos/ui" {
   export const EmptyState: typeof SvelteComponent<any>;
   export const FilterChip: typeof SvelteComponent<any>;
   export const IconButton: typeof SvelteComponent<any>;
+  export const Modal: typeof SvelteComponent<any>;
   export const Notice: typeof SvelteComponent<any>;
   export const NumberField: typeof SvelteComponent<any>;
   export const Progress: typeof SvelteComponent<any>;

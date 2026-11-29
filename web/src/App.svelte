@@ -28,6 +28,7 @@
     FileAudio,
     Folder,
     FolderPlus,
+    HelpCircle,
     History,
     Home,
     MessageSquare,
@@ -74,6 +75,7 @@
   import AudioPlayer from "./lib/components/AudioPlayer.svelte";
   import ComposeGate from "./lib/components/ComposeGate.svelte";
   import FirstRun from "./lib/components/FirstRun.svelte";
+  import HelpModal from "./lib/components/HelpModal.svelte";
   import Highlight from "./lib/components/Highlight.svelte";
   import Markdown from "./lib/components/Markdown.svelte";
   import Recorder from "./lib/components/Recorder.svelte";
@@ -114,6 +116,7 @@
   let preset = "";
   let shownMode: string | null = null;
   let settingsOpen = false;
+  let helpOpen = false;
   let settingsFrom: "empty" | "document" = "empty";
 
   let localModels: LocalModelsState | null = null;
@@ -838,6 +841,13 @@
             <span class="hidden sm:inline">Новая встреча</span>
           </Button>
         {/if}
+        <IconButton
+          label="Справка"
+          size="sm"
+          on:click={() => (helpOpen = true)}
+        >
+          <HelpCircle class="h-4 w-4" />
+        </IconButton>
         <IconButton
           label={theme === "dark" ? "Светлая тема" : "Тёмная тема"}
           size="sm"
@@ -2026,3 +2036,4 @@
 </div>
 
 <Toaster />
+<HelpModal bind:open={helpOpen} />
