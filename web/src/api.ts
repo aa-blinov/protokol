@@ -319,7 +319,7 @@ export interface SettingsState {
   /** Whether NER and rule-based PII masking is enabled. */
   mask_pii?: boolean;
   /** UI theme persisted on disk across Electron port changes. */
-  theme?: "light" | "dark";
+  theme?: "system" | "light" | "dark";
   /** Optional iCalendar (.ics) feed URL for upcoming meetings. */
   calendar_ics_url?: string;
   /** Custom terms and proper names for transcription/LLM accuracy. */

@@ -9,9 +9,14 @@
     />
     <title>Протокол</title>
     <script>
-      // Apply the saved theme before first paint so dark users get no white flash.
+      // Apply saved theme override or match OS preference before first paint.
       try {
-        var mode = (localStorage.getItem("protokol.theme") || localStorage.getItem("sttshka.theme")) === "light" ? "light" : "dark";
+        var saved = localStorage.getItem("protokol.theme") || localStorage.getItem("sttshka.theme");
+        var mode = saved === "light" || saved === "dark"
+          ? saved
+          : window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
+            ? "dark"
+            : "light";
         document.documentElement.setAttribute("data-theme", "gruvbox");
         document.documentElement.setAttribute("data-mode", mode);
         document.documentElement.classList.toggle("dark", mode === "dark");

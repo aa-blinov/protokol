@@ -182,9 +182,38 @@ def test_mcp_config_uses_current_executable_and_no_system_python():
     with TestClient(api.app) as client:
         resp = client.get("/api/mcp/config")
     assert resp.status_code == 200
-    cfg = resp.json()["mcpServers"]["protokol"]
+    body = resp.json()
+    cfg = body["mcpServers"]["protokol"]
     assert cfg["command"] == sys.executable
     assert cfg["args"]
+    assert "[mcp_servers.protokol]" in body["codex_toml"]
+    assert body["opencode_json"]["mcp"]["protokol"]["type"] == "local"
+    assert "agy mcp add protokol" in body["agy_cli"]
+    assert "codex mcp add protokol" in body["codex_cli"]
+
+
+def test_mcp_install_for_all_agents(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    opencode_dir = tmp_path / ".config" / "opencode"
+    opencode_dir.mkdir(parents=True)
+    (opencode_dir / "opencode.jsonc").write_text('{\n  // comment\n  "theme": "dark",\n}\n', encoding="utf-8")
+    codex_dir = tmp_path / ".codex"
+    codex_dir.mkdir(parents=True)
+    (codex_dir / "config.toml").write_text('model = "gpt-5"\n', encoding="utf-8")
+
+    with TestClient(api.app) as client:
+        for target in ("claude-code", "cursor", "codex", "opencode", "agy"):
+            resp = client.post("/api/mcp/install", json={"target": target})
+            assert resp.status_code == 200, (target, resp.text)
+        status = client.get("/api/mcp/install").json()
+    assert status["claude-code"] is True
+    assert status["cursor"] is True
+    assert status["codex"] is True
+    assert status["opencode"] is True
+    assert status["agy"] is True
+    assert "[mcp_servers.protokol]" in (codex_dir / "config.toml").read_text(encoding="utf-8")
+    assert '"protokol"' in (opencode_dir / "opencode.jsonc").read_text(encoding="utf-8")
+    assert '"protokol"' in (tmp_path / ".gemini" / "config" / "mcp_config.json").read_text(encoding="utf-8")
 
 
 def test_local_llm_runner_status_and_update_semver():

@@ -14,6 +14,7 @@ import os
 import re
 import sys
 import time
+import tomllib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import Event, Lock
@@ -663,62 +664,182 @@ def _mcp_server_entry() -> dict[str, object]:
 
 def _mcp_target_paths() -> dict[str, Path]:
     home = Path.home()
+    opencode_dir = home / ".config" / "opencode"
+    opencode_jsonc = opencode_dir / "opencode.jsonc"
     return {
         "claude-code": home / ".claude.json",
         "claude-desktop": home / "Library" / "Application Support" / "Claude" / "claude_desktop_config.json",
         "cursor": home / ".cursor" / "mcp.json",
+        "codex": home / ".codex" / "config.toml",
+        "opencode": opencode_jsonc if opencode_jsonc.is_file() else opencode_dir / "opencode.json",
+        "agy": home / ".gemini" / "config" / "mcp_config.json",
     }
+
+
+def _strip_jsonc(text: str) -> str:
+    """Strip //, /* */ comments and trailing commas for JSONC configs like opencode.jsonc."""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    in_string = False
+    while i < n:
+        ch = text[i]
+        if in_string:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                in_string = False
+            i += 1
+            continue
+        if ch == '"':
+            in_string = True
+            out.append(ch)
+            i += 1
+        elif ch == "/" and i + 1 < n and text[i + 1] == "/":
+            i += 2
+            while i < n and text[i] != "\n":
+                i += 1
+        elif ch == "/" and i + 1 < n and text[i + 1] == "*":
+            i += 2
+            while i + 1 < n and not (text[i] == "*" and text[i + 1] == "/"):
+                i += 1
+            i += 2
+        else:
+            out.append(ch)
+            i += 1
+    return re.sub(r",(\s*[}\]])", r"\1", "".join(out))
+
+
+def _codex_toml_block(entry: dict[str, object]) -> str:
+    lines = [
+        "[mcp_servers.protokol]",
+        f"command = {json.dumps(str(entry['command']), ensure_ascii=False)}",
+        f"args = {json.dumps([str(a) for a in entry['args']], ensure_ascii=False)}",  # type: ignore[union-attr]
+    ]
+    env = entry.get("env")
+    if isinstance(env, dict) and env:
+        lines.append("")
+        lines.append("[mcp_servers.protokol.env]")
+        for k, v in env.items():
+            lines.append(f"{k} = {json.dumps(str(v), ensure_ascii=False)}")
+    return "\n".join(lines) + "\n"
+
+
+def _opencode_entry(entry: dict[str, object]) -> dict[str, object]:
+    out: dict[str, object] = {
+        "type": "local",
+        "command": [str(entry["command"]), *[str(a) for a in entry["args"]]],  # type: ignore[union-attr]
+        "enabled": True,
+    }
+    env = entry.get("env")
+    if isinstance(env, dict) and env:
+        out["environment"] = env
+    return out
+
+
+def _is_mcp_connected(name: str, path: Path) -> bool:
+    if not path.is_file():
+        return False
+    try:
+        raw = path.read_text(encoding="utf-8")
+        if name == "codex":
+            data = tomllib.loads(raw)
+            servers = data.get("mcp_servers")
+            return isinstance(servers, dict) and "protokol" in servers
+        if name == "opencode":
+            data = json.loads(_strip_jsonc(raw))
+            mcp = data.get("mcp") if isinstance(data, dict) else None
+            if not isinstance(mcp, dict):
+                return False
+            if "protokol" in mcp:
+                return True
+            nested = mcp.get("servers")
+            return isinstance(nested, dict) and "protokol" in nested
+        data = json.loads(raw)
+        return isinstance(data, dict) and isinstance(data.get("mcpServers"), dict) and "protokol" in data["mcpServers"]
+    except (OSError, ValueError):
+        return False
+
+
+def _upsert_codex_toml(raw: str, block: str) -> str:
+    # Remove any previous [mcp_servers.protokol] or [mcp_servers.protokol.*] sections while preserving user comments.
+    lines = raw.splitlines(keepends=True)
+    kept: list[str] = []
+    skipping = False
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            section = stripped[1:-1].strip()
+            skipping = section == "mcp_servers.protokol" or section.startswith("mcp_servers.protokol.")
+        if not skipping:
+            kept.append(line)
+    body = "".join(kept).rstrip()
+    return (body + "\n\n" + block) if body else block
 
 
 @app.get("/api/mcp/config")
 def mcp_client_config() -> dict[str, object]:
-    """Return a ready-to-paste mcpServers config without requiring system python3."""
+    """Return ready-to-paste MCP configs for Claude, Codex, Cursor, OpenCode, and AGY."""
     entry = _mcp_server_entry()
     cmd = str(entry["command"])
     args = " ".join(str(a) for a in entry["args"])  # type: ignore[union-attr]
     return {
         "mcpServers": {"protokol": entry},
         "claude_cli": f'claude mcp add --scope user protokol -- "{cmd}" {args}',
+        "codex_cli": f'codex mcp add protokol -- "{cmd}" {args}',
+        "agy_cli": f'agy mcp add protokol -- "{cmd}" {args}',
+        "codex_toml": _codex_toml_block(entry).strip(),
+        "opencode_json": {"mcp": {"protokol": _opencode_entry(entry)}},
     }
 
 
 @app.get("/api/mcp/install")
 def mcp_install_status() -> dict[str, bool]:
-    status: dict[str, bool] = {}
-    for name, path in _mcp_target_paths().items():
-        connected = False
-        if path.is_file():
-            try:
-                data = json.loads(path.read_text(encoding="utf-8"))
-                connected = isinstance(data, dict) and isinstance(data.get("mcpServers"), dict) and "protokol" in data["mcpServers"]
-            except (OSError, ValueError):
-                connected = False
-        status[name] = connected
-    return status
+    return {name: _is_mcp_connected(name, path) for name, path in _mcp_target_paths().items()}
 
 
 @app.post("/api/mcp/install")
 def mcp_install(payload: dict | None = None) -> dict[str, object]:
-    """Register Protokol MCP in Claude Code (~/.claude.json), Claude Desktop, or Cursor."""
+    """Register Protokol MCP in Claude Code, Claude Desktop, Cursor, Codex, OpenCode, or AGY."""
     target = str((payload or {}).get("target") or "claude-code").strip()
     paths = _mcp_target_paths()
     if target not in paths:
         raise HTTPException(400, f"Неизвестный клиент: {target}")
     path = paths[target]
     path.parent.mkdir(parents=True, exist_ok=True)
+    entry = _mcp_server_entry()
+
+    if target == "codex":
+        raw = path.read_text(encoding="utf-8") if path.is_file() else ""
+        path.write_text(_upsert_codex_toml(raw, _codex_toml_block(entry)), encoding="utf-8")
+        return {"ok": True, "target": target, "path": str(path)}
+
     data: dict = {}
     if path.is_file():
         try:
-            loaded = json.loads(path.read_text(encoding="utf-8"))
+            raw = path.read_text(encoding="utf-8")
+            loaded = json.loads(_strip_jsonc(raw) if target == "opencode" else raw)
             if isinstance(loaded, dict):
                 data = loaded
         except ValueError as err:
             raise HTTPException(400, f"Некорректный JSON в {path}: {err}") from err
-    servers = data.setdefault("mcpServers", {})
-    if not isinstance(servers, dict):
-        servers = {}
-        data["mcpServers"] = servers
-    servers["protokol"] = _mcp_server_entry()
+
+    if target == "opencode":
+        mcp = data.setdefault("mcp", {})
+        if not isinstance(mcp, dict):
+            mcp = {}
+            data["mcp"] = mcp
+        mcp["protokol"] = _opencode_entry(entry)
+    else:
+        servers = data.setdefault("mcpServers", {})
+        if not isinstance(servers, dict):
+            servers = {}
+            data["mcpServers"] = servers
+        servers["protokol"] = entry
+
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return {"ok": True, "target": target, "path": str(path)}
 

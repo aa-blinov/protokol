@@ -3,15 +3,24 @@
   import { Check, Copy } from "lucide-svelte";
   import { onMount } from "svelte";
 
+  type McpTarget = "claude-code" | "claude-desktop" | "codex" | "cursor" | "opencode" | "agy";
+  type ConfigTab = "standard" | "codex" | "opencode";
+
+  const DEFAULT_CMD = "/Applications/Протокол.app/Contents/Resources/sidecar/protokol-api/protokol-api";
+
   let copiedMcp = false;
-  let claudeCli = 'claude mcp add --scope user protokol -- "/Applications/Протокол.app/Contents/Resources/sidecar/protokol-api/protokol-api" --mcp';
+  let activeTab: ConfigTab = "standard";
+  let claudeCli = `claude mcp add --scope user protokol -- "${DEFAULT_CMD}" --mcp`;
+  let codexCli = `codex mcp add protokol -- "${DEFAULT_CMD}" --mcp`;
+  let agyCli = `agy mcp add protokol -- "${DEFAULT_CMD}" --mcp`;
   let mcpInstalled: Record<string, boolean> = {};
   let mcpBusy = "";
+  let mcpError = "";
   let mcpSnippet = JSON.stringify(
     {
       mcpServers: {
         protokol: {
-          command: "/Applications/Протокол.app/Contents/Resources/sidecar/protokol-api/protokol-api",
+          command: DEFAULT_CMD,
           args: ["--mcp"],
         },
       },
@@ -19,6 +28,29 @@
     null,
     2,
   );
+  let codexSnippet = `[mcp_servers.protokol]\ncommand = "${DEFAULT_CMD}"\nargs = ["--mcp"]`;
+  let opencodeSnippet = JSON.stringify(
+    {
+      mcp: {
+        protokol: {
+          type: "local",
+          command: [DEFAULT_CMD, "--mcp"],
+          enabled: true,
+        },
+      },
+    },
+    null,
+    2,
+  );
+
+  const MCP_CLIENTS: { id: McpTarget; label: string }[] = [
+    { id: "claude-code", label: "Claude Code" },
+    { id: "claude-desktop", label: "Claude Desktop" },
+    { id: "codex", label: "Codex" },
+    { id: "cursor", label: "Cursor" },
+    { id: "opencode", label: "OpenCode" },
+    { id: "agy", label: "Antigravity (agy)" },
+  ];
 
   async function refreshMcpStatus() {
     try {
@@ -29,15 +61,21 @@
     }
   }
 
-  async function installMcp(target: "claude-code" | "claude-desktop" | "cursor") {
+  async function installMcp(target: McpTarget) {
     mcpBusy = target;
+    mcpError = "";
     try {
       const resp = await fetch("/api/mcp/install", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ target }),
       });
-      if (resp.ok) await refreshMcpStatus();
+      if (resp.ok) {
+        await refreshMcpStatus();
+      } else {
+        const err = await resp.json().catch(() => null);
+        mcpError = err?.detail ?? "Не удалось записать конфиг";
+      }
     } finally {
       mcpBusy = "";
     }
@@ -50,16 +88,23 @@
       if (resp.ok) {
         const data = await resp.json();
         if (data.claude_cli) claudeCli = data.claude_cli;
-        mcpSnippet = JSON.stringify({ mcpServers: data.mcpServers }, null, 2);
+        if (data.codex_cli) codexCli = data.codex_cli;
+        if (data.agy_cli) agyCli = data.agy_cli;
+        if (data.mcpServers) mcpSnippet = JSON.stringify({ mcpServers: data.mcpServers }, null, 2);
+        if (data.codex_toml) codexSnippet = data.codex_toml;
+        if (data.opencode_json) opencodeSnippet = JSON.stringify(data.opencode_json, null, 2);
       }
     } catch {
       /* keep default bundle snippet */
     }
   });
 
+  $: currentSnippet =
+    activeTab === "codex" ? codexSnippet : activeTab === "opencode" ? opencodeSnippet : mcpSnippet;
+
   async function copyMcp() {
     try {
-      await navigator.clipboard.writeText(mcpSnippet);
+      await navigator.clipboard.writeText(currentSnippet);
       copiedMcp = true;
       setTimeout(() => (copiedMcp = false), 2000);
     } catch {
@@ -150,21 +195,17 @@
         </Button>
       </div>
       <p class="mb-3">
-        Подключите Claude Code, Claude Desktop или Cursor в один клик (без системного Python) — при установке из DMG
-        Claude Code подключается автоматически.
+        Подключите Claude Code, Claude Desktop, Codex, Cursor, OpenCode или Antigravity (agy) в один клик (без системного
+        Python) — при установке из DMG Claude Code подключается автоматически.
       </p>
       <div class="mb-3 flex flex-wrap gap-2">
-        {#each [
-          { id: "claude-code", label: "Claude Code" },
-          { id: "claude-desktop", label: "Claude Desktop" },
-          { id: "cursor", label: "Cursor" },
-        ] as client (client.id)}
+        {#each MCP_CLIENTS as client (client.id)}
           <Button
             variant={mcpInstalled[client.id] ? "secondary" : "primary"}
             size="sm"
             loading={mcpBusy === client.id}
             disabled={mcpBusy !== ""}
-            on:click={() => void installMcp(client.id === "claude-code" ? "claude-code" : client.id === "claude-desktop" ? "claude-desktop" : "cursor")}
+            on:click={() => void installMcp(client.id)}
           >
             {#if mcpInstalled[client.id]}
               <Check class="mr-1 inline h-3.5 w-3.5" />
@@ -175,9 +216,58 @@
           </Button>
         {/each}
       </div>
-      <div class="mb-2 text-[11px] text-ink-faint">Команда для Claude Code CLI:</div>
-      <pre class="mb-3 overflow-x-auto rounded-md border border-line bg-bg p-2.5 text-[11px] text-ink">{claudeCli}</pre>
-      <pre class="overflow-x-auto rounded-md border border-line bg-bg p-3 text-xs text-ink">{mcpSnippet}</pre>
+      {#if mcpError}
+        <p class="mb-3 text-xs text-danger">{mcpError}</p>
+      {/if}
+      <div class="mb-3 flex flex-wrap gap-1.5 border-b border-line pb-2">
+        <button
+          type="button"
+          class="rounded px-2.5 py-1 text-xs transition-colors {activeTab === 'standard'
+            ? 'bg-accent text-bg font-medium'
+            : 'text-ink-soft hover:bg-surface-2 hover:text-ink'}"
+          on:click={() => (activeTab = "standard")}
+        >
+          Claude / Cursor / AGY
+        </button>
+        <button
+          type="button"
+          class="rounded px-2.5 py-1 text-xs transition-colors {activeTab === 'codex'
+            ? 'bg-accent text-bg font-medium'
+            : 'text-ink-soft hover:bg-surface-2 hover:text-ink'}"
+          on:click={() => (activeTab = "codex")}
+        >
+          Codex
+        </button>
+        <button
+          type="button"
+          class="rounded px-2.5 py-1 text-xs transition-colors {activeTab === 'opencode'
+            ? 'bg-accent text-bg font-medium'
+            : 'text-ink-soft hover:bg-surface-2 hover:text-ink'}"
+          on:click={() => (activeTab = "opencode")}
+        >
+          OpenCode
+        </button>
+      </div>
+      {#if activeTab === "standard"}
+        <div class="mb-1.5 text-[11px] text-ink-faint">Команда для Claude Code CLI:</div>
+        <pre class="mb-2.5 overflow-x-auto rounded-md border border-line bg-bg p-2.5 text-[11px] text-ink">{claudeCli}</pre>
+        <div class="mb-1.5 text-[11px] text-ink-faint">Команда для Antigravity (agy) CLI:</div>
+        <pre class="mb-2.5 overflow-x-auto rounded-md border border-line bg-bg p-2.5 text-[11px] text-ink">{agyCli}</pre>
+        <div class="mb-1.5 text-[11px] text-ink-faint">
+          Конфиг для <code>~/.claude.json</code>, <code>~/.cursor/mcp.json</code>, <code>~/.gemini/config/mcp_config.json</code> или Claude Desktop:
+        </div>
+        <pre class="overflow-x-auto rounded-md border border-line bg-bg p-3 text-xs text-ink">{mcpSnippet}</pre>
+      {:else if activeTab === "codex"}
+        <div class="mb-1.5 text-[11px] text-ink-faint">Команда для Codex CLI:</div>
+        <pre class="mb-2.5 overflow-x-auto rounded-md border border-line bg-bg p-2.5 text-[11px] text-ink">{codexCli}</pre>
+        <div class="mb-1.5 text-[11px] text-ink-faint">Блок для <code>~/.codex/config.toml</code>:</div>
+        <pre class="overflow-x-auto rounded-md border border-line bg-bg p-3 text-xs text-ink">{codexSnippet}</pre>
+      {:else}
+        <div class="mb-1.5 text-[11px] text-ink-faint">
+          Блок для <code>~/.config/opencode/opencode.json</code> (или <code>opencode.jsonc</code>):
+        </div>
+        <pre class="overflow-x-auto rounded-md border border-line bg-bg p-3 text-xs text-ink">{opencodeSnippet}</pre>
+      {/if}
     </Section>
   </Card>
 </div>

@@ -104,7 +104,7 @@ class SettingsState(BaseModel):
     )
     retention_days: int = Field(default=0, description="Days of history to keep; 0 keeps everything")
     mask_pii: bool = Field(default=True, description="Whether NER and rule-based PII masking is enabled")
-    theme: str = Field(default="dark", description="UI theme: light or dark")
+    theme: str = Field(default="system", description="UI theme: system, light, or dark")
     calendar_ics_url: str = Field(default="", description="Optional iCalendar (.ics) feed URL")
     jargon: list[str] = Field(default_factory=list, description="Custom terms and proper names")
     mcp_allow_write: bool = Field(default=False, description="Allow MCP clients to edit meeting titles/notes")

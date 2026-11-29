@@ -169,8 +169,17 @@
   let recorderHandle: MeetingRecorder | null = null;
   let recTimer: number | undefined;
 
-  let theme: "light" | "dark" =
-    typeof localStorage !== "undefined" && localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark";
+  function systemTheme(): "light" | "dark" {
+    if (typeof window === "undefined" || !window.matchMedia) return "dark";
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+
+  let themePinned =
+    typeof localStorage !== "undefined" &&
+    (localStorage.getItem(THEME_KEY) === "light" || localStorage.getItem(THEME_KEY) === "dark");
+  let theme: "light" | "dark" = themePinned
+    ? (localStorage.getItem(THEME_KEY) as "light" | "dark")
+    : systemTheme();
   const isDesktopMac =
     typeof navigator !== "undefined" &&
     typeof window !== "undefined" &&
@@ -198,11 +207,18 @@
     document.documentElement.setAttribute("data-theme", "gruvbox");
     document.documentElement.setAttribute("data-mode", mode);
     document.documentElement.classList.toggle("dark", mode === "dark");
+  }
+
+  function toggleTheme() {
+    const next = theme === "dark" ? "light" : "dark";
+    themePinned = true;
+    theme = next;
     try {
-      localStorage.setItem(THEME_KEY, mode);
+      localStorage.setItem(THEME_KEY, next);
     } catch {
       /* ignore */
     }
+    void saveTheme(next).catch(() => {});
   }
 
   $: window.protokolDesktop?.setRecording(recording);
@@ -730,7 +746,17 @@
   let unsubTray: (() => void) | undefined;
   let unsubCall: (() => void) | undefined;
 
+  let unsubSystemTheme: (() => void) | undefined;
+
   onMount(async () => {
+    if (typeof window !== "undefined" && window.matchMedia) {
+      const mq = window.matchMedia("(prefers-color-scheme: dark)");
+      const onMqChange = (e: MediaQueryListEvent) => {
+        if (!themePinned) theme = e.matches ? "dark" : "light";
+      };
+      mq.addEventListener?.("change", onMqChange);
+      unsubSystemTheme = () => mq.removeEventListener?.("change", onMqChange);
+    }
     unsubTray = window.protokolDesktop?.onTrayAction((action) => {
       if (action === "start") void startRecording();
       else if (action === "stop") stopRecording();
@@ -758,7 +784,11 @@
           settings = loaded;
           preset = loaded.preset;
           if (loaded.theme === "dark" || loaded.theme === "light") {
+            themePinned = true;
             theme = loaded.theme;
+          } else {
+            themePinned = false;
+            theme = systemTheme();
           }
         })
         .catch(() => (settings = null)),
@@ -780,6 +810,7 @@
     clearTimeout(estimateTimer);
     unsubTray?.();
     unsubCall?.();
+    unsubSystemTheme?.();
   });
 
   async function pushToS3() {
@@ -850,10 +881,7 @@
         <IconButton
           label={theme === "dark" ? "Светлая тема" : "Тёмная тема"}
           size="sm"
-          on:click={() => {
-            theme = theme === "dark" ? "light" : "dark";
-            void saveTheme(theme).catch(() => {});
-          }}
+          on:click={toggleTheme}
         >
           {#if theme === "dark"}
             <Sun class="h-4 w-4" />
