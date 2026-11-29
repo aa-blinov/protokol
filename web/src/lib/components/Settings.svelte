@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Checkbox, FilterChip, Notice, NumberField, RadioGroup, Section, Select, TextArea, TextField } from "@monos/ui";
+  import { Button, Checkbox, FilterChip, Notice, NumberField, RadioGroup, Section, Select, Separator, TextArea, TextField } from "@monos/ui";
   import { onMount } from "svelte";
   import {
     activateLicence,
@@ -106,6 +106,7 @@
   $: baseLocked = locked || (state?.policy?.base_url_locked ?? false);
   $: retentionLocked = locked || (state?.policy?.retention_days !== null && state?.policy?.retention_days !== undefined);
   $: effectiveUrl = providerMode === "openrouter" ? OPENROUTER_URL : baseUrl.trim();
+  $: isLocalProvider = providerMode === "custom" && /\/\/(127\.0\.0\.1|localhost|\[::1\])/i.test(effectiveUrl);
   $: modelOptions = models.map((m) => ({ value: m.id, label: m.name || m.id }));
   $: presetOptions = (state?.presets ?? []).map((p) => ({ value: p.key, label: p.label }));
 
@@ -146,6 +147,19 @@
       );
       state = res.settings;
       key = "";
+      if (s3Endpoint.trim() || s3Bucket.trim() || s3KeyId.trim() || s3SecretKey.trim()) {
+        const savedS3 = await saveS3({
+          endpoint: s3Endpoint,
+          region: s3Region,
+          bucket: s3Bucket,
+          key_id: s3KeyId,
+          secret_key: s3SecretKey,
+        });
+        s3SecretKey = "";
+        s3Hint = savedS3.secret_hint;
+        s3HasSecret = savedS3.has_secret;
+        onS3Saved(savedS3);
+      }
       status = res.detail || "Настройки сохранены";
       onSaved(res.settings);
     } catch (e) {
@@ -322,20 +336,29 @@
             </div>
           {/if}
 
-          <div class="flex flex-wrap items-end gap-3">
-            <div class="min-w-[16rem] flex-1">
-              <TextField
-                label="Ключ API"
-                type="password"
-                bind:value={key}
-                placeholder={state.has_key ? `Сохранён (${state.key_hint})` : "sk-or-v1-..."}
-                disabled={locked}
-              />
+          {#if isLocalProvider}
+            <div class="flex flex-wrap items-center justify-between gap-3 rounded-ui border border-line bg-bg px-3 py-2 text-xs text-ink-soft">
+              <span>Для локальной модели ключ API не требуется.</span>
+              <Button variant="secondary" size="sm" disabled={checking || locked} loading={checking} on:click={() => void checkKey()}>
+                Проверить подключение
+              </Button>
             </div>
-            <Button variant="secondary" size="md" disabled={checking || locked} loading={checking} on:click={() => void checkKey()}>
-              Проверить ключ
-            </Button>
-          </div>
+          {:else}
+            <div class="flex flex-wrap items-end gap-3">
+              <div class="min-w-[16rem] flex-1">
+                <TextField
+                  label="Ключ API"
+                  type="password"
+                  bind:value={key}
+                  placeholder={state.has_key ? `Сохранён (${state.key_hint})` : "sk-or-v1-..."}
+                  disabled={locked}
+                />
+              </div>
+              <Button variant="secondary" size="md" disabled={checking || locked} loading={checking} on:click={() => void checkKey()}>
+                Проверить подключение
+              </Button>
+            </div>
+          {/if}
 
           {#if modelOptions.length > 0 && !manualModel}
             <div class="space-y-1">
@@ -367,6 +390,8 @@
         </div>
       </Section>
 
+      <Separator />
+
       <Section spacing="sm">
         <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">Выжимка</h3>
         <div class="space-y-4">
@@ -390,6 +415,8 @@
         </div>
       </Section>
 
+      <Separator />
+
       <Section spacing="sm">
         <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">Защита данных (NER)</h3>
         <div class="space-y-2">
@@ -408,6 +435,8 @@
           </p>
         </div>
       </Section>
+
+      <Separator />
 
       <Section spacing="sm">
         <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">Хранение записей</h3>
@@ -436,12 +465,23 @@
               incrementLabel="Увеличить срок хранения"
             />
           </div>
+        </div>
+      </Section>
+
+      <Separator />
+
+      <Section spacing="sm">
+        <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">Календарь</h3>
+        <div class="space-y-2">
           <TextField
-            label="Календарь (.ics / webcal) для подсказки встреч на Главной"
+            label="Ссылка на календарь (.ics / webcal)"
             bind:value={calendarIcsUrl}
             placeholder="https://calendar.google.com/calendar/ical/.../basic.ics"
             disabled={locked}
           />
+          <p class="text-xs text-ink-soft">
+            Показывает ближайшие созвоны на Главной и подтягивает имена участников.
+          </p>
         </div>
       </Section>
 
