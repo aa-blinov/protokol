@@ -11,6 +11,18 @@ All notable changes to protokol. Versions are ordered newest first.
   works on the code next.
 -->
 
+## [0.3.1] - 2026-11-29
+
+### Added
+
+- Real-time live meeting transcription (`POST /api/transcribe/live`) emitting ~6 s chunks during recording with a collapsible «Живая расшифровка» feed in the recording bar (#16).
+
+### Changed
+
+- Replaced deprecated `ScriptProcessorNode` with an `AudioWorkletProcessor` (`pcm-capture-processor`) with `ScriptProcessorNode` fallback in the meeting recorder (#18).
+- Split `Diarizer` ONNX locks (`_vad_lock` and `_emb_lock`) and released locks before clustering; switched `Stt._decode_samples` to streaming `bytearray` accumulation without `np.concatenate` peak memory duplication (#17).
+- Updated Playwright E2E selectors in `web/e2e/run.mjs` for `@monos/ui` components.
+
 ## [0.3.0] - 2026-11-29
 
 ### Added

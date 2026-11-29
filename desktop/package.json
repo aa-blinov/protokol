@@ -1,7 +1,7 @@
 {
   "name": "sttshka-desktop",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Протокол — приватная расшифровка встреч (macOS, Apple Silicon)",
   "homepage": "https://github.com/aa-blinov/protokol",
   "main": "main.js",
