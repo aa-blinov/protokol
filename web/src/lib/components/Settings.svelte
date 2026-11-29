@@ -61,10 +61,10 @@
   let startAtLogin = initialState?.start_at_login ?? false;
 
   const DICTATION_HOTKEYS = [
-    { value: "CommandOrControl+Shift+Space", label: "⌘⇧Space (по умолчанию)" },
-    { value: "Alt+Space", label: "⌥Space" },
-    { value: "CommandOrControl+Shift+D", label: "⌘⇧D" },
-    { value: "Control+Shift+Space", label: "⌃⇧Space" },
+    { value: "CommandOrControl+Shift+Space", keys: ["⌘", "⇧", "Space"], hint: "по умолчанию" },
+    { value: "Alt+Space", keys: ["⌥", "Space"], hint: "" },
+    { value: "CommandOrControl+Shift+D", keys: ["⌘", "⇧", "D"], hint: "" },
+    { value: "Control+Shift+Space", keys: ["⌃", "⇧", "Space"], hint: "" },
   ];
 
   const DICTATION_MODES = [
@@ -625,12 +625,33 @@
       <Section spacing="sm">
         <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">Быстрая диктовка и запуск</h3>
         <div class="space-y-3">
-          <Select
-            label="Глобальная горячая клавиша"
-            bind:value={dictationHotkey}
-            options={DICTATION_HOTKEYS}
-            disabled={locked}
-          />
+          <div class="space-y-1.5">
+            <div class="text-xs font-medium text-ink-soft">Глобальная горячая клавиша</div>
+            <div class="flex flex-wrap gap-2">
+              {#each DICTATION_HOTKEYS as hk (hk.value)}
+                {@const active = dictationHotkey === hk.value}
+                <button
+                  type="button"
+                  disabled={locked}
+                  on:click={() => (dictationHotkey = hk.value)}
+                  class="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs transition-colors {active
+                    ? 'border-accent bg-surface-2 text-ink'
+                    : 'border-line bg-bg text-ink-soft hover:border-ink-faint hover:text-ink'}"
+                >
+                  <span class="inline-flex items-center gap-1">
+                    {#each hk.keys as k (k)}
+                      <kbd class="inline-flex min-h-6 items-center rounded border border-line bg-surface px-1.5 text-[11px] font-medium text-ink">
+                        {k}
+                      </kbd>
+                    {/each}
+                  </span>
+                  {#if hk.hint}
+                    <span class="pl-1 text-[11px] text-ink-faint">{hk.hint}</span>
+                  {/if}
+                </button>
+              {/each}
+            </div>
+          </div>
           <Select
             label="Режим остановки записи"
             bind:value={dictationMode}
