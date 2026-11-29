@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Badge, Button, Notice, Progress } from "@monos/ui";
-  import { Check, SlidersHorizontal } from "lucide-svelte";
+  import { SlidersHorizontal } from "lucide-svelte";
   import { onMount } from "svelte";
   import {
     cancelLocalModels,
@@ -127,10 +127,7 @@
             <span class="flex flex-wrap items-center gap-1.5 text-sm text-ink">
               <span>Распознавание речи: {activeSttModel.title}</span>
               {#if activeSttModel.installed}
-                <Badge tone="success">
-                  <Check class="mr-1 inline h-3 w-3" />
-                  Готово
-                </Badge>
+                <Badge tone="success">Готово</Badge>
               {/if}
             </span>
             <span class="mt-0.5 block text-xs leading-relaxed text-ink-faint">

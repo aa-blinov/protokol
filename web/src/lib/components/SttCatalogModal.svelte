@@ -1,6 +1,5 @@
 <script lang="ts">
   import { Badge, Button, Modal } from "@monos/ui";
-  import { Check } from "lucide-svelte";
   import type { LocalModel } from "../../api";
 
   export let open = false;
@@ -61,10 +60,7 @@
             </div>
             <div class="flex shrink-0 items-center gap-2 pt-0.5">
               {#if option.installed}
-                <Badge tone="success">
-                  <Check class="mr-1 inline h-3 w-3" />
-                  Готово
-                </Badge>
+                <Badge tone="success">Готово</Badge>
               {:else}
                 <span class="text-xs tabular-nums text-ink-soft">
                   {formatSize(option.missing || option.size)}
@@ -77,10 +73,7 @@
             <div class="flex flex-wrap items-center gap-2">
               <span class="text-sm font-semibold text-ink">{option.title}</span>
               {#if isSelected}
-                <Badge tone="success">
-                  <Check class="mr-1 inline h-3 w-3" />
-                  Активна
-                </Badge>
+                <Badge tone="success">Активна</Badge>
               {/if}
               {#if option.digits_safe === false}
                 <span class="rounded border border-warning/40 px-1.5 py-0.5 text-[10px] text-warning">

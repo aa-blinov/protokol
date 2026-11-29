@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Badge, Button, Card, Notice, Progress } from "@monos/ui";
-  import { Check, Download, Mic, ShieldCheck, SlidersHorizontal, Users } from "lucide-svelte";
+  import { Download, Mic, ShieldCheck, SlidersHorizontal, Users } from "lucide-svelte";
   import {
     cancelLocalModels,
     downloadLocalModels,
@@ -133,10 +133,7 @@
             </div>
             <div class="shrink-0">
               {#if activeSttModel.installed}
-                <Badge tone="success">
-                  <Check class="mr-1 inline h-3 w-3" />
-                  Готово
-                </Badge>
+                <Badge tone="success">Готово</Badge>
               {:else}
                 <span class="text-xs tabular-nums text-ink-soft">
                   {formatSize(activeSttModel.missing || activeSttModel.size)}
@@ -164,10 +161,7 @@
             </div>
             <div class="shrink-0">
               {#if model.installed}
-                <Badge tone="success">
-                  <Check class="mr-1 inline h-3 w-3" />
-                  Готово
-                </Badge>
+                <Badge tone="success">Готово</Badge>
               {:else}
                 <span class="text-xs tabular-nums text-ink-soft">
                   {formatSize(model.missing || model.size)}
