@@ -3,6 +3,7 @@
   import { BookmarkPlus, Mic, Pause, Play, Square, X } from "lucide-svelte";
   import { onDestroy, onMount } from "svelte";
   import type { MeetingNote } from "../../api";
+  import { captionLines } from "../format";
   import { listMicrophones, type AudioDeviceOption, type RecorderLevels } from "../recorder";
 
   export let mode: "bar" | "controls" = "bar";
@@ -188,7 +189,11 @@
               <li class="flex gap-2">
                 <span class="shrink-0 tabular-nums text-ink-faint">{formatClock(item.timeSec)}</span>
                 <span class="shrink-0 font-semibold text-ink">{item.speaker}:</span>
-                <span class="text-ink">{item.text}</span>
+                <span class="min-w-0 space-y-1 text-ink">
+                  {#each captionLines(item.text) as line, lineIdx (lineIdx)}
+                    <span class="block">{line}</span>
+                  {/each}
+                </span>
               </li>
             {/each}
           </ul>

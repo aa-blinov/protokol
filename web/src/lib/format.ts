@@ -32,6 +32,21 @@ export function clock(seconds: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
 
+// A live caption arrives as one text for a whole twenty-second chunk, and two
+// people talking on the same channel land in it as one paragraph: "…хватит
+// денег. Ну, тут просто…" reads as a single run-on line in a panel meant to be
+// scanned. Each sentence therefore gets its own line, and the break is only
+// taken before a capital letter, a digit or an opening quote, so "т. е." and
+// "GTA 5" stay whole.
+const SENTENCE_BREAK = /(?<=[.!?…])\s+(?=[«"(—–]?[A-ZА-ЯЁ0-9])/;
+
+export function captionLines(text: string): string[] {
+  return text
+    .split(SENTENCE_BREAK)
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
 export function transcriptText(analysis: AnalysisResult): string {
   if (analysis.segments.length === 0) return analysis.transcript;
   return analysis.segments
