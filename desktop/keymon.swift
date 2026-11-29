@@ -7,6 +7,7 @@ import ApplicationServices
 struct KeySpec {
     let keyCode: UInt16
     let modifiers: NSEvent.ModifierFlags
+    let modifierOnly: NSEvent.ModifierFlags?
 }
 
 let keyCodeMap: [String: UInt16] = [
@@ -22,7 +23,14 @@ let keyCodeMap: [String: UInt16] = [
 ]
 
 func parseSpec(_ raw: String) -> KeySpec? {
-    let parts = raw.split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+    let lower = raw.trimmingCharacters(in: .whitespaces).lowercased()
+    if lower == "rightcmd" || lower == "rightcommand" {
+        return KeySpec(keyCode: 54, modifiers: .command, modifierOnly: .command)
+    }
+    if lower == "rightalt" || lower == "rightoption" {
+        return KeySpec(keyCode: 61, modifiers: .option, modifierOnly: .option)
+    }
+    let parts = lower.split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces) }
     var mods: NSEvent.ModifierFlags = []
     var code: UInt16? = nil
 
@@ -43,7 +51,7 @@ func parseSpec(_ raw: String) -> KeySpec? {
         }
     }
     guard let keyCode = code else { return nil }
-    return KeySpec(keyCode: keyCode, modifiers: mods)
+    return KeySpec(keyCode: keyCode, modifiers: mods, modifierOnly: nil)
 }
 
 guard CommandLine.arguments.count >= 2, let spec = parseSpec(CommandLine.arguments[1]) else {
@@ -68,6 +76,18 @@ func installMonitor() {
     monitorInstalled = true
     NSEvent.addGlobalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { event in
         let activeMods = event.modifierFlags.intersection(relevantMask)
+        if let modFlag = spec.modifierOnly {
+            if event.type == .flagsChanged && event.keyCode == spec.keyCode {
+                if activeMods.contains(modFlag) && !isHeld {
+                    isHeld = true
+                    emit("down")
+                } else if !activeMods.contains(modFlag) && isHeld {
+                    isHeld = false
+                    emit("up")
+                }
+            }
+            return
+        }
         switch event.type {
         case .keyDown:
             if !event.isARepeat && event.keyCode == spec.keyCode && activeMods == spec.modifiers && !isHeld {

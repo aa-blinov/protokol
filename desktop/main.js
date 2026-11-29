@@ -23,7 +23,7 @@ let dictationOverlay = null;
 let tray = null;
 let isRecording = false;
 let dictationActive = false;
-let dictationHotkey = "CommandOrControl+Shift+Space";
+let dictationHotkey = "RightCmd";
 let dictationMode = "hold";
 let dictationAutoPaste = true;
 let keymonProc = null;
@@ -98,7 +98,7 @@ function updateTrayMenu() {
         { label: "Начать запись встречи", click: () => sendAction("start") },
         {
           label: dictationActive ? "Остановить диктовку" : "Быстрая диктовка",
-          accelerator: dictationHotkey,
+          ...(dictationHotkey.includes("+") ? { accelerator: dictationHotkey } : {}),
           click: () => void triggerDictation(),
         },
         { type: "separator" },

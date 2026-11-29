@@ -17,7 +17,7 @@
   export let onSaved: (next: SettingsState) => void = () => {};
 
   let state: SettingsState | null = initialState;
-  let hotkey = initialState?.dictation_hotkey ?? "CommandOrControl+Shift+Space";
+  let hotkey = initialState?.dictation_hotkey ?? "RightCmd";
   let mode = initialState?.dictation_mode ?? "hold";
   let preset = initialState?.dictation_preset ?? "none";
   let sound = initialState?.dictation_sound ?? "soft";
@@ -42,10 +42,10 @@
   let unsubUpdated: (() => void) | undefined;
 
   const HOTKEYS = [
-    { value: "CommandOrControl+Shift+Space", keys: ["⌘", "⇧", "Space"], hint: "по умолчанию" },
+    { value: "RightCmd", keys: ["Правый ⌘"], hint: "по умолчанию" },
+    { value: "CommandOrControl+Shift+Space", keys: ["⌘", "⇧", "Space"], hint: "" },
     { value: "Alt+Space", keys: ["⌥", "Space"], hint: "" },
     { value: "CommandOrControl+Shift+D", keys: ["⌘", "⇧", "D"], hint: "" },
-    { value: "Control+Shift+Space", keys: ["⌃", "⇧", "Space"], hint: "" },
   ];
 
   const MODES: { value: "hold" | "toggle" | "silence"; label: string; desc: string }[] = [
@@ -82,6 +82,8 @@
   $: locked = state?.policy?.lock_settings ?? false;
 
   function hotkeyParts(acc: string): string[] {
+    if (acc === "RightCmd") return ["Правый ⌘"];
+    if (acc === "RightOption") return ["Правый ⌥"];
     return acc.split("+").map((p) => {
       const low = p.trim().toLowerCase();
       if (low === "commandorcontrol" || low === "command" || low === "cmd") return "⌘";
@@ -238,7 +240,7 @@
     try {
       const loaded = await getSettings();
       state = loaded;
-      hotkey = loaded.dictation_hotkey ?? "CommandOrControl+Shift+Space";
+      hotkey = loaded.dictation_hotkey ?? "RightCmd";
       mode = loaded.dictation_mode ?? "hold";
       preset = loaded.dictation_preset ?? "none";
       sound = loaded.dictation_sound ?? "soft";

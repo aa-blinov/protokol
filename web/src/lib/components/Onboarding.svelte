@@ -28,7 +28,7 @@
   <header class="space-y-2">
     <div class="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-accent-text">
       <Sparkles class="h-4 w-4" />
-      <span>Быстрый старт · шаг {step + 1} из 3</span>
+      <span>Быстрый старт, шаг {step + 1} из 3</span>
     </div>
     <h1 class="text-2xl font-bold tracking-tight text-ink">
       {#if step === 0}
@@ -51,9 +51,7 @@
           </div>
           <p class="text-xs leading-relaxed text-ink-soft">
             Зажмите
-            <kbd class="mx-0.5 rounded border border-line bg-surface px-1.5 py-0.5 text-[10px] text-ink">⌘</kbd>
-            <kbd class="mx-0.5 rounded border border-line bg-surface px-1.5 py-0.5 text-[10px] text-ink">⇧</kbd>
-            <kbd class="mx-0.5 rounded border border-line bg-surface px-1.5 py-0.5 text-[10px] text-ink">Space</kbd>
+            <kbd class="mx-0.5 rounded border border-line bg-surface px-1.5 py-0.5 text-[10px] text-ink">Правый ⌘</kbd>
             в любом приложении, продиктуйте текст и отпустите — он сразу вставится к курсору.
           </p>
         </div>

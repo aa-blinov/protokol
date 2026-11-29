@@ -108,7 +108,7 @@ class SettingsState(BaseModel):
     calendar_ics_url: str = Field(default="", description="Optional iCalendar (.ics) feed URL")
     jargon: list[str] = Field(default_factory=list, description="Custom terms and proper names")
     mcp_allow_write: bool = Field(default=False, description="Allow MCP clients to edit meeting titles/notes")
-    dictation_hotkey: str = Field(default="CommandOrControl+Shift+Space", description="Global hotkey for quick dictation")
+    dictation_hotkey: str = Field(default="RightCmd", description="Global hotkey for quick dictation")
     dictation_auto_paste: bool = Field(default=True, description="Auto-paste dictated text into the active window")
     dictation_mode: str = Field(default="hold", description="Dictation stop mode: hold, toggle, or silence")
     dictation_preset: str = Field(default="none", description="Optional LLM post-processing preset for dictation")

@@ -271,11 +271,11 @@ def _save_env_value(env_name: str, value: str) -> None:
 
 
 def current_dictation_hotkey() -> str:
-    return (os.getenv(DICTATION_HOTKEY_ENV, "CommandOrControl+Shift+Space") or "CommandOrControl+Shift+Space").strip()
+    return (os.getenv(DICTATION_HOTKEY_ENV, "RightCmd") or "RightCmd").strip()
 
 
 def save_dictation_hotkey(hotkey: str) -> None:
-    clean = (hotkey or "CommandOrControl+Shift+Space").strip() or "CommandOrControl+Shift+Space"
+    clean = (hotkey or "RightCmd").strip() or "RightCmd"
     _save_env_value(DICTATION_HOTKEY_ENV, clean)
 
 
