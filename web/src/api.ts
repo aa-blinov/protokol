@@ -4,6 +4,11 @@ declare global {
   interface Window {
     protokolDesktop?: {
       setRecording: (active: boolean) => void;
+      setDictationState?: (active: boolean) => void;
+      hideDictationOverlay?: () => void;
+      setDictationConfig?: (cfg: { hotkey?: string; autoPaste?: boolean }) => void;
+      deliverDictation?: (text: string) => Promise<{ copied: boolean; pasted: boolean }>;
+      onDictationToggle?: (callback: () => void) => () => void;
       onTrayAction: (callback: (action: "start" | "stop") => void) => () => void;
       onCallDetected?: (callback: (appName: string) => void) => () => void;
       onCallEnded?: (callback: (appName: string) => void) => () => void;
@@ -326,6 +331,10 @@ export interface SettingsState {
   jargon?: string[];
   /** Allow local MCP clients to edit meeting titles/notes. */
   mcp_allow_write?: boolean;
+  /** Global hotkey for quick dictation. */
+  dictation_hotkey?: string;
+  /** Auto-paste dictated text into the active window. */
+  dictation_auto_paste?: boolean;
   /** What the organisation fixed on this Mac, if it deployed a policy. */
   policy: PolicyState;
 }
@@ -400,6 +409,8 @@ export async function saveSettings(
   calendarIcsUrl: string | null = null,
   jargon: string[] | null = null,
   mcpAllowWrite: boolean | null = null,
+  dictationHotkey: string | null = null,
+  dictationAutoPaste: boolean | null = null,
 ): Promise<SettingsResult> {
   const response = await request("/api/settings", {
     method: "POST",
@@ -415,6 +426,8 @@ export async function saveSettings(
       ...(calendarIcsUrl !== null ? { calendar_ics_url: calendarIcsUrl } : {}),
       ...(jargon !== null ? { jargon } : {}),
       ...(mcpAllowWrite !== null ? { mcp_allow_write: mcpAllowWrite } : {}),
+      ...(dictationHotkey !== null ? { dictation_hotkey: dictationHotkey } : {}),
+      ...(dictationAutoPaste !== null ? { dictation_auto_paste: dictationAutoPaste } : {}),
     }),
   });
   if (!response.ok) await toError(response);
@@ -520,6 +533,14 @@ export async function selectSttModel(id: string): Promise<{ ok: boolean; active_
     headers: jsonHeaders,
     body: JSON.stringify({ id }),
   });
+  if (!response.ok) await toError(response);
+  return response.json();
+}
+
+export async function dictateAudio(audio: Blob): Promise<{ text: string; duration: number }> {
+  const form = new FormData();
+  form.append("audio", audio, "dictation.webm");
+  const response = await request("/api/dictate", { method: "POST", body: form });
   if (!response.ok) await toError(response);
   return response.json();
 }

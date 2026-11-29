@@ -108,6 +108,8 @@ class SettingsState(BaseModel):
     calendar_ics_url: str = Field(default="", description="Optional iCalendar (.ics) feed URL")
     jargon: list[str] = Field(default_factory=list, description="Custom terms and proper names")
     mcp_allow_write: bool = Field(default=False, description="Allow MCP clients to edit meeting titles/notes")
+    dictation_hotkey: str = Field(default="CommandOrControl+Shift+Space", description="Global hotkey for quick dictation")
+    dictation_auto_paste: bool = Field(default=True, description="Auto-paste dictated text into the active window")
     policy: PolicyState = Field(default_factory=PolicyState, description="What the organisation fixed")
 
 
@@ -128,6 +130,8 @@ class SettingsUpdate(BaseModel):
     calendar_ics_url: str | None = Field(default=None, description="Optional iCalendar (.ics) feed URL; empty clears")
     jargon: list[str] | None = Field(default=None, description="Custom terms and proper names")
     mcp_allow_write: bool | None = Field(default=None, description="Allow MCP clients to edit meeting titles/notes")
+    dictation_hotkey: str | None = Field(default=None, description="Global hotkey for quick dictation")
+    dictation_auto_paste: bool | None = Field(default=None, description="Auto-paste dictated text into active window")
 
 
 class SettingsResult(BaseModel):

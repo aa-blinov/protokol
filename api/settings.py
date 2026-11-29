@@ -247,6 +247,45 @@ RETENTION_ENV = "RETENTION_DAYS"
 MASK_PII_ENV = "MASK_PII"
 THEME_ENV = "UI_THEME"
 STT_MODEL_ENV = "STT_MODEL"
+DICTATION_HOTKEY_ENV = "DICTATION_HOTKEY"
+DICTATION_PASTE_ENV = "DICTATION_AUTO_PASTE"
+
+
+def current_dictation_hotkey() -> str:
+    return (os.getenv(DICTATION_HOTKEY_ENV, "CommandOrControl+Shift+Space") or "CommandOrControl+Shift+Space").strip()
+
+
+def save_dictation_hotkey(hotkey: str) -> None:
+    clean = (hotkey or "CommandOrControl+Shift+Space").strip() or "CommandOrControl+Shift+Space"
+    path = settings_path()
+    kept: list[str] = []
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            stripped = line.strip()
+            if stripped and not stripped.startswith("#") and stripped.partition("=")[0].strip() != DICTATION_HOTKEY_ENV:
+                kept.append(stripped)
+    kept.append(f"{DICTATION_HOTKEY_ENV}={clean}")
+    os.environ[DICTATION_HOTKEY_ENV] = clean
+    write_private(path, "\n".join(kept) + "\n")
+
+
+def dictation_auto_paste() -> bool:
+    raw = os.getenv(DICTATION_PASTE_ENV, "1").strip().lower()
+    return raw not in ("0", "false", "no", "off")
+
+
+def save_dictation_auto_paste(enabled: bool) -> None:
+    val = "1" if enabled else "0"
+    path = settings_path()
+    kept: list[str] = []
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            stripped = line.strip()
+            if stripped and not stripped.startswith("#") and stripped.partition("=")[0].strip() != DICTATION_PASTE_ENV:
+                kept.append(stripped)
+    kept.append(f"{DICTATION_PASTE_ENV}={val}")
+    os.environ[DICTATION_PASTE_ENV] = val
+    write_private(path, "\n".join(kept) + "\n")
 
 
 def current_stt_model() -> str:

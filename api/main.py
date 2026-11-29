@@ -214,6 +214,8 @@ def _settings_state() -> schemas.SettingsState:
         calendar_ics_url=settings.calendar_ics_url(),
         jargon=settings.current_jargon(),
         mcp_allow_write=settings.mcp_allow_write(),
+        dictation_hotkey=settings.current_dictation_hotkey(),
+        dictation_auto_paste=settings.dictation_auto_paste(),
         policy=_policy_state(),
     )
 
@@ -493,6 +495,10 @@ def update_settings(request: schemas.SettingsUpdate) -> schemas.SettingsResult:
         settings.save_jargon(request.jargon)
     if request.mcp_allow_write is not None:
         settings.save_mcp_allow_write(request.mcp_allow_write)
+    if request.dictation_hotkey is not None:
+        settings.save_dictation_hotkey(request.dictation_hotkey)
+    if request.dictation_auto_paste is not None:
+        settings.save_dictation_auto_paste(request.dictation_auto_paste)
     detail = "Сохранено" if not key else "Ключ проверен и сохранён"
     return schemas.SettingsResult(ok=True, detail=detail, settings=_settings_state())
 
@@ -990,6 +996,20 @@ def delete_local_model(model_id: str) -> dict:
     finally:
         model_store.lock.release()
     return {"freed": freed}
+
+
+@app.post("/api/dictate")
+async def dictate_audio(audio: UploadFile = File(...)) -> dict:
+    """Fast local speech-to-text for global hotkey dictation (no LLM, no session saved)."""
+    data = await audio.read()
+    if not data:
+        raise HTTPException(400, "Пустая запись диктовки.")
+    suffix = Path(audio.filename or "dictation.webm").suffix or ".webm"
+    try:
+        text, duration = get_stt().transcribe(data, suffix)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    return {"text": text.strip(), "duration": round(duration, 2)}
 
 
 @app.get("/api/health")

@@ -2,6 +2,15 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("protokolDesktop", {
   setRecording: (active) => ipcRenderer.send("recording-state", Boolean(active)),
+  setDictationState: (active) => ipcRenderer.send("dictation-state", Boolean(active)),
+  hideDictationOverlay: () => ipcRenderer.send("dictation-hide"),
+  setDictationConfig: (cfg) => ipcRenderer.send("dictation-config", cfg),
+  deliverDictation: (text) => ipcRenderer.invoke("dictation-deliver", String(text ?? "")),
+  onDictationToggle: (callback) => {
+    const handler = () => callback();
+    ipcRenderer.on("dictation-toggle", handler);
+    return () => ipcRenderer.removeListener("dictation-toggle", handler);
+  },
   onTrayAction: (callback) => {
     const handler = (_event, action) => callback(action);
     ipcRenderer.on("tray-action", handler);

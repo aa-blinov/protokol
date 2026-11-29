@@ -54,6 +54,15 @@
   let maskPii = initialState?.mask_pii ?? true;
   let calendarIcsUrl = initialState?.calendar_ics_url ?? "";
   let mcpAllowWrite = initialState?.mcp_allow_write ?? false;
+  let dictationHotkey = initialState?.dictation_hotkey ?? "CommandOrControl+Shift+Space";
+  let dictationAutoPaste = initialState?.dictation_auto_paste ?? true;
+
+  const DICTATION_HOTKEYS = [
+    { value: "CommandOrControl+Shift+Space", label: "⌘⇧Space (по умолчанию)" },
+    { value: "Alt+Space", label: "⌥Space" },
+    { value: "CommandOrControl+Shift+D", label: "⌘⇧D" },
+    { value: "Control+Shift+Space", label: "⌃⇧Space" },
+  ];
 
   let saving = false;
   let checking = false;
@@ -105,6 +114,8 @@
       maskPii = loaded.mask_pii ?? true;
       calendarIcsUrl = loaded.calendar_ics_url ?? "";
       mcpAllowWrite = loaded.mcp_allow_write ?? false;
+      dictationHotkey = loaded.dictation_hotkey ?? "CommandOrControl+Shift+Space";
+      dictationAutoPaste = loaded.dictation_auto_paste ?? true;
       if (loaded.has_key) {
         models = await getModels().catch(() => []);
       }
@@ -157,7 +168,13 @@
         calendarIcsUrl.trim(),
         null,
         mcpAllowWrite,
+        dictationHotkey,
+        dictationAutoPaste,
       );
+      window.protokolDesktop?.setDictationConfig?.({
+        hotkey: dictationHotkey,
+        autoPaste: dictationAutoPaste,
+      });
       state = res.settings;
       key = "";
       if (s3Endpoint.trim() || s3Bucket.trim() || s3KeyId.trim() || s3SecretKey.trim()) {
@@ -577,6 +594,33 @@
           />
           <p class="text-xs text-ink-soft">
             Показывает ближайшие созвоны на Главной и подтягивает имена участников. Без ссылки на Mac читает Apple Calendar.
+          </p>
+        </div>
+      </Section>
+
+      <Separator />
+
+      <Section spacing="sm">
+        <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">Быстрая диктовка</h3>
+        <div class="space-y-3">
+          <Select
+            label="Глобальная горячая клавиша"
+            bind:value={dictationHotkey}
+            options={DICTATION_HOTKEYS}
+            disabled={locked}
+          />
+          <label for="dictation-paste-cb" class="flex cursor-pointer items-center gap-2.5 text-sm text-ink">
+            <Checkbox
+              id="dictation-paste-cb"
+              bind:checked={dictationAutoPaste}
+              disabled={locked}
+              ariaLabel="Автоматически вставлять текст в активное окно"
+            />
+            <span>Автоматически вставлять распознанный текст в активное окно (⌘V)</span>
+          </label>
+          <p class="pl-6 text-xs text-ink-soft">
+            Работает поверх любых приложений и использует выбранную модель STT. Если автовставка не срабатывает,
+            разрешите «Протоколу» доступ в Настройках macOS → Конфиденциальность → Универсальный доступ.
           </p>
         </div>
       </Section>

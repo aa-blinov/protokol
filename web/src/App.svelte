@@ -77,6 +77,7 @@
   } from "./api";
   import AudioPlayer from "./lib/components/AudioPlayer.svelte";
   import ComposeGate from "./lib/components/ComposeGate.svelte";
+  import DictationOverlay from "./lib/components/DictationOverlay.svelte";
   import FirstRun from "./lib/components/FirstRun.svelte";
   import HelpPanel from "./lib/components/Help.svelte";
   import Highlight from "./lib/components/Highlight.svelte";
@@ -106,6 +107,9 @@
 
   type View = "empty" | "ask" | "history" | "review" | "document" | "vocabulary" | "help";
   type Busy = "none" | "analysing" | "summarising";
+
+  const isDictationOverlay =
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("dictation_overlay") === "1";
 
   let sessions: Session[] = [];
   let current: Session | null = null;
@@ -836,6 +840,9 @@
 
 <svelte:window on:keydown={onGlobalKey} on:beforeunload={onBeforeUnload} />
 
+{#if isDictationOverlay}
+  <DictationOverlay />
+{:else}
 <div class="flex min-h-screen flex-col bg-bg text-ink">
   <TopBar title="" sticky bordered class="macos-titlebar">
     <div slot="leading" class={`flex min-w-0 items-center gap-2 ${isDesktopMac ? "pl-[72px]" : "pl-2"}`}>
@@ -2148,3 +2155,4 @@
 </div>
 
 <Toaster />
+{/if}

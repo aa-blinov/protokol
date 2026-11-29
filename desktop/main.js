@@ -5,7 +5,7 @@
  * from 127.0.0.1, so the window is a plain local page — no CORS, no proxy, and
  * nothing listens outside the machine.
  */
-const { app, BrowserWindow, Menu, Notification, Tray, desktopCapturer, dialog, ipcMain, nativeImage, session, shell } = require("electron");
+const { app, BrowserWindow, Menu, Notification, Tray, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, nativeImage, screen, session, shell } = require("electron");
 const { execFile, spawn } = require("node:child_process");
 const fs = require("node:fs");
 const http = require("node:http");
@@ -19,8 +19,12 @@ let sidecar = null;
 let sidecarPort = null;
 let sidecarLog = "";
 let mainWindow = null;
+let dictationOverlay = null;
 let tray = null;
 let isRecording = false;
+let dictationActive = false;
+let dictationHotkey = "CommandOrControl+Shift+Space";
+let dictationAutoPaste = true;
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -56,11 +60,104 @@ function updateTrayMenu() {
       ]
     : [
         { label: "Начать запись встречи", click: () => sendAction("start") },
+        {
+          label: dictationActive ? "Остановить диктовку" : "Быстрая диктовка",
+          accelerator: dictationHotkey,
+          click: () => void triggerDictation(),
+        },
         { type: "separator" },
         { label: "Открыть Протокол", click: focusMainWindow },
         { label: "Выйти", click: () => app.quit() },
       ];
   tray.setContextMenu(Menu.buildFromTemplate(template));
+}
+
+function positionDictationOverlay(win) {
+  if (!win || win.isDestroyed()) return;
+  const cursor = screen.getCursorScreenPoint();
+  const display = screen.getDisplayNearestPoint(cursor);
+  const area = display.workArea;
+  const [w, h] = win.getSize();
+  const x = Math.round(area.x + (area.width - w) / 2);
+  const y = Math.round(area.y + area.height - h - 24);
+  win.setPosition(x, y, false);
+}
+
+async function ensureDictationOverlay() {
+  if (!sidecarPort) return null;
+  if (dictationOverlay && !dictationOverlay.isDestroyed()) return dictationOverlay;
+  dictationOverlay = new BrowserWindow({
+    width: 440,
+    height: 84,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    skipTaskbar: true,
+    focusable: false,
+    hasShadow: false,
+    show: false,
+    alwaysOnTop: true,
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  if (process.platform === "darwin") {
+    dictationOverlay.setAlwaysOnTop(true, "floating");
+    dictationOverlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  }
+  dictationOverlay.on("closed", () => {
+    dictationOverlay = null;
+  });
+  await dictationOverlay.loadURL(`http://127.0.0.1:${sidecarPort}/?dictation_overlay=1`);
+  return dictationOverlay;
+}
+
+async function triggerDictation() {
+  const win = await ensureDictationOverlay();
+  if (!win || win.isDestroyed()) return;
+  positionDictationOverlay(win);
+  win.showInactive();
+  win.webContents.send("dictation-toggle");
+}
+
+function registerDictationHotkey(nextHotkey) {
+  const clean = String(nextHotkey || "").trim() || "CommandOrControl+Shift+Space";
+  globalShortcut.unregisterAll();
+  dictationHotkey = clean;
+  try {
+    globalShortcut.register(clean, () => {
+      void triggerDictation();
+    });
+  } catch {
+    /* ignore invalid accelerator */
+  }
+  updateTrayMenu();
+}
+
+function syncDictationFromSidecar(port) {
+  http
+    .get({ host: "127.0.0.1", port, path: "/api/settings", timeout: 3000 }, (res) => {
+      let body = "";
+      res.on("data", (chunk) => {
+        body += chunk;
+      });
+      res.on("end", () => {
+        try {
+          const parsed = JSON.parse(body);
+          if (parsed?.dictation_hotkey) registerDictationHotkey(parsed.dictation_hotkey);
+          if (typeof parsed?.dictation_auto_paste === "boolean") dictationAutoPaste = parsed.dictation_auto_paste;
+        } catch {
+          registerDictationHotkey(dictationHotkey);
+        }
+      });
+    })
+    .on("error", () => registerDictationHotkey(dictationHotkey));
 }
 
 function setupTray() {
@@ -271,6 +368,8 @@ async function openMainWindow(port) {
   });
 
   await mainWindow.loadURL(appOrigin);
+  syncDictationFromSidecar(port);
+  void ensureDictationOverlay();
 }
 
 app.on("window-all-closed", () => {
@@ -290,7 +389,10 @@ app.on("activate", () => {
   }
 });
 
-app.on("before-quit", stopSidecar);
+app.on("before-quit", () => {
+  globalShortcut.unregisterAll();
+  stopSidecar();
+});
 
 app.whenReady().then(() => {
   // Capture system audio on macOS 14.2+ (CoreAudio Taps / ScreenCaptureKit) without virtual drivers.
@@ -327,6 +429,43 @@ app.whenReady().then(() => {
   ipcMain.on("recording-state", (_event, active) => {
     isRecording = Boolean(active);
     updateTrayMenu();
+  });
+
+  ipcMain.on("dictation-state", (_event, active) => {
+    dictationActive = Boolean(active);
+    updateTrayMenu();
+  });
+
+  ipcMain.on("dictation-hide", () => {
+    if (dictationOverlay && !dictationOverlay.isDestroyed()) dictationOverlay.hide();
+  });
+
+  ipcMain.on("dictation-config", (_event, cfg) => {
+    if (cfg && typeof cfg.hotkey === "string" && cfg.hotkey.trim()) {
+      registerDictationHotkey(cfg.hotkey);
+    }
+    if (cfg && typeof cfg.autoPaste === "boolean") {
+      dictationAutoPaste = cfg.autoPaste;
+    }
+  });
+
+  ipcMain.handle("dictation-deliver", (_event, text) => {
+    const clean = String(text || "").trim();
+    if (!clean) return { copied: false, pasted: false };
+    clipboard.writeText(clean);
+    if (!dictationAutoPaste || process.platform !== "darwin") {
+      return { copied: true, pasted: false };
+    }
+    return new Promise((resolve) => {
+      execFile(
+        "osascript",
+        ["-e", 'tell application "System Events" to keystroke "v" using command down'],
+        { timeout: 3000 },
+        (err) => {
+          resolve({ copied: true, pasted: !err });
+        },
+      );
+    });
   });
 
   // Auto-register Protokol MCP in Claude Code (~/.claude.json) if Claude Code is present on this Mac.
