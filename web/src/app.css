@@ -91,11 +91,13 @@ body,
 @media (min-width: 1024px) {
   .rail {
     position: sticky;
-    top: var(--ui-bar-height, 52px);
-    height: calc(100vh - var(--ui-bar-height, 52px));
-    max-height: calc(100vh - var(--ui-bar-height, 52px));
+    top: calc(var(--ui-bar-height, 52px) + 1px);
+    height: calc(100vh - var(--ui-bar-height, 52px) - 1px);
+    max-height: calc(100vh - var(--ui-bar-height, 52px) - 1px);
     overflow-y: auto;
     overscroll-behavior: contain;
+    will-change: transform;
+    transform: translateZ(0);
   }
 }
 
