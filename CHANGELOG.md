@@ -11,7 +11,7 @@ All notable changes to protokol. Versions are ordered newest first.
   works on the code next.
 -->
 
-## [1.2.0] - 2026-11-30
+## [1.2.1] - 2026-11-30
 
 ### Added
 
@@ -55,6 +55,15 @@ All notable changes to protokol. Versions are ordered newest first.
 
 ### Changed
 
+- **Settings are a rail and a page, not one long form.** Eleven sections in a single
+  column meant every setting was behind a scroll past the seven before it, and the
+  paragraph of links at the top stopped being a map three screens down. The section
+  list is a rail now: it holds the search, sticks below the window's own bar, and marks
+  the section on screen. Below 1024 px it folds back into a row above the form.
+- **The save bar was in the middle of the page.** `</form>` closed right after it, so
+  the last four sections — S3, models, diagnostics and the licence — were outside the
+  form entirely and the bar looked like it belonged to whatever sat under it. Every
+  section is inside the form and the bar is last.
 - **A long wait can be stopped.** Analysing a recording, writing a summary and asking a
   question all show a cancel button now, plus the seconds already spent; `api.ts` takes an
   `AbortSignal` and `isCancelled` keeps a cancellation from being reported as a broken
