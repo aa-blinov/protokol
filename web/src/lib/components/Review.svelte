@@ -69,6 +69,19 @@
     </p>
   </header>
 
+  {#if analysis.stt_engine === "remote"}
+    <!-- The recording itself was uploaded before this screen existed: the masking
+         below applies to the text, and the text came back from the service. Saying
+         "ничего не отправлено" here would be the one lie that matters. -->
+    <Notice tone="warning" title={t('Запись распознана в удалённом сервисе')}>
+      <p class="text-xs">
+        {t('Аудио этой встречи ушло в сервис распознавания{model} — до обезличивания, вместе с именами и номерами. В модель выжимки ниже уйдёт только обезличенный текст.', {
+          model: analysis.stt_model ? ` (${analysis.stt_model})` : "",
+        })}
+      </p>
+    </Notice>
+  {/if}
+
   <Notice tone={masked ? "success" : "warning"} title={masked ? t('Ничего не отправлено') : t('Отправка идёт без маскирования')}>
     {#if hidden > 0}
       <p>

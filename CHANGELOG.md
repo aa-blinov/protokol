@@ -13,6 +13,24 @@ All notable changes to protokol. Versions are ordered newest first.
 
 ## [Unreleased]
 
+### Added
+
+- **Recognition can run at a remote service.** Settings grew «Распознавание речи»:
+  `На этом Mac` (the GigaAM head, unchanged default) or `Удалённый сервис` — any
+  OpenAI-compatible `/audio/transcriptions`, with its own address, key and model
+  (`api/remote_stt.py`). Speakers are still separated here, on this machine, when the
+  service returns word timings; a service that returns none gives one voice and says
+  nothing it cannot know. «Проверить сервис» asks for the model catalogue and uploads no
+  audio, because an upload is the thing the person has not agreed to yet. Live captions
+  during a recording stay on this Mac: a stream of two-second pieces out of the room is
+  not the same decision as one file. `allow_remote_stt: false` in the organisation policy
+  removes the switch entirely. This is the one setting whose price is privacy, not
+  money: the recording, names and all, leaves before any masking, because masking works
+  on the text this step produces. The interface says exactly that in the section, on the
+  review screen and on the document; `docs/PRODUCT.md` §7 lists it in the table of what
+  goes out, and README and the site no longer promise that the recording never leaves.
+
+
 ### Changed
 
 - **A long wait can be stopped.** Analysing a recording, writing a summary and asking a

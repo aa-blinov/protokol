@@ -174,6 +174,18 @@ async function runChecks(browser, base, stubUrl) {
   check('в настройках есть оглавление разделов', settingsShape.sections, JSON.stringify(settingsShape));
   check('у разделов есть якоря для перехода', settingsShape.anchors >= 10, String(settingsShape.anchors));
   check('«Сохранить настройки» видно без прокрутки', settingsShape.saveVisible);
+
+  // 12b. Распознавание: по умолчанию локальное, и переключение честно предупреждает
+  const sttLocal = await screen();
+  check('в настройках есть раздел распознавания и по умолчанию он локальный',
+    /Распознавание речи/i.test(sttLocal) && /GigaAM v3 работает на процессоре/.test(sttLocal));
+  await page.locator('label', { hasText: 'Удалённый сервис' }).first().click();
+  await page.waitForTimeout(300);
+  const sttRemote = await screen();
+  check('переключение на удалённый сервис говорит, что запись уйдёт из компьютера',
+    /Запись уйдёт из компьютера/.test(sttRemote));
+  await page.locator('label', { hasText: 'На этом Mac' }).first().click();
+  await page.waitForTimeout(200);
   await shot('09-settings-sections.png');
   await page.keyboard.press('Escape');
   await page.waitForTimeout(300);

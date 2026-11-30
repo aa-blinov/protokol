@@ -91,6 +91,9 @@ export interface AnalysisResult {
   timings: Record<string, number>;
   /** True when the transcript came back from the previous run's cache. */
   cached: boolean;
+  /** Where the recording was recognised: `remote` means the audio left the machine. */
+  stt_engine?: "local" | "remote";
+  stt_model?: string;
 }
 
 export interface AnalysisProgress {
@@ -416,6 +419,12 @@ export interface SettingsState {
   ui_language?: string;
   /** Interface scale, 1.0 is the design baseline. */
   text_scale?: number;
+  /** Recognition: `local` keeps the recording on this Mac, `remote` sends it out. */
+  stt_engine?: "local" | "remote";
+  stt_remote_url?: string;
+  stt_remote_model?: string;
+  stt_remote_has_key?: boolean;
+  stt_remote_key_hint?: string;
   /** A dictation stops itself after this many seconds; 0 is no limit. */
   dictation_max_seconds?: number;
   /** What the organisation fixed on this Mac, if it deployed a policy. */
@@ -425,6 +434,8 @@ export interface SettingsState {
 export interface PolicyState {
   managed: boolean;
   lock_settings: boolean;
+  /** False when the organisation forbids sending recordings to a remote service. */
+  allow_remote_stt?: boolean;
   base_url_locked: boolean;
   allow_export: boolean;
   retention_days: number | null;
@@ -541,6 +552,25 @@ export async function saveSettingsPatch(patch: Record<string, unknown>): Promise
     method: "POST",
     headers: jsonHeaders,
     body: JSON.stringify(patch),
+  });
+  if (!response.ok) await toError(response);
+  return response.json();
+}
+
+/** Asks the remote recognition service what it has, without uploading a recording.
+ *
+ *  A transcription endpoint only answers to an upload, and an upload is exactly what
+ *  the person has not agreed to yet, so the catalogue is the honest check: it proves
+ *  the address and the key without sending a second of audio. */
+export async function checkRemoteStt(payload: {
+  url?: string;
+  key?: string;
+  model?: string;
+}): Promise<{ ok: boolean; detail: string; models: string[] }> {
+  const response = await request("/api/stt/remote/check", {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify(payload),
   });
   if (!response.ok) await toError(response);
   return response.json();

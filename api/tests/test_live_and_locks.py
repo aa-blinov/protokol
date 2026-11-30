@@ -48,7 +48,9 @@ def test_live_transcribe_mono(monkeypatch):
             assert len(samples) == 16000
             return "Привет, коллеги"
 
-    monkeypatch.setattr(api, "get_stt", lambda: FakeStt())
+    # The live route asks for the on-device engine by name (remote recognition
+    # deliberately does not apply to live captions), so that is what a test swaps.
+    monkeypatch.setattr(api, "get_local_stt", lambda: FakeStt())
     wav_bytes = _mono_wav(np.full(16000, 1000, dtype=np.int16))
 
     with TestClient(api.app) as client:
@@ -66,7 +68,9 @@ def test_live_transcribe_dual_channel(monkeypatch):
         def transcribe_samples(self, samples):
             return "Мой голос" if float(np.mean(samples)) > 0 else "Голос собеседника"
 
-    monkeypatch.setattr(api, "get_stt", lambda: FakeStt())
+    # The live route asks for the on-device engine by name (remote recognition
+    # deliberately does not apply to live captions), so that is what a test swaps.
+    monkeypatch.setattr(api, "get_local_stt", lambda: FakeStt())
     left = np.full(16000, 1200, dtype=np.int16)
     right = np.full(16000, -1200, dtype=np.int16)
     wav_bytes = _stereo_wav(left, right)
@@ -95,7 +99,9 @@ def test_live_transcribe_skips_silent_chunk(monkeypatch):
             called = True
             return ""
 
-    monkeypatch.setattr(api, "get_stt", lambda: FakeStt())
+    # The live route asks for the on-device engine by name (remote recognition
+    # deliberately does not apply to live captions), so that is what a test swaps.
+    monkeypatch.setattr(api, "get_local_stt", lambda: FakeStt())
     wav_bytes = _mono_wav(np.zeros(16000, dtype=np.int16))
 
     with TestClient(api.app) as client:

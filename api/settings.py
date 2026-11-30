@@ -248,6 +248,15 @@ RETENTION_ENV = "RETENTION_DAYS"
 MASK_PII_ENV = "MASK_PII"
 THEME_ENV = "UI_THEME"
 STT_MODEL_ENV = "STT_MODEL"
+# Remote recognition, the one path that sends the recording itself out. Kept under
+# its own names so that switching the engine never overwrites the on-device model
+# choice, and so a stray STT_MODEL from an old file cannot be read as a remote one.
+STT_ENGINE_ENV = "STT_ENGINE"
+STT_REMOTE_URL_ENV = "STT_REMOTE_BASE_URL"
+STT_REMOTE_KEY_ENV = "STT_REMOTE_API_KEY"
+STT_REMOTE_MODEL_ENV = "STT_REMOTE_MODEL"
+STT_REMOTE_LANGUAGE_ENV = "STT_REMOTE_LANGUAGE"
+STT_ENGINES = ("local", "remote")
 DICTATION_HOTKEY_ENV = "DICTATION_HOTKEY"
 DICTATION_PASTE_ENV = "DICTATION_AUTO_PASTE"
 DICTATION_MODE_ENV = "DICTATION_MODE"
@@ -515,6 +524,68 @@ def save_stt_model(model_id: str) -> None:
     kept.append(f"{STT_MODEL_ENV}={clean}")
     os.environ[STT_MODEL_ENV] = clean
     write_private(path, "\n".join(kept) + "\n")
+
+
+def current_stt_engine() -> str:
+    """`local` (on this Mac) or `remote` (an OpenAI-compatible service).
+
+    Anything unrecognised is `local`: a typo in a file must not start sending
+    recordings to a service nobody chose.
+    """
+    raw = (os.getenv(STT_ENGINE_ENV, "local") or "local").strip().lower()
+    return raw if raw in STT_ENGINES else "local"
+
+
+def save_stt_engine(engine: str) -> None:
+    clean = engine.strip().lower()
+    _save_env_value(STT_ENGINE_ENV, clean if clean in STT_ENGINES else "local")
+
+
+def current_stt_remote_url() -> str:
+    return (os.getenv(STT_REMOTE_URL_ENV, "") or "").strip()
+
+
+def current_stt_remote_key() -> str:
+    return (os.getenv(STT_REMOTE_KEY_ENV, "") or "").strip()
+
+
+def current_stt_remote_model() -> str:
+    return (os.getenv(STT_REMOTE_MODEL_ENV, "") or "").strip()
+
+
+def current_stt_remote_language() -> str:
+    """The language hint sent to the service; `ru` unless the file says otherwise.
+
+    Whisper-style models autodetect, and one misdetected minute costs the whole
+    transcript, so the language is named rather than guessed.
+    """
+    return (os.getenv(STT_REMOTE_LANGUAGE_ENV, "ru") or "").strip()
+
+
+def stt_remote_key_hint() -> str:
+    """First and last four characters, like the summary key's hint."""
+    key = current_stt_remote_key()
+    if not key:
+        return ""
+    if len(key) <= 10:
+        return "…"
+    return f"{key[:4]}…{key[-4:]}"
+
+
+def save_stt_remote(url: str, key: str, model: str, keep_key: bool = True) -> None:
+    """Store the service, its key and its model.
+
+    An empty key keeps the stored one, exactly like the summary key: the dialog
+    sends an empty field when only the model changed.
+    """
+    if url.strip():
+        _save_env_value(STT_REMOTE_URL_ENV, url.strip().rstrip("/"))
+    if model.strip():
+        _save_env_value(STT_REMOTE_MODEL_ENV, model.strip())
+    if key.strip():
+        _save_env_value(STT_REMOTE_KEY_ENV, key.strip())
+    elif not keep_key:
+        _save_env_value(STT_REMOTE_KEY_ENV, "")
 
 
 def current_theme() -> str:

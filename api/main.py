@@ -48,6 +48,7 @@ import numpy as np
 from dialogue import assign_words_to_turns, build_dialogue, words_to_turns
 from diarization import Diarizer
 from llm import DEFAULT_MODEL, PRESET_LABELS, LlmError, OpenRouterClient
+from remote_stt import RemoteStt, RemoteSttError
 import presets
 from masking import UnboundRequirement, bind_requirements, mask, unknown_tokens, unmask
 from ner import PiiNer
@@ -187,8 +188,22 @@ _ner: PiiNer | None = None
 _load_lock = Lock()
 
 
-def get_stt() -> Stt:
+def stt_engine() -> str:
+    """Which engine recognition uses right now: `local` or `remote`.
+
+    The policy wins over the file: an organisation that forbids sending recordings
+    out must not be overruled by a setting left behind by an older install.
+    """
+    if not config.POLICY.allow_remote_stt:
+        return "local"
+    return settings.current_stt_engine()
+
+
+def get_stt() -> Stt | RemoteStt:
+    """The engine files are transcribed with: on-device by default, remote on request."""
     global _stt
+    if stt_engine() == "remote":
+        return _remote_stt()
     if _stt is None:
         with _load_lock:
             if _stt is None:
@@ -207,6 +222,71 @@ def get_stt() -> Stt:
                         503, "Не найдена модель распознавания речи. Скачайте её в настройках."
                     ) from error
     return _stt
+
+
+def get_local_stt() -> Stt:
+    """The on-device engine, whatever the settings say.
+
+    Live captions during a recording go through this one: they are a stream of
+    two-second uploads, and sending those out would turn one choice about a file
+    into a continuous broadcast of the room.
+    """
+    if _stt is not None:
+        return _stt
+    previous = settings.current_stt_engine()
+    try:
+        if previous == "remote":
+            # Loading the local model must not consult the remote settings, and
+            # `get_stt` would answer with the remote client instead.
+            os.environ[settings.STT_ENGINE_ENV] = "local"
+        return get_stt()
+    finally:
+        if previous == "remote":
+            os.environ[settings.STT_ENGINE_ENV] = previous
+
+
+_remote: RemoteStt | None = None
+_remote_key: tuple[str, str, str] | None = None
+
+
+def _remote_stt() -> RemoteStt:
+    """One client per (address, model, key): switching settings makes a new one."""
+    global _remote, _remote_key
+    wanted = (
+        settings.current_stt_remote_url(),
+        settings.current_stt_remote_model(),
+        settings.current_stt_remote_key(),
+    )
+    if _remote is None or _remote_key != wanted:
+        with _load_lock:
+            if _remote is None or _remote_key != wanted:
+                try:
+                    _remote = RemoteStt(
+                        api_key=wanted[2],
+                        base_url=wanted[0],
+                        model=wanted[1],
+                        language=settings.current_stt_remote_language(),
+                    )
+                except ValueError as error:
+                    raise HTTPException(400, str(error)) from error
+                _remote_key = wanted
+    return _remote
+
+
+def _stt_engine_model() -> str:
+    """The model id in force for recognition, for the cache key and the screen."""
+    if stt_engine() == "remote":
+        return settings.current_stt_remote_model() or "remote"
+    return settings.current_stt_model()
+
+
+def _reset_stt() -> None:
+    """Forget the loaded engines, so the next request picks up the new settings."""
+    global _stt, _remote, _remote_key
+    with _load_lock:
+        _stt = None
+        _remote = None
+        _remote_key = None
 
 
 def get_ner() -> PiiNer:
@@ -392,6 +472,11 @@ def _settings_state() -> schemas.SettingsState:
         ui_language=settings.current_ui_language(),
         text_scale=settings.current_text_scale(),
         dictation_max_seconds=settings.current_dictation_max_seconds(),
+        stt_engine=stt_engine(),
+        stt_remote_url=settings.current_stt_remote_url(),
+        stt_remote_model=settings.current_stt_remote_model(),
+        stt_remote_has_key=bool(settings.current_stt_remote_key()),
+        stt_remote_key_hint=settings.stt_remote_key_hint(),
         policy=_policy_state(),
     )
 
@@ -403,6 +488,7 @@ def _policy_state() -> schemas.PolicyState:
         lock_settings=rules.lock_settings,
         base_url_locked=bool(rules.base_url),
         allow_export=rules.allow_export,
+        allow_remote_stt=rules.allow_remote_stt,
         retention_days=rules.retention_days,
         errors=list(rules.errors),
     )
@@ -713,6 +799,40 @@ def update_settings(request: schemas.SettingsUpdate) -> schemas.SettingsResult:
         settings.save_text_scale(request.text_scale)
     if request.dictation_max_seconds is not None:
         settings.save_dictation_max_seconds(request.dictation_max_seconds)
+    # Recognition. The key and the address are stored, not verified here: a
+    # transcription endpoint answers only to an upload, and checking it would mean
+    # sending a recording to a service the person has not switched on yet. The
+    # probe below does that on request, with a silent second of audio.
+    if request.stt_remote_url is not None or request.stt_remote_key is not None or request.stt_remote_model is not None:
+        settings.save_stt_remote(
+            request.stt_remote_url or "",
+            request.stt_remote_key or "",
+            request.stt_remote_model or "",
+        )
+    if request.stt_engine is not None:
+        engine = request.stt_engine.strip().lower()
+        if engine not in settings.STT_ENGINES:
+            raise HTTPException(400, "Движок распознавания: local или remote.")
+        if engine == "remote":
+            if not config.POLICY.allow_remote_stt:
+                raise HTTPException(
+                    403,
+                    "Организация запретила отправлять записи во внешний сервис распознавания.",
+                )
+            if not settings.current_stt_remote_url() or not settings.current_stt_remote_model():
+                raise HTTPException(
+                    400,
+                    "Для удалённого распознавания укажите адрес сервиса и модель.",
+                )
+            if not settings.current_stt_remote_key() and not llm.is_local_url(
+                settings.current_stt_remote_url()
+            ):
+                raise HTTPException(
+                    400,
+                    "Для удалённого распознавания нужен ключ сервиса.",
+                )
+        settings.save_stt_engine(engine)
+        _reset_stt()
     detail = "Сохранено" if not key else "Ключ проверен и сохранён"
     return schemas.SettingsResult(ok=True, detail=detail, settings=_settings_state())
 
@@ -1211,9 +1331,38 @@ def select_stt_model(payload: dict | None = None) -> dict:
     if model_id not in valid_ids:
         raise HTTPException(400, f"Неизвестная STT-модель: {model_id}")
     settings.save_stt_model(model_id)
-    with _load_lock:
-        _stt = None
+    _reset_stt()
     return {"ok": True, "active_stt": model_id}
+
+
+@app.post("/api/stt/remote/check")
+def check_remote_stt(payload: dict | None = None) -> dict:
+    """Ask the remote service what it can do, and prove the key works.
+
+    No recording is uploaded: an upload is what the person has not agreed to yet,
+    and a silent second would still be a recording of nothing. The models list is
+    the cheapest honest check a transcription API offers.
+    """
+    global _remote, _remote_key
+    data = payload or {}
+    url = str(data.get("url") or settings.current_stt_remote_url()).strip()
+    model = str(data.get("model") or settings.current_stt_remote_model()).strip()
+    key = str(data.get("key") or "").strip() or settings.current_stt_remote_key()
+    if not url:
+        raise HTTPException(400, "Укажите адрес сервиса распознавания.")
+    try:
+        client = RemoteStt(api_key=key, base_url=url, model=model or "probe")
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    try:
+        models = client.models()
+    except RemoteSttError as error:
+        return {"ok": False, "detail": str(error), "models": []}
+    return {
+        "ok": True,
+        "detail": f"Сервис ответил, моделей в каталоге: {len(models)}",
+        "models": models[:200],
+    }
 
 
 @app.post("/api/local-models/download")
@@ -1687,7 +1836,9 @@ async def transcribe_live_chunk(
     audio = await file.read()
     if not audio:
         return {"turns": []}
-    stt = get_stt()
+    # Live captions stay on this Mac even with remote recognition on: the recording
+    # of a meeting would otherwise stream out of the room second by second.
+    stt = get_local_stt()
     turns: list[dict[str, str]] = []
     try:
         if dual_channel:
@@ -1798,6 +1949,8 @@ def _analyse(
         dual_channel=dual_channel,
         diarize_mic=diarize_mic,
         mask_pii=masking_required(),
+        engine=stt_engine(),
+        engine_model=_stt_engine_model(),
     )
     _save_audio(key, suffix, audio)
     cached = analysis_cache.get(key)
@@ -1806,7 +1959,14 @@ def _analyse(
         return
 
     started = time.perf_counter()
-    yield ("transcribe", 5, "Транскрибация аудио", None)
+    yield (
+        "transcribe",
+        5,
+        "Распознавание на удалённом сервисе: запись уходит с этого компьютера"
+        if stt_engine() == "remote"
+        else "Транскрибация аудио",
+        None,
+    )
     stt = get_stt()
     timings: dict[str, float] = {}
     segments: list[schemas.SpeakerSegment] = []
@@ -1979,6 +2139,11 @@ def _analyse(
         "segments": [segment.model_dump() for segment in segments],
         "duration_sec": round(duration, 2),
         "timings": timings,
+        # Where the recording was recognised, and by what. The interface says it on
+        # the document: with remote recognition the audio itself left the machine,
+        # and a screen that keeps claiming nothing was sent would be a lie.
+        "stt_engine": stt_engine(),
+        "stt_model": _stt_engine_model(),
         "cached": False,
     }
     analysis_cache.put(key, payload)
@@ -2032,6 +2197,10 @@ async def analyse(
                 yield _analysis_line(stage, pct, message, payload)
         except HTTPException as error:
             yield _analysis_line("error", 100, str(error.detail))
+        except RemoteSttError as error:
+            # The service's own words, not "не удалось разобрать запись": the person
+            # has to know whether to check the key, the address or the size.
+            yield _analysis_line("error", 100, str(error))
         except ValueError as error:
             yield _analysis_line("error", 100, readable_audio_error(str(error)))
         except Exception as error:  # keep the stream well-formed for the UI

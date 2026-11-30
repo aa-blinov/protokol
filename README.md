@@ -1,6 +1,6 @@
 # Protokol
 
-Transcribe a meeting recording on your own machine, mask the personal data in the transcript, and send only the tokenized text to a language model. The reply comes back with the names restored locally, and the original recording never leaves the computer.
+Transcribe a meeting recording on your own machine, mask the personal data in the transcript, and send only the tokenized text to a language model. The reply comes back with the names restored locally, and the original recording never leaves the computer — unless you switch recognition to a remote service, which says what that means before it does it.
 
 ![The finished result: a transcript with highlighted entities, the masked text and the model reply](docs/screenshots/app-results.png)
 

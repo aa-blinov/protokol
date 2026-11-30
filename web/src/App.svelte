@@ -2592,6 +2592,14 @@
                   <span class="text-line" aria-hidden="true">/</span>
                   <span>{docSpeakers} {tn(docSpeakers, ["спикер", "спикера", "спикеров"], ["speaker", "speakers"])}</span>
                 {/if}
+                {#if currentAnalysis.stt_engine === "remote"}
+                  <span class="text-line" aria-hidden="true">/</span>
+                  <!-- The recording left the machine to become this text. Stated on
+                       the document itself, not only on the screen that once asked. -->
+                  <span class="text-danger" title={t('Аудио распознано в удалённом сервисе, до обезличивания')}>
+                    {t('распознано вне компьютера')}{currentAnalysis.stt_model ? `: ${currentAnalysis.stt_model}` : ""}
+                  </span>
+                {/if}
               </p>
               {#if folders.length > 0}
                 <div class="no-print w-36">

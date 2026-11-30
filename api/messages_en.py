@@ -35,6 +35,27 @@ MESSAGES: dict[str, str] = {
     "Маскирование персональных данных": "Masking personal data",
     "Расшифровка уже готова": "The transcript is already done",
     "Распознавание: {title}": "Transcribing: {title}",
+    # Remote recognition: the one stage whose message has to be believed.
+    "Распознавание на удалённом сервисе: запись уходит с этого компьютера": (
+        "Recognising at a remote service: the recording is leaving this computer"
+    ),
+    "Сервис распознавания не ответил: {error}": "The recognition service did not answer: {error}",
+    "Сервис распознавания ответил не JSON.": "The recognition service answered with something that is not JSON",
+    "Сервис распознавания ответил не тем, что ожидалось.": "The recognition service answered with an unexpected body",
+    "Сервис распознавания не ответил вовремя. Запрос мог быть принят и оплачен — проверьте баланс сервиса, прежде чем повторять. ({error})": (
+        "The recognition service did not answer in time. The request may have been accepted and billed — check the service balance before retrying. ({error})"
+    ),
+    "Не указана модель распознавания для удалённого сервиса.": "Remote recognition needs a model",
+    "Не указан ключ удалённого сервиса распознавания.": "Remote recognition needs a service key",
+    "Укажите адрес сервиса распознавания.": "Give the address of the recognition service",
+    "Движок распознавания: local или remote.": "Recognition engine must be local or remote",
+    "Организация запретила отправлять записи во внешний сервис распознавания.": (
+        "The organisation forbids sending recordings to an external recognition service"
+    ),
+    "Для удалённого распознавания укажите адрес сервиса и модель.": (
+        "Remote recognition needs a service address and a model"
+    ),
+    "Для удалённого распознавания нужен ключ сервиса.": "Remote recognition needs a service key",
     "Распознавание ({title}): фрагмент {number} из {len}": (
         "Transcribing ({title}): part {number} of {len}"
     ),

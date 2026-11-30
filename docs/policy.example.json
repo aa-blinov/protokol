@@ -4,6 +4,7 @@
   "retention_days": 30,
   "allow_export": false,
   "allow_model_download": false,
+  "allow_remote_stt": false,
   "zdr": true,
   "data_collection": "deny"
 }

@@ -54,6 +54,8 @@ def key_for(
     dual_channel: bool = False,
     diarize_mic: bool = False,
     mask_pii: bool = True,
+    engine: str = "",
+    engine_model: str = "",
 ) -> str:
     """Digest of the recording, the format, the ASR model, the speaker models, the participant count and the version.
 
@@ -77,8 +79,12 @@ def key_for(
     # The model that will actually run, not the directory the build was made with:
     # after a switch in the settings the same audio has to be transcribed again.
     model = settings.current_stt_model() or str(config.GIGAAM_DIR)
+    # The engine is part of the key too. Two engines over the same bytes produce
+    # different words, and a recording recognised locally once must be recognised
+    # again after the switch instead of being served the other engine's text.
+    where = f"|e{engine or 'local'}:{engine_model or model}"
     digest.update(
-        f"|{suffix}|{model}|diar{installed}|spk{named}{dual}{dmic}{pii}"
+        f"|{suffix}|{model}{where}|diar{installed}|spk{named}{dual}{dmic}{pii}"
         f"|v{PIPELINE_VERSION}|m{MASKING_VERSION}".encode()
     )
     return digest.hexdigest()[:24]

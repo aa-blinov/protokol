@@ -38,6 +38,7 @@ KNOWN_KEYS = frozenset(
         "zdr",
         "data_collection",
         "mask_pii",
+        "allow_remote_stt",
     }
 )
 MAX_RETENTION_DAYS = 3650
@@ -54,6 +55,10 @@ class Policy:
     allow_export: bool = True
     # Off for a closed network: the models are then copied into the folder by hand.
     allow_model_download: bool = True
+    # False keeps recognition on this Mac. Remote recognition is the only path
+    # that sends the recording itself to a third party, so a closed organisation
+    # has to be able to forbid it centrally, not per install.
+    allow_remote_stt: bool = True
     zdr: bool | None = None
     data_collection: str | None = None
     # True forces masking on and does not let the switch turn it off: without it a
@@ -90,6 +95,7 @@ def load(file: Path | None = None) -> Policy:
         "zdr": _check_bool,
         "data_collection": _check_collection,
         "mask_pii": _check_bool,
+        "allow_remote_stt": _check_bool,
     }
     for name, check in checks.items():
         if name not in data:

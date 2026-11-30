@@ -22,6 +22,7 @@
     probeLocalLlm,
     saveS3,
     previewPreset,
+    checkRemoteStt,
     saveSettings,
     saveSettingsPatch,
     startLocalLlmRunner,
@@ -57,6 +58,7 @@
   // thousand pixel form into a place where the key field is one click away.
   const SECTIONS: Array<{ id: string; label: string }> = [
     { id: "settings-model", label: t('Подключение к модели (необязательно)') },
+    { id: "settings-stt", label: t('Распознавание речи') },
     { id: "settings-summary", label: t('Выжимка') },
     { id: "settings-ner", label: t('Защита данных (NER)') },
     { id: "settings-storage", label: t('Хранение записей') },
@@ -137,6 +139,19 @@
   // built again, so the choice is saved on the spot and the window reloads.
   let uiLanguage = initialState?.ui_language ?? "system";
   let languageError = "";
+
+  // Recognition. The one switch in this dialog whose cost is not money: with
+  // `remote` the recording, names and all, leaves the machine before any masking,
+  // because masking works on the text this step produces. It stays off until the
+  // person turns it on and says yes to the sentence above it.
+  let sttEngine: "local" | "remote" = initialState?.stt_engine === "remote" ? "remote" : "local";
+  let sttUrl = initialState?.stt_remote_url ?? "";
+  let sttModel = initialState?.stt_remote_model ?? "";
+  let sttKey = "";
+  let sttKeyHint = initialState?.stt_remote_key_hint ?? "";
+  let sttBusy = false;
+  let sttStatus = "";
+  let sttError = "";
 
   // The focuses are their own list: the settings dialog only carries key and label,
   // while an edit needs the body. Reloaded after every change so the radio list and
@@ -458,6 +473,60 @@
       error = e instanceof Error ? e.message : String(e);
     } finally {
       saving = false;
+    }
+  }
+
+  /** Save the recognition engine and, when it is remote, where it sends.
+   *
+   *  Separate from the main Save on purpose: this is the one change that alters
+   *  what leaves the machine, and a person should be able to make it and see the
+   *  answer without touching the summary key in the same breath.
+   */
+  async function saveRecognition() {
+    sttBusy = true;
+    sttError = "";
+    sttStatus = "";
+    try {
+      const res = await saveSettingsPatch({
+        stt_engine: sttEngine,
+        stt_remote_url: sttUrl.trim(),
+        stt_remote_model: sttModel.trim(),
+        stt_remote_key: sttKey.trim(),
+      });
+      state = res.settings;
+      sttKey = "";
+      sttKeyHint = res.settings.stt_remote_key_hint ?? "";
+      sttEngine = res.settings.stt_engine === "remote" ? "remote" : "local";
+      sttStatus = res.detail || t('Распознавание сохранено');
+      onSaved(res.settings);
+    } catch (e) {
+      sttError = e instanceof Error ? e.message : String(e);
+    } finally {
+      sttBusy = false;
+    }
+  }
+
+  async function probeRecognition() {
+    sttBusy = true;
+    sttError = "";
+    sttStatus = "";
+    try {
+      const res = await checkRemoteStt({
+        url: sttUrl.trim(),
+        key: sttKey.trim(),
+        model: sttModel.trim(),
+      });
+      if (res.ok) {
+        sttStatus = res.models.length
+          ? t('Сервис ответил. Модели: {models}', { models: res.models.slice(0, 6).join(", ") })
+          : res.detail;
+      } else {
+        sttError = res.detail;
+      }
+    } catch (e) {
+      sttError = e instanceof Error ? e.message : String(e);
+    } finally {
+      sttBusy = false;
     }
   }
 
@@ -789,6 +858,110 @@
               {/if}
             </div>
           {/if}
+        </div>
+      </Section>
+
+      <Separator />
+
+      <Section spacing="sm" id="settings-stt">
+        <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Распознавание речи')}</h3>
+        <div class="space-y-4">
+          <RadioGroup
+            label={t('Где распознавать запись')}
+            name="stt-engine"
+            orientation="horizontal"
+            options={[
+              { value: "local", label: t('На этом Mac') },
+              { value: "remote", label: t('Удалённый сервис') },
+            ]}
+            value={sttEngine}
+            disabled={sttBusy || locked || state?.policy?.allow_remote_stt === false}
+            on:change={(e) => {
+              sttEngine = e.detail;
+              sttError = "";
+              sttStatus = "";
+            }}
+          />
+
+          {#if state?.policy?.allow_remote_stt === false}
+            <p class="text-xs text-ink-soft">
+              {t('Организация запретила удалённое распознавание: запись остаётся на этом компьютере.')}
+            </p>
+          {/if}
+
+          {#if sttEngine === "local"}
+            <p class="text-xs text-ink-soft">
+              {t('GigaAM v3 работает на процессоре этого компьютера. Запись не покидает устройство, и расшифровка доступна без интернета.')}
+            </p>
+          {:else}
+            <Notice tone="warning" title={t('Запись уйдёт из компьютера')}>
+              <p class="text-xs">
+                {t('Удалённое распознавание отправляет саму запись — с именами, номерами и всем, что в ней сказано, — в сервис. Обезличивание работает по тексту, то есть уже после этого шага. Если сервис хранит запросы, он хранит и разговор.')}
+              </p>
+            </Notice>
+
+            <div class="grid gap-4 sm:grid-cols-2">
+              <TextField
+                label={t('Адрес сервиса')}
+                bind:value={sttUrl}
+                placeholder="https://api.openai.com/v1"
+                disabled={sttBusy}
+              />
+              <TextField
+                label={t('Модель распознавания')}
+                bind:value={sttModel}
+                placeholder="whisper-1"
+                disabled={sttBusy}
+              />
+            </div>
+            <TextField
+              label={t('Ключ сервиса')}
+              type="password"
+              bind:value={sttKey}
+              placeholder={sttKeyHint ? t('Сохранён ({hint})', { hint: sttKeyHint }) : "sk-..."}
+              disabled={sttBusy}
+              hint={t('Пустое поле оставляет сохранённый ключ. Ключ хранится на этом компьютере и обратно в браузер не возвращается.')}
+            />
+            <div class="flex flex-wrap items-center gap-3">
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={sttBusy || !sttUrl.trim()}
+                loading={sttBusy}
+                on:click={() => void probeRecognition()}
+              >
+                {t('Проверить сервис')}
+              </Button>
+              <p class="text-xs text-ink-faint">
+                {t('Проверка спрашивает каталог моделей и не отправляет запись.')}
+              </p>
+            </div>
+            <p class="text-xs text-ink-soft">
+              {t('Живые субтитры во время записи остаются на этом Mac даже при удалённом распознавании: они уходят кусками по паре секунд, и поток из комнаты наружу — не то же самое, что один файл.')}
+            </p>
+          {/if}
+
+          {#if sttError}
+            <Notice tone="danger" title={t('Не получилось')}>{sttError}</Notice>
+          {/if}
+          {#if sttStatus}
+            <Notice tone="success" title={sttStatus} />
+          {/if}
+
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <p class="text-xs text-ink-faint">
+              {t('Локальные модели распознавания — в разделе «Модели на этом Mac».')}
+            </p>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={sttBusy || locked}
+              loading={sttBusy}
+              on:click={() => void saveRecognition()}
+            >
+              {t('Сохранить распознавание')}
+            </Button>
+          </div>
         </div>
       </Section>
 

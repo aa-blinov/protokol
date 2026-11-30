@@ -28,6 +28,7 @@ Python 3.11 or newer, Node 18 or newer. Always work inside a venv: pip refuses t
 | --- | --- |
 | `api/main.py` | The FastAPI app and every route. Mounts the built interface at the root, last, so the API routes win. |
 | `api/stt.py` | Audio decoding and speech recognition. Knows about the model, nothing about masking. |
+| `api/remote_stt.py` | The same interface over an OpenAI-compatible `/audio/transcriptions`. The only path that sends the recording itself out; off unless the settings say `remote`. |
 | `api/diarization.py` | Speaker turns: segmentation, embeddings, clustering. |
 | `api/ner.py` | The PII model and the windowing it runs in. |
 | `api/rules.py` | The deterministic recognizers for identifiers. |
@@ -55,6 +56,13 @@ Python 3.11 or newer, Node 18 or newer. Always work inside a venv: pip refuses t
 
 - **The `e2e` head of GigaAM is a privacy requirement.** `api/stt.py` loads `gigaam-v3-e2e-rnnt`. The plain head writes dictated digits as words, the PII model does not read "восемь девятьсот..." as a phone number, and the number reaches the provider unmasked. Do not switch the head for a quality reason.
 - **Bump `analysis_cache.PIPELINE_VERSION` when the transcript changes.** The cache digest covers the audio bytes, the file suffix, the model directory, whether the speaker models are installed, and that version, and nothing else. A change in recognition or diarization that does not bump it returns the old transcript for the same audio.
+- **Remote recognition is the one thing that puts the recording on the wire.** `STT_ENGINE=remote`
+  uploads the audio *before* masking — masking works on text, and this step produces the text —
+  so the switch lives in a section that says so, the review screen repeats it, and the document
+  carries «распознано вне компьютера». Live captions go through `get_local_stt` on purpose: a
+  stream of two-second pieces out of the room is not the same decision as one file. `allow_remote_stt`
+  in the policy file beats the setting, and `analysis_cache.key_for` includes the engine and its
+  model: without that, switching engines serves the other engine's transcript for the same audio.
 - **A cancelled request is not a broken connection.** `api.request` wraps `fetch` and turns
   every throw into «Связь с внутренним сервисом прервалась», which is right for a dead
   sidecar and wrong for an `AbortError`. `isCancelled` rethrows the abort before that

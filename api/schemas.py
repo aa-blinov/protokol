@@ -101,6 +101,9 @@ class PolicyState(BaseModel):
     managed: bool = Field(default=False, description="A policy file is present")
     lock_settings: bool = Field(default=False, description="No setting can be changed in the app")
     base_url_locked: bool = Field(default=False, description="The service address is fixed")
+    allow_remote_stt: bool = Field(
+        default=True, description="False keeps recognition on this Mac; the policy forbids remote"
+    )
     allow_export: bool = Field(default=True, description="The .txt export, copy and print are offered")
     retention_days: int | None = Field(default=None, description="History is kept this many days")
     errors: list[str] = Field(default_factory=list, description="Problems in the policy file, reported and skipped")
@@ -150,6 +153,15 @@ class SettingsState(BaseModel):
     start_at_login: bool = Field(default=False, description="Launch app at login")
     ui_language: str = Field(default="system", description="Interface language: system, ru or en")
     text_scale: float = Field(default=1.0, description="Interface scale, 1.0 is the design baseline")
+    # Recognition. `local` keeps the recording on this Mac; `remote` sends it, in
+    # the clear, to an OpenAI-compatible service -- the one setting in the product
+    # whose cost is privacy rather than money, which is why the interface states it
+    # in words before it can be switched on.
+    stt_engine: str = Field(default="local", description="Recognition: local (on this Mac) or remote")
+    stt_remote_url: str = Field(default="", description="Base URL of the remote transcription service")
+    stt_remote_model: str = Field(default="", description="Model id at that service, e.g. whisper-1")
+    stt_remote_has_key: bool = Field(default=False, description="Whether a remote key is stored")
+    stt_remote_key_hint: str = Field(default="", description="Masked remote key, e.g. sk-a…3709a")
     dictation_max_seconds: int = Field(default=300, description="A dictation stops itself after this long; 0 is no limit")
     policy: PolicyState = Field(default_factory=PolicyState, description="What the organisation fixed")
 
@@ -190,6 +202,10 @@ class SettingsUpdate(BaseModel):
     ui_language: str | None = Field(default=None, description="Interface language: system, ru or en")
     text_scale: float | None = Field(default=None, ge=0.85, le=1.75, description="Interface scale, 1.0 is the design baseline")
     dictation_max_seconds: int | None = Field(default=None, ge=0, le=3600, description="A dictation stops itself after this long; 0 is no limit")
+    stt_engine: str | None = Field(default=None, description="Recognition: local (on this Mac) or remote")
+    stt_remote_url: str | None = Field(default=None, description="Base URL of the remote transcription service")
+    stt_remote_key: str | None = Field(default=None, description="Key for that service; empty keeps the stored one")
+    stt_remote_model: str | None = Field(default=None, description="Model id at that service")
 
 
 class PresetItem(BaseModel):
@@ -252,6 +268,11 @@ class AnalysisResult(BaseModel):
     duration_sec: float
     timings: dict[str, float] = Field(default_factory=dict)
     cached: bool = Field(default=False, description="True when the transcript was reused from a previous run")
+    # Where the recording was recognised. `remote` means the audio itself left the
+    # machine before any masking -- the interface says so on the document, because
+    # a screen that claims otherwise would be the one lie this product cannot tell.
+    stt_engine: str = Field(default="local", description="Recognition engine: local or remote")
+    stt_model: str = Field(default="", description="Model id that recognised the recording")
 
 
 class AnalysisProgress(BaseModel):
