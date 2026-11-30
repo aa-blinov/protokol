@@ -87,18 +87,18 @@
       <div class="compare">
         <div>
           <h3>In the app</h3>
-          <p>&laquo;Здравствуйте. Я <strong>Иван Петров</strong> из казначейства, прямой номер <strong>+7 916 555-01-02</strong>.&raquo;</p>
+          <p>&laquo;Здравствуйте, <strong>Иван Петров</strong>? Меня зовут <strong>Ольга Смирнова</strong>, казначейство.&raquo;</p>
         </div>
         <span class="compare-arrow" aria-hidden="true">&rarr;</span>
         <div>
           <h3>In the request to the model</h3>
-          <p>&laquo;Здравствуйте. Я <code>[PERSON_1]</code> из казначейства, прямой номер <code>[PHONE_1]</code>.&raquo;</p>
+          <p>&laquo;Здравствуйте, <code>[PERSON_1]</code>? Меня зовут <code>[PERSON_2]</code>, казначейство.&raquo;</p>
         </div>
       </div>
 
       <figure class="shot reveal">
-        <img src="screenshots/app-review.png" width="1280" height="904" loading="lazy" alt="The review screen. Under the heading what will go to the model, the masked text carries the tokens [PERSON_1], [PHONE_1], [PHONE_2], [PHONE_3] and [ADDRESS_1].">
-        <figcaption>The review screen. Everything the provider will see, before the request.</figcaption>
+        <img src="screenshots/app-review.png" width="2560" height="1800" loading="lazy" alt="The transcript with the personal data highlighted, and below it the masked text of the same recording, where a name is [PERSON_1] and the phone number is [PHONE_1].">
+        <figcaption>The same recording twice: what stays on the computer, and the masked text that leaves it.</figcaption>
       </figure>
 
       <p>A person is one token whatever the case. &laquo;Ольга Николаевна&raquo;, &laquo;Ольги Николаевны Смирновой&raquo; and &laquo;Ольге Николаевне&raquo; all become <code>[PERSON_1]</code>, and the reply is restored with the case the model asks for.</p>

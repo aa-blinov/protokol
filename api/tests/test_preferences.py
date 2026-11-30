@@ -81,3 +81,14 @@ def test_resources_report_this_machine(client):
     assert body["cores"] >= 1
     assert 0 <= body["busy_percent"] <= 100
     assert body["rss_mb"] > 0
+
+
+def test_the_version_reported_without_a_shell_matches_the_packages():
+    """The bundle sets it; a checkout and the Docker images read it. It must not lag."""
+    import json
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    for package in ("web/package.json", "desktop/package.json"):
+        version = json.loads((root / package).read_text(encoding="utf-8"))["version"]
+        assert version == api.APP_VERSION_FALLBACK, package

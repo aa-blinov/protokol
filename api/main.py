@@ -830,7 +830,7 @@ def _parse_semver(tag: str) -> tuple[int, ...]:
 @app.get("/api/app/update")
 def check_app_update() -> dict:
     """Check GitHub Releases for a newer version of Протокол."""
-    current = (os.getenv("PROTOKOL_VERSION") or "0.4.1").strip()
+    current = app_version()
     try:
         resp = httpx.get(
             "https://api.github.com/repos/aa-blinov/protokol/releases/latest",
@@ -1578,6 +1578,25 @@ def install_license(request: schemas.LicenceActivate) -> dict:
         return licensing.activate(request.text)
     except licensing.LicenceError as error:
         raise HTTPException(400, str(error)) from error
+
+
+#: The number in `web/package.json` when this file was last released with it. The shell
+#: sets `PROTOKOL_VERSION` in the bundle and the file beside it is read in a checkout, so
+#: this is the last resort -- and a test keeps it equal to the packages, because a version
+#: that lags behind makes the update banner lie about what is installed.
+APP_VERSION_FALLBACK = "1.0.1"
+
+
+def app_version() -> str:
+    """The version this process reports, from the shell, the checkout or the constant."""
+    raw = (os.getenv("PROTOKOL_VERSION") or "").strip()
+    if raw:
+        return raw
+    try:
+        package = Path(__file__).resolve().parents[1] / "web" / "package.json"
+        return str(json.loads(package.read_text(encoding="utf-8"))["version"]).strip()
+    except (OSError, ValueError, KeyError):
+        return APP_VERSION_FALLBACK
 
 
 def readable_audio_error(message: str) -> str:

@@ -18,18 +18,33 @@ const demo = JSON.parse(readFileSync(path.join(here, 'demo/sessions.json'), 'utf
 const desktop = { viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2, locale: 'ru-RU' };
 const phone = { viewport: { width: 480, height: 900 }, deviceScaleFactor: 2, locale: 'ru-RU' };
 const session = 'казначейство.wav';
+// The row shows the name without the suffix; the file name is only in a data attribute.
+const title = session.replace(/\.(wav|mp3|m4a|ogg|flac|mp4|webm)$/i, '');
 
 async function capture(browser, base) {
   const save = (page, name, options = {}) => page.screenshot({ path: path.join(out, name), ...options });
+  // No reload between shots: the app opens on «Главная» and the list lives behind
+  // «История», and the row carries the file name in a data attribute because the title
+  // on screen has the suffix stripped.
   const open = async (page) => {
-    await page.goto(`${base}/`, { waitUntil: 'networkidle' });
-    await page.locator('li button', { hasText: session }).first().click();
-    await page.getByText('Кредитная линия', { exact: false }).first().waitFor();
+    const row = page.locator('li', { hasText: title }).first();
+    if ((await row.count()) === 0) {
+      await page.locator('nav[aria-label="Разделы"] button', { hasText: 'История' }).first().click();
+      await page.waitForTimeout(600);
+    }
+    // The row is wrapped in a context menu, so a click on the row itself opens the menu.
+    // The title is the control that opens the document.
+    await row.getByText(title, { exact: false }).first().click();
+    await page.getByText(/кредитн/i).first().waitFor();
+    await page.waitForTimeout(400);
   };
   const setTheme = async (page, dark) => {
-    const isDark = await page.evaluate(() => document.documentElement.classList.contains('dark'));
-    if (isDark !== dark) await page.locator('button[aria-label="Тёмная тема"], button[aria-label="Светлая тема"]').first().click();
-    await page.waitForTimeout(200);
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const isDark = await page.evaluate(() => document.documentElement.classList.contains('dark'));
+      if (isDark === dark) return;
+      await page.locator('button[aria-label^="Тема:"]').first().click();
+      await page.waitForTimeout(250);
+    }
   };
   const openSettings = async (page) => {
     await page.evaluate(() => window.scrollTo(0, 0));
@@ -50,6 +65,14 @@ async function capture(browser, base) {
   await page.goto(`${base}/`, { waitUntil: 'networkidle' });
   await save(page, 'app-empty.png');
 
+  // The first screen a new profile shows is the onboarding; the rest of the shots are
+  // of the app behind it.
+  const skip = page.getByRole('button', { name: /пропустить/i }).first();
+  if ((await skip.count()) > 0) {
+    await skip.click();
+    await page.waitForTimeout(400);
+  }
+
   const put = await fetch(`${base}/api/sessions`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
@@ -57,18 +80,23 @@ async function capture(browser, base) {
   });
   if (!put.ok) throw new Error(`демо-история не записалась: ${put.status}`);
 
+  // The history is read once at start and the app does not poll, so the page has to be
+  // loaded again before the invented meeting is in the list.
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForTimeout(400);
+
   // Light theme: document, transcript, search, settings, history
   await open(page);
   await save(page, 'app-results.png');
 
-  await page.getByText('Здравствуйте. Я Иван', { exact: false }).first()
+  await page.getByText(/^Здравствуйте/i).first()
     .evaluate((element) => element.scrollIntoView({ block: 'center' }));
   await page.waitForTimeout(200);
   await save(page, 'app-diarization.png');
 
   await page.evaluate(() => window.scrollTo(0, 0));
   const search = page.locator('input[aria-label="Поиск по расшифровке"]');
-  await search.fill('казначейства');
+  await search.fill('график');
   await page.waitForTimeout(300);
   await save(page, 'app-search.png');
   await search.fill('');
@@ -76,9 +104,27 @@ async function capture(browser, base) {
   await openSettings(page);
   await save(page, 'app-settings.png', { fullPage: true });
 
+  // What the provider receives: the masked text with its tokens. The section is folded
+  // until it is asked for, so the shot opens it first.
   await open(page);
-  await page.getByRole('button', { name: `Переименовать запись ${session}` }).click();
-  await page.waitForTimeout(200);
+  const maskedHeading = page.getByText(/Что уходит в модель|Что уйдёт в модель|Обезличенный текст/).first();
+  if ((await maskedHeading.count()) > 0) {
+    await maskedHeading.click();
+    await page.waitForTimeout(400);
+    // The heading sits at the fold; the tokens themselves are what the picture is for.
+    await page.getByText('[PERSON_1]').first().scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    await save(page, 'app-review.png');
+  }
+
+  await open(page);
+  await page.locator('nav[aria-label="Разделы"] button', { hasText: 'История' }).first().click();
+  await page.waitForTimeout(600);
+  await page.locator('li', { hasText: title }).first().click({ button: 'right', position: { x: 8, y: 8 } });
+  await page.waitForTimeout(300);
+  const rename = page.getByText('Переименовать', { exact: true }).first();
+  if ((await rename.count()) > 0) await rename.click();
+  await page.waitForTimeout(400);
   await save(page, 'app-history.png');
 
   // Dark theme: document and settings

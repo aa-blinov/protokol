@@ -2,7 +2,7 @@
 
 The images referenced from the README and from the landing page.
 
-Nine of the ten files are taken from the current build by one script:
+Every file here is taken from the current build by one script:
 
 ```bash
 cd web && npm run shots
@@ -17,25 +17,20 @@ scale factor of 2, and the phone viewport is 480 by 900 at the same scale.
 
 | File | What it shows |
 | --- | --- |
-| `app-empty.png` | The empty state on the desktop: the app bar, the history rail with the search field, and the dashed target that explains what will happen to the recording. |
-| `app-empty-mobile.png` | The same empty state at 480 pixels wide, where the rail has fallen under the document and the page has no horizontal scroll. |
+| `app-empty.png` | The first screen of a new profile: the onboarding, step 1 of 3, which explains the two ways of working — a hotkey for quick dictation, and recordings for meetings. |
+| `app-empty-mobile.png` | The same screen at 480 pixels wide, where the cards stack and the page has no horizontal scroll. |
 | `app-results.png` | The finished document: the summary with its mode chips, the cost of the call, the transcript with the speaker rail and the masked entities in their chips. |
 | `app-diarization.png` | The transcript scrolled to the second speaker, with the turn label, the timecode and the entity chips in the running text. |
-| `app-search.png` | The search field above the transcript filled with "казначейства", with the matches in amber. |
+| `app-search.png` | The search field above the transcript filled with «график», with the matches in amber. |
 | `app-settings.png` | The settings panel in the left rail, in place of the document, at the full page height. |
 | `app-history.png` | The history row in rename mode: the name has become an input, with the focus ring on it. |
 | `app-dark-results.png` | The same document in the dark theme. |
 | `app-dark-settings.png` | The settings panel in the dark theme, at the full page height. |
 
-The tenth file, `app-review.png`, shows the screen between the transcript
-and the request to the provider: the status band that says nothing has been
-sent yet, the whole masked text in the chips, the three focus modes and the
-call to action. It is a picture of an earlier build, from the time when the
-accent was still the indigo of the shadcn default and the demo recording
-was called "pii-demo.wav", and no script in the repository produces it any
-more. It is kept because it is the only picture of the pre-send screen, and
-it is not referenced from the README.
+| `app-review.png` | The same recording in two forms: the transcript with the personal data highlighted, and below it the masked text that leaves the machine, where a name is `[PERSON_1]` and the phone number is `[PHONE_1]`. |
 
-Every name, phone number, passport and address in the pictures is
-invented. The meeting in them does not exist, and the people in it are not
-people.
+The invented history the script writes through the API is
+`web/e2e/demo/sessions.json`: one meeting about a credit line, with two
+speakers, three tokens and two ready summaries. Every name, phone number and
+amount in it is invented. The meeting does not exist, and the people in it are
+not people.
