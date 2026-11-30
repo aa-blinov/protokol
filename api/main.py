@@ -1787,7 +1787,7 @@ def install_license(request: schemas.LicenceActivate) -> dict:
 #: sets `PROTOKOL_VERSION` in the bundle and the file beside it is read in a checkout, so
 #: this is the last resort -- and a test keeps it equal to the packages, because a version
 #: that lags behind makes the update banner lie about what is installed.
-APP_VERSION_FALLBACK = "1.1.0"
+APP_VERSION_FALLBACK = "1.2.0"
 
 
 def app_version() -> str:

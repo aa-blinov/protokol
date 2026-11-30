@@ -11,7 +11,7 @@ All notable changes to protokol. Versions are ordered newest first.
   works on the code next.
 -->
 
-## [Unreleased]
+## [1.2.0] - 2026-11-30
 
 ### Added
 
