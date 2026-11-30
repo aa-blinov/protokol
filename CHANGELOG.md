@@ -55,6 +55,17 @@ All notable changes to protokol. Versions are ordered newest first.
 
 ### Changed
 
+- **Settings save themselves; there is no save button.** A button at the bottom of a
+  two-thousand-pixel page asks the person to remember a step they cannot see, and it sat
+  after four sections that were not even inside the form. Now changing a field sends it:
+  text fields when focus leaves, switches and lists at once, with «Сохраняем…»,
+  «Сохранено» or the reason in the rail. The sections that write somewhere else — S3, the
+  model catalogue, the licence file — keep their own buttons.
+- **A recognition service without a key says so instead of doing nothing.** The server
+  refuses to switch recognition to a remote service until a key exists, which was one
+  sentence in a dialog while someone pressed Save. With autosave that refusal would look
+  like a switch that snaps back: the address and the model are saved, the engine stays
+  local, and the section says what is missing until the key arrives.
 - **Settings are a rail and a page, not one long form.** Eleven sections in a single
   column meant every setting was behind a scroll past the seven before it, and the
   paragraph of links at the top stopped being a map three screens down. The section
@@ -64,6 +75,9 @@ All notable changes to protokol. Versions are ordered newest first.
   the last four sections — S3, models, diagnostics and the licence — were outside the
   form entirely and the bar looked like it belonged to whatever sat under it. Every
   section is inside the form and the bar is last.
+- **The rail lists only the sections the page has.** «Лицензия» was in the list while its
+  block renders only when licensing is on, which is off in the build by default: a rail
+  entry that jumps nowhere is worse than no entry.
 - **A long wait can be stopped.** Analysing a recording, writing a summary and asking a
   question all show a cancel button now, plus the seconds already spent; `api.ts` takes an
   `AbortSignal` and `isCancelled` keeps a cancellation from being reported as a broken

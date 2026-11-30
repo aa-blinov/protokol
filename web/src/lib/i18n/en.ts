@@ -205,7 +205,7 @@ export const EN: Record<string, string> = {
   "Чтобы диктовка работала сразу после включения Mac, включите автозапуск.": "Turn on launch at login so dictation works right after you start your Mac.",
   "Срок хранения в днях (0 — бессрочно)": "Keep recordings for this many days (0 — forever)",
   "Ссылка на календарь (.ics / webcal)": "Calendar link (.ics / webcal)",
-  "Сохраняется той же кнопкой «Сохранить настройки», что и остальное на странице.": "Saved by the same “Save settings” button as the rest of the page.",
+  "Сохраняется той же кнопкой «Сохранить настройки», что и остальное на странице.": "This section has its own button: it writes to your storage, not to the settings.",
   "Блок для": "Block for",
 
   // Dictation history.
@@ -347,8 +347,8 @@ export const EN: Record<string, string> = {
   "Показывает ближайшие созвоны на Главной и подтягивает имена участников. Без ссылки на Mac читает Apple Calendar.": "Shows the next calls on Home and fills in the participants’ names. Without a link, on a Mac it reads Apple Calendar.",
   "Системная следует оформлению macOS. Выбор применяется сразу.": "System follows the macOS appearance. The choice applies at once.",
   "Чтобы быстрая диктовка по горячей клавише всегда работала в фоне.": "So that quick dictation by shortcut always works in the background.",
-  "Обычный размер. Выбор применяется сразу и сохраняется с остальными настройками.": "The normal size. The choice applies at once and is saved with the rest of the settings.",
-  "{percent}% от обычного. Применяется сразу, сохраняется кнопкой «Сохранить настройки».": "{percent}% of normal. Applies at once and is saved by the “Save settings” button.",
+  "Обычный размер. Выбор применяется сразу и сохраняется с остальными настройками.": "Normal size. The choice applies and is saved at once.",
+  "{percent}% от обычного. Применяется сразу, сохраняется кнопкой «Сохранить настройки».": "{percent}% of normal. Applies and is saved at once.",
   "По умолчанию MCP работает только на чтение": "MCP works read only by default",
   "Подключение к агентам (Claude, Codex, Cursor, OpenCode, AGY и др.) — в разделе «Справка».": "Connecting it to agents (Claude, Codex, Cursor, OpenCode, AGY and others) is covered in “Help”.",
   "Сохраняем…": "Saving…",
@@ -693,6 +693,12 @@ export const EN: Record<string, string> = {
   "Удалённое распознавание отправляет саму запись — с именами, номерами и всем, что в ней сказано, — в сервис. Обезличивание работает по тексту, то есть уже после этого шага. Если сервис хранит запросы, он хранит и разговор.": "Remote recognition uploads the recording itself — with the names, the numbers and everything said in it — to the service. Masking works on text, which means after this step. A service that keeps requests keeps the meeting too.",
   "Адрес сервиса": "Service address",
   "Поиск по настройкам": "Search settings",
+  "Пока не включено": "Not switched on yet",
+  "Адрес и модель сохранены. Распознавание начнёт уходить в сервис, когда появится ключ: без него сервис отклонит любой запрос.":
+    "The address and the model are saved. Recognition starts going out to the service once there is a key: without one the service rejects every request.",
+  "Сохранено": "Saved",
+  "Не сохранилось": "Not saved",
+  "Изменения сохраняются сами": "Changes save themselves",
   "Подключение к модели": "Model connection",
   "Резервное копирование S3": "S3 backup",
   "ключ, хранение, тема…": "key, retention, theme…",

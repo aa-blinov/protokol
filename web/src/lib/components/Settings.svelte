@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t, tn } from "../i18n";
   import { Badge, Button, Checkbox, FilterChip, Modal, Notice, NumberField, RadioGroup, SearchField, Section, Select, Separator, TextArea, TextField } from "@monos/ui";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import PermissionsStatus from "./PermissionsStatus.svelte";
   import {
     activateLicence,
@@ -126,11 +126,26 @@
 
   // A search over the list, not over the form: the list is what a person reads to
   // find a section, and eleven links are already a paragraph.
+  // Which sections the page actually rendered: the licence block exists only when
+  // licensing is on, and a rail entry that jumps nowhere is worse than no entry.
+  let presentIds: string[] = [];
+  let presenceKnown = false;
+
+  async function refreshPresence() {
+    await tick();
+    presentIds = SECTIONS.filter((item) => document.getElementById(item.id)).map((item) => item.id);
+    presenceKnown = true;
+  }
+
+  $: visibleSections = presenceKnown
+    ? SECTIONS.filter((item) => presentIds.includes(item.id))
+    : SECTIONS;
+
   let settingsQuery = "";
   $: settingsHits = (() => {
     const query = settingsQuery.trim().toLowerCase();
-    if (!query) return SECTIONS;
-    return SECTIONS.filter((item) => `${item.label} ${item.keywords}`.toLowerCase().includes(query));
+    if (!query) return visibleSections;
+    return visibleSections.filter((item) => `${item.label} ${item.keywords}`.toLowerCase().includes(query));
   })();
 
   function jumpToFirstHit() {
@@ -154,7 +169,10 @@
     activeSection = current;
   }
 
+  $: if (state || health) void refreshPresence();
+
   onMount(() => {
+    void refreshPresence();
     syncActiveSection();
     window.addEventListener("scroll", syncActiveSection, { passive: true });
     window.addEventListener("resize", syncActiveSection);
@@ -320,6 +338,13 @@
     sttModel = SERVICE_BY_KEY("openai").model;
   }
 
+  function isLocalAddress(url: string): boolean {
+    return /^https?:\/\/(127\.0\.0\.1|localhost)([:/]|$)/i.test(url.trim());
+  }
+
+  $: sttRemoteArmed =
+    sttEngine === "remote" && Boolean(sttKey.trim() || sttKeyHint || isLocalAddress(sttUrl));
+
   function onServiceChange(event: CustomEvent<{ value: string }>) {
     chooseService(event.detail.value);
   }
@@ -338,6 +363,7 @@
     sttModel = service.model;
     sttError = "";
     sttStatus = "";
+    scheduleSave("settings-stt", 0);
   }
 
   // The focuses are their own list: the settings dialog only carries key and label,
@@ -518,6 +544,50 @@
   }
 
   let saving = false;
+
+  // Every field saves itself. A form with eleven sections behind one button asks the
+  // person to remember a step they cannot see, and the button sat at the bottom of a
+  // two-thousand-pixel page — after the licence section, which is not even rendered
+  // when licensing is off. So: change a field, it is sent. A section that owns its own
+  // endpoint (S3, the model catalogue, the licence file) keeps its own control.
+  type SaveState = "idle" | "saving" | "saved" | "error";
+  let saveState: SaveState = "idle";
+  let saveError = "";
+  let saveTimer: ReturnType<typeof setTimeout> | null = null;
+  let pendingSection = "";
+
+  function scheduleSave(sectionId: string, delay = 700) {
+    pendingSection = sectionId;
+    saveState = "saving";
+    saveError = "";
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      void runSave();
+    }, delay);
+  }
+
+  async function runSave() {
+    const sectionId = pendingSection;
+    pendingSection = "";
+    if (sectionId === "settings-stt") await saveRecognition({ quiet: true });
+    else await submit({ quiet: true });
+  }
+
+  // A section that owns its own endpoint writes on its own button and must not be
+  // written again behind its back; the licence file and the model downloads are not
+  // settings at all.
+  const SELF_SAVING = new Set(["settings-s3", "settings-license", "settings-models", "settings-diagnostics"]);
+
+  function onFieldChange(event: Event) {
+    const target = event.target as HTMLElement | null;
+    const section = target?.closest("section[id]") as HTMLElement | null;
+    const id = section?.id ?? "";
+    if (!id || SELF_SAVING.has(id)) return;
+    // Text fields fire `change` on blur, which is the moment a half-typed address stops
+    // being half-typed; the recognition section speaks its own dialect.
+    scheduleSave(id, id === "settings-stt" ? 500 : 400);
+  }
   let checking = false;
   let probingLocal = false;
   let pullingLocal = false;
@@ -611,10 +681,16 @@
     }
   }
 
-  async function submit() {
+  async function submit({ quiet = false }: { quiet?: boolean } = {}) {
     saving = true;
-    error = "";
-    status = "";
+    if (!quiet) {
+      error = "";
+      status = "";
+    }
+    if (quiet) {
+      saveState = "saving";
+      saveError = "";
+    }
     try {
       const res = await saveSettings(
         key.trim(),
@@ -658,10 +734,21 @@
         s3HasSecret = savedS3.has_secret;
         onS3Saved(savedS3);
       }
-      status = res.detail || t('Настройки сохранены');
+      if (quiet) {
+        saveState = "saved";
+        saveError = "";
+      } else {
+        status = res.detail || t('Настройки сохранены');
+      }
       onSaved(res.settings);
     } catch (e) {
-      error = e instanceof Error ? e.message : String(e);
+      const message = e instanceof Error ? e.message : String(e);
+      if (quiet) {
+        saveState = "error";
+        saveError = message;
+      } else {
+        error = message;
+      }
     } finally {
       saving = false;
     }
@@ -673,28 +760,52 @@
    *  what leaves the machine, and a person should be able to make it and see the
    *  answer without touching the summary key in the same breath.
    */
-  async function saveRecognition() {
+  async function saveRecognition({ quiet = false }: { quiet?: boolean } = {}) {
     sttBusy = true;
-    sttError = "";
-    sttStatus = "";
+    if (!quiet) {
+      sttError = "";
+      sttStatus = "";
+    }
+    if (quiet) {
+      saveState = "saving";
+      saveError = "";
+    }
     try {
+      // Without a key the service rejects every request, so the engine is left on
+      // `local` until there is one — the address, the model and the provider are saved
+      // either way, and the radio says why it has not switched yet.
       const res = await saveSettingsPatch({
-        stt_engine: sttEngine,
+        stt_engine: sttRemoteArmed ? "remote" : sttEngine === "local" ? "local" : "local",
         stt_remote_provider: sttProvider,
         stt_remote_url: sttUrl.trim(),
         stt_remote_model: sttModel.trim(),
         stt_remote_key: sttKey.trim(),
       });
       state = res.settings;
-      sttKey = "";
+      sttKey = quiet ? sttKey : "";
       sttKeyHint = res.settings.stt_remote_key_hint ?? "";
-      sttEngine = res.settings.stt_engine === "remote" ? "remote" : "local";
+      // A quiet save keeps the person's choice on screen: the engine did not switch
+      // because there is no key yet, not because they changed their mind.
+      if (!quiet || res.settings.stt_engine === "remote" || sttEngine === "local") {
+        sttEngine = res.settings.stt_engine === "remote" ? "remote" : "local";
+      }
       sttProvider = res.settings.stt_remote_provider ?? "openai";
       sttService = serviceOf(res.settings.stt_remote_url ?? "")?.key ?? "other";
-      sttStatus = res.detail || t('Распознавание сохранено');
+      if (quiet) {
+        saveState = "saved";
+        saveError = "";
+      } else {
+        sttStatus = res.detail || t('Распознавание сохранено');
+      }
       onSaved(res.settings);
     } catch (e) {
-      sttError = e instanceof Error ? e.message : String(e);
+      const message = e instanceof Error ? e.message : String(e);
+      if (quiet) {
+        saveState = "error";
+        saveError = message;
+      } else {
+        sttError = message;
+      }
     } finally {
       sttBusy = false;
     }
@@ -926,10 +1037,27 @@
               </p>
             {/if}
           </nav>
+
+          <!-- Изменения уходят сами; рядом видно, ушли ли. -->
+          <p class="text-xs lg:mt-2" aria-live="polite">
+            {#if saveState === "saving"}
+              <span class="text-ink-soft">{t('Сохраняем…')}</span>
+            {:else if saveState === "error"}
+              <span class="text-danger">{saveError || t('Не сохранилось')}</span>
+            {:else if saveState === "saved"}
+              <span class="text-ink-soft">{t('Сохранено')}</span>
+            {:else}
+              <span class="text-ink-faint">{t('Изменения сохраняются сами')}</span>
+            {/if}
+          </p>
         </div>
       </div>
 
-      <form class="min-w-0 space-y-6" on:submit|preventDefault={() => void submit()}>
+      <form
+        class="min-w-0 space-y-6"
+        on:submit|preventDefault={() => void submit()}
+        on:change={onFieldChange}
+      >
 
       <Section spacing="sm" id="settings-model">
         <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Подключение к модели (необязательно)')}</h3>
@@ -1112,6 +1240,14 @@
               {t('GigaAM v3 работает на процессоре этого компьютера. Запись не покидает устройство, и расшифровка доступна без интернета.')}
             </p>
           {:else}
+            {#if !sttRemoteArmed}
+              <Notice tone="info" title={t('Пока не включено')}>
+                <p class="text-xs">
+                  {t('Адрес и модель сохранены. Распознавание начнёт уходить в сервис, когда появится ключ: без него сервис отклонит любой запрос.')}
+                </p>
+              </Notice>
+            {/if}
+
             <Notice tone="warning" title={t('Запись уйдёт из компьютера')}>
               <p class="text-xs">
                 {t('Удалённое распознавание отправляет саму запись — с именами, номерами и всем, что в ней сказано, — в сервис. Обезличивание работает по тексту, то есть уже после этого шага. Если сервис хранит запросы, он хранит и разговор.')}
@@ -1174,22 +1310,6 @@
             </div>
           {/if}
 
-          <div class="flex flex-wrap items-center gap-3">
-            <Button
-              variant="primary"
-              size="sm"
-              disabled={sttBusy || locked}
-              loading={sttBusy}
-              on:click={() => void saveRecognition()}
-            >
-              {t('Сохранить распознавание')}
-            </Button>
-            {#if sttEngine === "remote"}
-              <p class="text-xs text-ink-faint">
-                {t('Своя кнопка, потому что это единственная настройка, которая меняет, что уходит из компьютера.')}
-              </p>
-            {/if}
-          </div>
 
           {#if sttError}
             <Notice tone="danger" title={t('Не получилось')}>{sttError}</Notice>
@@ -1304,7 +1424,10 @@
                 class="!text-xs py-1"
                 active={retentionDays === item.value}
                 disabled={retentionLocked}
-                on:click={() => (retentionDays = item.value)}
+                on:click={() => {
+                  retentionDays = item.value;
+                  scheduleSave("settings-storage", 0);
+                }}
               >
                 {item.label}
               </FilterChip>
@@ -1408,6 +1531,7 @@
                   on:click={() => {
                     textScale = option.value;
                     onTextScaleChange(option.value);
+                    scheduleSave("settings-system", 0);
                   }}
                 >
                   {option.label}
@@ -1416,8 +1540,8 @@
             </div>
             <p class="mt-1 text-xs text-ink-faint">
               {textScale === 1
-                ? t('Обычный размер. Выбор применяется сразу и сохраняется с остальными настройками.')
-                : t('{percent}% от обычного. Применяется сразу, сохраняется кнопкой «Сохранить настройки».', { percent: Math.round(textScale * 100) })}
+                ? t('Обычный размер. Выбор применяется и сохраняется сразу.')
+                : t('{percent}% от обычного. Применяется и сохраняется сразу.', { percent: Math.round(textScale * 100) })}
             </p>
           </div>
           <PermissionsStatus />
@@ -1447,7 +1571,7 @@
 
       <Section spacing="sm" id="settings-s3">
         <h3 class="mb-1 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Резервное копирование в S3')}</h3>
-        <p class="mb-4 text-xs text-ink-soft">{t('Сохраняется той же кнопкой «Сохранить настройки», что и остальное на странице.')}</p>
+        <p class="mb-4 text-xs text-ink-soft">{t('У этого раздела своя кнопка: он пишет в ваше хранилище, а не в настройки.')}</p>
         <div class="space-y-4">
           <TextField label="S3 Endpoint" bind:value={s3Endpoint} placeholder="https://s3.eu-central-003.backblazeb2.com" disabled={locked} />
           <div class="grid gap-4 sm:grid-cols-2">
@@ -1590,19 +1714,6 @@
         </Section>
       {/if}
 
-      <!-- Панель сохранения прилипает к низу окна: ключ правят в первом разделе,
-           а кнопка жила в конце двухтысячепиксельной формы, и человек уходил
-           вниз через семь разделов, чтобы сохранить одну строку. -->
-      <div
-        class="sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center justify-between gap-3 border-t border-line bg-canvas px-1 py-3"
-      >
-        <p class="hidden text-xs text-ink-faint lg:block">
-          {t('Сохраняет всё, кроме распознавания речи: у него своя кнопка в его разделе.')}
-        </p>
-        <Button type="submit" variant="primary" size="md" disabled={saving || locked} loading={saving}>
-          {saving ? t('Сохраняем…') : t('Сохранить настройки')}
-        </Button>
-      </div>
       </form>
     </div>
 
