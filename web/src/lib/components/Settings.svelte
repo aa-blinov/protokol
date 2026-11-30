@@ -154,11 +154,13 @@
   let sttStatus = "";
   let sttError = "";
 
-  // The services that can transcribe a file in one request, with the address and a
-  // model id each. `provider` is the dialect the API speaks, not the brand: OpenAI,
-  // Groq, Mistral Voxtral, Together and Fireworks all speak the same one, so the
-  // address and the model id are what tell them apart. Deepgram and ElevenLabs each
-  // answer in their own shape, and the backend keeps a profile for each.
+  // The services that transcribe a Russian recording in one request, checked against
+  // their documentation: OpenAI (whisper-1, `verbose_json` + `timestamp_granularities[]`),
+  // Groq and Together (the same dialect with `whisper-large-v3`), Deepgram (nova-3, raw
+  // audio body, `language=ru`), ElevenLabs (scribe_v3, `timestamps_granularity=word`).
+  // Deliberately absent: Mistral Voxtral speaks eight languages and Russian is not one
+  // of them, and Fireworks' `/audio/transcriptions` is no longer in its documentation.
+  // Both stay reachable through «Другой адрес».
   type SttService = { key: string; label: string; provider: string; url: string; model: string };
   const STT_SERVICES: SttService[] = [
     { key: "openai", label: "OpenAI", provider: "openai", url: "https://api.openai.com/v1", model: "whisper-1" },
@@ -170,25 +172,11 @@
       model: "whisper-large-v3",
     },
     {
-      key: "mistral",
-      label: "Mistral (Voxtral)",
-      provider: "openai",
-      url: "https://api.mistral.ai/v1",
-      model: "voxtral-mini-latest",
-    },
-    {
       key: "together",
       label: "Together AI",
       provider: "openai",
-      url: "https://api.together.xyz/v1",
+      url: "https://api.together.ai/v1",
       model: "openai/whisper-large-v3",
-    },
-    {
-      key: "fireworks",
-      label: "Fireworks AI",
-      provider: "openai",
-      url: "https://api.fireworks.ai/inference/v1",
-      model: "whisper-v3",
     },
     {
       key: "deepgram",
@@ -202,7 +190,7 @@
       label: "ElevenLabs (Scribe)",
       provider: "elevenlabs",
       url: "https://api.elevenlabs.io/v1",
-      model: "scribe_v2",
+      model: "scribe_v3",
     },
   ];
 

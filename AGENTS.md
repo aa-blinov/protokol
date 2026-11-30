@@ -11,7 +11,7 @@ This file is what you need to work on the project without reading all of it.
 cd api && python3.12 -m venv .venv      # not bare python3: on macOS that is Xcode's 3.9 or 3.10
 .venv/bin/pip install -r requirements.txt
 .venv/bin/pip install pytest            # the tests; requirements.txt does not carry it
-.venv/bin/python -m pytest tests -q     # 594 tests, no network and no model files
+.venv/bin/python -m pytest tests -q     # 596 tests, no network and no model files
 cd ../web && npm install && npm run dev # the interface on :3000, /api is proxied
 cd ../web && npm run build              # the interface the desktop app ships
 cd ../desktop && STTSHKA_PYTHON=python3 npx electron .
@@ -43,7 +43,7 @@ Python 3.11 or newer, Node 18 or newer. Always work inside a venv: pip refuses t
 | `api/presets.py` | The person's own summary focuses, in `presets.json` beside the settings file. |
 | `api/model_store.py` | The on-device models: pinned Hugging Face sources, the verified and resumable download, and delete. |
 | `api/storage.py` | The files written 0600, and the FileVault check. |
-| `api/tests/` | 594 tests in 43 files. Each test gets its own settings folder. |
+| `api/tests/` | 596 tests in 43 files. Each test gets its own settings folder. |
 | `desktop/main.js` | The shell: a free port, the sidecar, the window. |
 | `desktop/build.sh`, `desktop/verify.sh` | The bundle for this platform, and the check that runs on it. |
 | `web/src/` | The Svelte interface (`App.svelte` is the shell and the document). |
@@ -64,16 +64,29 @@ Python 3.11 or newer, Node 18 or newer. Always work inside a venv: pip refuses t
   in the policy file beats the setting, and `analysis_cache.key_for` includes the engine and its
   model: without that, switching engines serves the other engine's transcript for the same audio.
 - **A service keeps its words and its sentence in different places.** `remote_stt.PROVIDERS`
-  holds one profile per dialect: OpenAI-compatible (also Groq, Mistral Voxtral, Together,
-  Fireworks, LM Studio, whisper.cpp), Deepgram and ElevenLabs Scribe. Deepgram takes the
-  audio as the raw body with the model and language in the query string and answers under
+  holds one profile per dialect: OpenAI-compatible (also Groq, Together, LM Studio,
+  whisper.cpp), Deepgram and ElevenLabs Scribe. Deepgram takes the audio as the raw body
+  with the model and language in the query string and answers under
   `results.channels[0].alternatives[0]`, where the readable word is `punctuated_word` and
   the sentence is `transcript`. Reading only the top-level `text` produced an empty
   transcript and the analysis reported «В аудио не распознано речи» for a recording the
   service had transcribed word for word — `_text_from_body` is the one reader for both
   shapes. ElevenLabs wants `xi-api-key`, `model_id`, `language_code` and
-  `timestamps_granularity=word`. Adding a service means adding a profile and a test that
-  asserts its URL, its header and the shape of its answer.
+  `timestamps_granularity=word`, and its `/models` answers a **bare array**, not OpenAI's
+  `{"data": [...]}`; `_catalogue` reads both, and a service whose check call returns no
+  models (Deepgram lists projects) answers «ключ принят» instead of a 500.
+- **A field another service does not know rejects the whole upload, not the field.**
+  `Provider.timings` carries the request for word times (`response_format=verbose_json` +
+  `timestamp_granularities[]` at OpenAI and Groq, `timestamps_granularity` at ElevenLabs).
+  Mistral has no `response_format` in its schema at all and answers 422, so `_transcribe`
+  repeats the upload without the timings: the transcript arrives with one voice instead of
+  failing. Text is the product; speaker turns are the bonus.
+- **A preset is a promise about three things at once.** Before adding a service to
+  `STT_SERVICES` in `Settings.svelte`, check its documentation for the endpoint, the exact
+  request field names **and** Russian support. Mistral Voxtral transcribes eight languages
+  and Russian is not one of them; Fireworks' `/audio/transcriptions` still answers but is no
+  longer in its docs. Both were in the list and were taken out for that reason, not for
+  taste — they stay reachable through «Другой адрес».
 - **A cancelled request is not a broken connection.** `api.request` wraps `fetch` and turns
   every throw into «Связь с внутренним сервисом прервалась», which is right for a dead
   sidecar and wrong for an `AbortError`. `isCancelled` rethrows the abort before that

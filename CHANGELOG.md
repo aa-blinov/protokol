@@ -30,19 +30,27 @@ All notable changes to protokol. Versions are ordered newest first.
   review screen and on the document; `docs/PRODUCT.md` §7 lists it in the table of what
   goes out, and README and the site no longer promise that the recording never leaves.
 
-- **The seven services that can transcribe a file now come as a list.** «Распознавание
-  речи» has «Сервис распознавания»: choosing one fills in its address and a model id, and
-  both stay editable. OpenAI, Groq, Mistral Voxtral, Together and Fireworks share one
-  OpenAI-compatible request, so they are addresses under one dialect; Deepgram and
-  ElevenLabs Scribe answer in their own shapes, and `api/remote_stt.py` keeps a profile per
-  dialect (`PROVIDERS`) instead of one hardcoded request — Deepgram takes the audio as the
-  raw body with its settings in the query string, ElevenLabs wants its own header and
-  parameter names, and each keeps the words where it puts them. A hand-typed address that
-  matches none of them selects «Другой адрес» and speaks the OpenAI dialect. Added because
-  the choice until now required knowing the address, the model id and the dialect of the
-  service by heart. Yandex SpeechKit and AssemblyAI are deliberately absent: both make the
-  client upload the file to object storage and poll for the answer, which is a second
-  address to trust and a second copy of the recording.
+- **Five ready-made speech services now come as a list.** «Распознавание речи» has «Сервис
+  распознавания»: choosing one fills in its address and a model id, and both stay editable.
+  OpenAI (`whisper-1`), Groq and Together AI (`whisper-large-v3`) share one
+  OpenAI-compatible request, so they are addresses under one dialect; Deepgram (`nova-3`)
+  takes the audio as the raw body with its settings in the query string; ElevenLabs
+  (`scribe_v3`) wants its own header and parameter names. `api/remote_stt.py` keeps a
+  profile per dialect (`PROVIDERS`) instead of one hardcoded request, and each profile says
+  where that service puts its words and its sentence. A hand-typed address that matches
+  none of them selects «Другой адрес» and speaks the OpenAI dialect. Added because the
+  choice until now required knowing the address, the model id and the dialect by heart.
+  Every service in the list was checked against its own documentation for three things at
+  once: the endpoint answers, the request fields exist, and Russian is supported. Four
+  candidates failed that check and are reachable only through «Другой адрес»: Mistral
+  Voxtral transcribes eight languages and Russian is not among them, Fireworks'
+  `/audio/transcriptions` is no longer in its documentation, and Yandex SpeechKit and
+  AssemblyAI make the client upload to object storage and poll — a second address to trust
+  and a second copy of the recording. If a service rejects the fields that ask for word
+  times, the upload is repeated without them and the transcript arrives with one voice
+  instead of an error. «Проверить сервис» also stopped failing on services that answer the
+  catalogue in their own shape: ElevenLabs returns a bare array and Deepgram lists projects
+  rather than models, and both now end in a sentence a person can act on instead of a 500.
 
 
 ### Changed

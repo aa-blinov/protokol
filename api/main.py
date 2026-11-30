@@ -1369,6 +1369,11 @@ def check_remote_stt(payload: dict | None = None) -> dict:
         models = client.models()
     except RemoteSttError as error:
         return {"ok": False, "detail": str(error), "models": []}
+    if not models:
+        # A service with no catalogue answers this call with something else -- Deepgram
+        # lists projects, not models -- and a 200 is the whole point: the address and
+        # the key are right.
+        return {"ok": True, "detail": "Сервис ответил, ключ принят.", "models": []}
     return {
         "ok": True,
         "detail": f"Сервис ответил, моделей в каталоге: {len(models)}",

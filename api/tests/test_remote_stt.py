@@ -24,12 +24,12 @@ import settings  # noqa: E402
 
 
 class FakeResponse:
-    def __init__(self, status: int = 200, body: dict | None = None, text: str = ""):
+    def __init__(self, status: int = 200, body: dict | list | None = None, text: str = ""):
         self.status_code = status
-        self._body = body or {}
+        self._body = body if body is not None else {}
         self.text = text or str(self._body)
 
-    def json(self) -> dict:
+    def json(self):
         return self._body
 
 
@@ -69,6 +69,21 @@ def restore_recognition_env(monkeypatch):
 @pytest.fixture
 def client() -> remote_stt.RemoteStt:
     return remote_stt.RemoteStt(api_key="sk-test", base_url="https://stt.example/v1", model="whisper-1")
+
+
+def script_get(monkeypatch, *responses) -> list[dict]:
+    """Replace httpx.get, for the catalogue call the «Проверить» button makes."""
+    queue = list(responses)
+    calls: list[dict] = []
+
+    def fake_get(url, headers=None, timeout=None, **rest):
+        calls.append({"url": url, "headers": headers or {}})
+        if not queue:
+            raise AssertionError("лишний запрос к каталогу сервиса")
+        return queue.pop(0)
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+    return calls
 
 
 def script(monkeypatch, *responses) -> list[dict]:
@@ -141,17 +156,20 @@ def test_a_service_without_timings_gives_no_words_but_keeps_the_text(client, mon
     assert client.transcribe_samples(silent()) == "просто текст"
 
 
-def test_verbose_json_is_retried_as_plain_json(client, monkeypatch):
+def test_a_service_that_refuses_the_timing_fields_still_gives_the_text(client, monkeypatch):
+    # Mistral answers 422 to `response_format`, which is not in its schema at all:
+    # the timing request is dropped and the upload repeated, so the recording is
+    # transcribed with one voice instead of failing.
     calls = script(
         monkeypatch,
-        FakeResponse(400, text='{"error":"unsupported response_format verbose_json"}'),
+        FakeResponse(422, text='{"detail":"extra fields not permitted: response_format"}'),
         FakeResponse(200, {"text": "текст"}),
     )
 
     assert client.transcribe_samples(silent()) == "текст"
     assert calls[0]["data"]["response_format"] == "verbose_json"
-    assert calls[1]["data"]["response_format"] == "json"
-    assert "timestamp_granularities[]" not in calls[1]["data"]
+    assert calls[0]["data"]["timestamp_granularities[]"] == "word"
+    assert calls[1]["data"] == {"model": "whisper-1", "language": "ru"}
 
 
 def test_a_bad_key_says_so(client, monkeypatch):
@@ -456,3 +474,26 @@ def test_the_text_of_a_deepgram_answer_is_read_from_the_alternative(monkeypatch)
 
 def test_a_body_with_only_words_still_yields_text():
     assert remote_stt._text_from_body({"words": [{"word": "Привет"}, {"word": "мир"}]}) == "Привет мир"
+
+
+def test_a_bare_array_catalogue_is_read(monkeypatch):
+    # ElevenLabs answers `/models` with a plain array; OpenAI wraps it in `data`.
+    calls = script_get(monkeypatch, FakeResponse(200, [{"model_id": "ignored", "id": "scribe_v3"}]))
+    assert eleven().models() == ["scribe_v3"]
+    assert calls[0]["url"] == "https://api.elevenlabs.io/v1/models"
+    assert calls[0]["headers"] == {"xi-api-key": "el-key"}
+
+    script_get(monkeypatch, FakeResponse(200, {"data": [{"id": "whisper-1"}, {"id": "gpt-4o-transcribe"}]}))
+    assert remote_stt.RemoteStt(api_key="k", base_url="https://api.openai.com/v1", model="whisper-1").models() == [
+        "whisper-1",
+        "gpt-4o-transcribe",
+    ]
+
+
+def test_a_project_list_proves_the_key_without_naming_models(monkeypatch):
+    # Deepgram has no transcription model catalogue; `/projects` is the call that
+    # says whether the key works, and its ids are not models, so none are returned.
+    calls = script_get(monkeypatch, FakeResponse(200, {"projects": [{"project_id": "abc-123", "name": "default"}]}))
+    assert deepgram().models() == []
+    assert calls[0]["url"] == "https://api.deepgram.com/v1/projects"
+    assert calls[0]["headers"] == {"Authorization": "Token dg-key"}

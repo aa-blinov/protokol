@@ -83,6 +83,10 @@ class Provider:
     # Query parameters for services that carry their settings in the URL.
     query: tuple[tuple[str, str], ...] = ()
     raw_body: bool = False
+    # The fields that ask for word or segment times, sent with the upload. They are
+    # a request, not a requirement: a service that does not know them refuses the
+    # whole request, so they are dropped and the upload repeated (see `_transcribe`).
+    timings: tuple[tuple[str, str], ...] = ()
     model_field: str = "model"
     language_field: str | None = "language"
     # A model catalogue the «Проверить» button can ask for, relative to the base URL.
@@ -93,9 +97,12 @@ PROVIDERS: dict[str, Provider] = {
     "openai": Provider(
         key="openai",
         label="OpenAI-совместимый",
-        # Everything that speaks this dialect: OpenAI, Groq, Mistral Voxtral,
-        # Together, Fireworks, LM Studio, whisper.cpp -- the differences between
-        # them are the address and the model id.
+        # Everything that speaks this dialect: OpenAI, Groq, Together, LM Studio,
+        # whisper.cpp -- the differences between them are the address and the model
+        # id. The two fields below are OpenAI's own spelling of "give me word times";
+        # Groq and Together document them too, and any stricter service gets the
+        # retry in `_transcribe` instead of an error.
+        timings=(("response_format", "verbose_json"), ("timestamp_granularities[]", "word")),
     ),
     "deepgram": Provider(
         key="deepgram",
@@ -115,6 +122,8 @@ PROVIDERS: dict[str, Provider] = {
         suffix="/speech-to-text",
         auth_header="xi-api-key",
         auth_prefix="",
+        # Their own name for it, and no brackets: ElevenLabs takes a single value.
+        timings=(("timestamps_granularity", "word"),),
         model_field="model_id",
         language_field="language_code",
         models_path="/models",
@@ -200,8 +209,11 @@ class RemoteStt:
             raise RemoteSttError(
                 f"Сервис распознавания вернул {response.status_code}: {response.text[:200]}"
             )
-        data = response.json()
-        return [str(item.get("id")) for item in data.get("data") or [] if item.get("id")]
+        try:
+            body = response.json()
+        except ValueError as error:
+            raise RemoteSttError("Сервис распознавания ответил не JSON.") from error
+        return _catalogue(body)
 
     def _transcribe(self, chunk: np.ndarray) -> dict[str, Any]:
         wav = _wav_bytes(chunk)
@@ -211,32 +223,21 @@ class RemoteStt:
             # settings in the query string, so the audio is the whole body.
             response = self._post({"audio": wav}, {}, content_type="audio/wav")
         else:
-            data: dict[str, str] = {provider.model_field: self.model}
+            files = {"file": ("chunk.wav", wav, "audio/wav")}
+            minimal: dict[str, str] = {provider.model_field: self.model}
             if provider.language_field and self.language:
-                data[provider.language_field] = self.language
-            if provider.key == "openai":
-                # Asked for explicitly: without it Whisper-style services return
-                # segment times, and the local diarizer cannot place a word inside
-                # a turn.
-                data["response_format"] = "verbose_json"
-                data["timestamp_granularities[]"] = "word"
-            elif provider.key == "elevenlabs":
-                data["timestamps_granularity"] = "word"
-            response = self._post({"file": ("chunk.wav", wav, "audio/wav")}, data)
-            if (
-                provider.key == "openai"
-                and response.status_code in (400, 422)
-                and "verbose_json" in response.text
-            ):
-                # The service does not know verbose_json. Ask for plain JSON: the
-                # text is still good, the speaker separation is what is lost. A
-                # fresh dict, because the first attempt's payload is what the
-                # caller recorded.
-                plain = {
-                    name: value for name, value in data.items() if name != "timestamp_granularities[]"
-                }
-                plain["response_format"] = "json"
-                response = self._post({"file": ("chunk.wav", wav, "audio/wav")}, plain)
+                minimal[provider.language_field] = self.language
+            # Word times are asked for first, because the local diarizer cannot place
+            # a word inside a turn without them.
+            response = self._post(files, {**minimal, **dict(provider.timings)})
+            if provider.timings and response.status_code in (400, 422):
+                # A service that does not know a timing field rejects the whole
+                # upload -- Mistral refuses `response_format` outright. The text is
+                # what the product needs; the timings only decide who said it, and
+                # one voice for the recording is a fair price for a transcript. A
+                # fresh dict, because the first attempt's payload is what the caller
+                # recorded.
+                response = self._post(files, minimal)
         if response.status_code != 200:
             raise RemoteSttError(_failure(response))
         try:
@@ -315,6 +316,34 @@ def _failure(response: httpx.Response) -> str:
             f"({detail}). Попробуйте включить разделение на фрагменты или выбрать другой сервис."
         )
     return f"Сервис распознавания вернул {response.status_code}: {detail}"
+
+
+def _catalogue(body: Any) -> list[str]:
+    """Model ids out of whichever list a service answers with.
+
+    OpenAI wraps them in ``data``, ElevenLabs answers a bare array, and Deepgram has
+    no transcription models to list at all -- ``/projects`` is the cheapest call that
+    proves the key, and its project ids are not models, so nothing is returned.
+    Reading only ``data`` turned ElevenLabs' answer into an exception and the
+    «Проверить» button into a 500.
+    """
+    lists = []
+    if isinstance(body, dict):
+        lists.extend([body.get("data"), body.get("models")])
+    elif isinstance(body, list):
+        lists.append(body)
+    for items in lists:
+        if not isinstance(items, list):
+            continue
+        ids = [
+            str(item.get("id") or item.get("project_id") or item.get("name") or "").strip()
+            for item in items
+            if isinstance(item, dict)
+        ]
+        ids = [name for name in ids if name]
+        if ids:
+            return ids
+    return []
 
 
 def _text_from_body(body: dict[str, Any]) -> str:
