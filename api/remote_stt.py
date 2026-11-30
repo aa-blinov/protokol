@@ -9,11 +9,17 @@ means before it sends anything.
 
 Services disagree about the shape of the same job, so the module carries a small set
 of profiles (`PROVIDERS`) and not one hardcoded request: `openai` is every
-OpenAI-compatible endpoint (OpenAI itself, Groq, Mistral Voxtral, Together,
-Fireworks, LM Studio, whisper.cpp's server), `deepgram` is its `/v1/listen` with raw
-audio in the body, and `elevenlabs` is its `/v1/speech-to-text`. Each profile knows
-its own URL, header, parameter names and the path to the words in the answer; the
-rest of the module -- chunking, word timings, failure sentences -- is shared.
+OpenAI-compatible endpoint (OpenAI itself, Groq, Together, LM Studio, whisper.cpp's
+server), `deepgram` is its `/v1/listen` with raw audio in the body, and `elevenlabs`
+is its `/v1/speech-to-text`. Each profile knows its own URL, header, parameter names
+and the path to the words in the answer; the rest of the module -- chunking, word
+timings, failure sentences -- is shared.
+
+Two services that speak the OpenAI dialect are deliberately not in the settings list:
+Mistral Voxtral does not transcribe Russian, and Fireworks no longer documents its
+transcription endpoint. Anyone who types their address by hand still gets a working
+request, and a service that refuses the fields asking for word times gets its upload
+repeated without them -- a transcript with one voice beats an error.
 
 What it buys: a service can recognise a language or an accent the on-device GigaAM
 head was not trained for, and it runs on someone else's CPU. What it costs: the
