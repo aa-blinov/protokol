@@ -747,11 +747,20 @@ html.is-zoomed body {
 }
 
 .lightbox p {
-  max-width: 70ch;
+  max-width: min(70ch, 88vw);
   margin: 0;
   color: var(--muted);
   font-size: 0.9rem;
   text-align: center;
+}
+
+/* The way to the file itself, for a reader who wants the picture in the browser's
+   own viewer: a phone cannot show a 2560 px screenshot at its own size. */
+.lightbox .lightbox-file {
+  color: var(--info);
+  font-size: 0.85rem;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .lightbox .lightbox-close {
@@ -760,12 +769,34 @@ html.is-zoomed body {
   right: var(--gap-md);
 }
 
-@media (max-width: 620px) {
+/* Under 900 px the picture is wider than the window on purpose. At 390 px a
+   screenshot of this app is a smudge: the turn labels, the timecodes and the
+   tokens in the text are what the caption is talking about. The ground pans
+   instead of shrinking it, and the link opens the file where a pinch zooms. */
+@media (max-width: 900px) {
   .lightbox {
+    align-items: flex-start;
+    justify-content: flex-start;
+    overflow: auto;
     padding: var(--gap-sm);
   }
 
   .lightbox img {
-    max-height: calc(100vh - 120px);
+    width: 1080px;
+    max-width: none;
+    max-height: none;
+  }
+
+  .lightbox p {
+    text-align: left;
+  }
+
+  /* The close button rides above the picture instead of below it: on a phone the
+     picture is a pan away from where the finger already is. */
+  .lightbox .lightbox-close {
+    order: -1;
+    position: sticky;
+    top: 0;
+    margin-left: auto;
   }
 }

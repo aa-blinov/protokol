@@ -142,8 +142,18 @@
     close.textContent = 'Close';
     close.setAttribute('aria-label', 'Close the screenshot');
 
+    // A phone shows a 2560 px picture at 390 px, and no caption explains a turn
+    // label at that size. The file itself opens in the browser's own viewer, where
+    // a pinch zooms.
+    var file = document.createElement('a');
+    file.className = 'lightbox-file';
+    file.target = '_blank';
+    file.rel = 'noopener';
+    file.textContent = 'Open the file';
+
     box.appendChild(picture);
     box.appendChild(note);
+    box.appendChild(file);
     box.appendChild(close);
     document.body.appendChild(box);
 
@@ -163,13 +173,16 @@
     function show(link, image) {
       opener = link;
       picture.src = link.getAttribute('href');
+      file.href = link.getAttribute('href');
       picture.alt = image ? image.alt : '';
       // The alt text is the description a reader who cannot see the picture gets;
       // under the picture it is the caption the sighted reader needs as well.
       note.textContent = picture.alt;
       box.removeAttribute('hidden');
       document.documentElement.classList.add('is-zoomed');
-      close.focus();
+      // Without preventScroll the browser scrolls the close button into view on a
+      // phone, and the picture opens at its bottom edge.
+      close.focus({ preventScroll: true });
     }
 
     Array.prototype.forEach.call(links, function (link) {

@@ -12,6 +12,7 @@
   <meta property="og:description" content="Transcribe a meeting recording on your own machine, mask the personal data, and send only the tokenized text to a language model.">
   <meta property="og:type" content="website">
   <meta property="og:image" content="screenshots/app-results.png">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -138,12 +139,12 @@
       <h3>Also in the app</h3>
       <ul>
         <li><strong>Russian and English.</strong> The window follows the system language, and either can be pinned in Settings. The API's own errors, the problem hints and the exported files follow the same choice; the prompts sent to the model stay Russian, because the transcripts are.</li>
-        <li><strong>Six summary modes, and your own.</strong> Decisions and tasks, a short retelling, agreements, a formal protocol, a follow-up letter, an interview breakdown. A mode of your own is a name and a description of what to pull out, and <em>&laquo;Показать, что уйдёт&raquo;</em> shows every word that will be sent, the uneditable safety rules included.</li>
-        <li><strong>Correcting a turn.</strong> Recognition gets names and numbers wrong. Every turn has <em>&laquo;править&raquo;</em>, and the corrected text is masked again by the same rules: a name typed by hand still leaves as a token. A summary made earlier is never rewritten behind your back.</li>
+        <li><strong>Six summary modes, and your own.</strong> Decisions and tasks, a short retelling, agreements, a formal protocol, a follow-up letter, an interview breakdown. A mode of your own is a name and a description of what to pull out, and <em>Show what will be sent</em> shows every word that will be sent, the uneditable safety rules included.</li>
+        <li><strong>Correcting a turn.</strong> Recognition gets names and numbers wrong. Every turn has an <em>edit</em> control, and the corrected text is masked again by the same rules: a name typed by hand still leaves as a token. A summary made earlier is never rewritten behind your back.</li>
         <li><strong>Dictation into any application.</strong> Hold a hotkey, speak, let go: the text appears at the cursor. Seven sound sets or your own WAV for the start and stop cues, quiet hours, a chosen microphone, and a five-minute limit, because a key held under a palm records the room.</li>
         <li><strong>Recording the meeting itself.</strong> The microphone and the system audio are captured together, so a call is recorded without a bot joining it, with captions while it runs and a prompt when the call ends.</li>
         <li><strong>Several files at once.</strong> They wait in a queue and are processed one at a time. The whole history exports as one <code>.md</code> or <code>.json</code>.</li>
-        <li><strong>Asking across meetings, and local models.</strong> <em>&laquo;Спросить&raquo;</em> answers over the history with numbered sources. Ollama, LM Studio and llama.cpp are found on their ports, and a model can run entirely on this machine with no key at all.</li>
+        <li><strong>Asking across meetings, and local models.</strong> <em>Ask</em> answers over the history with numbered sources. Ollama, LM Studio and llama.cpp are found on their ports, and a model can run entirely on this machine with no key at all.</li>
         <li><strong>Diagnostics that name the cause.</strong> What failed, in which stage, and what to do about it; a report for support with keys and addresses redacted. A raw log tail is deliberately not shown.</li>
       </ul>
     </section>
@@ -208,7 +209,7 @@ docker compose up --build</code></pre>
 
       <p>Two settings decide what the provider may do with the prompt. <code>LLM_DATA_COLLECTION</code> defaults to <code>deny</code>, which keeps the request away from providers that store prompts or train on them. <code>LLM_ZDR</code> set to <code>1</code> allows only endpoints with a zero data retention policy; some models have none, and the request then fails.</p>
 
-      <p>The app runs for 14 days from the first launch. After that it needs a signed licence file, installed in Settings. The history, the cache and the settings sit next to each other in <code>~/Library/Application Support/protokol-desktop/</code> with the rights 0600, and the app warns when FileVault is off. The interface language is Russian.</p>
+      <p>The app runs for 14 days from the first launch. After that it needs a signed licence file, installed in Settings. The history, the cache and the settings sit next to each other in <code>~/Library/Application Support/protokol-desktop/</code> with the rights 0600, and the app warns when FileVault is off. The interface speaks Russian and English: it follows the system language, and either can be pinned in Settings.</p>
     </section>
 
   </main>
