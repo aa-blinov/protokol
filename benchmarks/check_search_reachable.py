@@ -21,6 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from cdp import CDP  # noqa: E402
+import screen  # noqa: E402
 
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 PORT = 9331
@@ -28,7 +29,9 @@ PROFILE = "/tmp/protokol-search-chrome"
 
 WHERE = """
 (() => {
-  const i = document.querySelector('input[aria-label="Поиск по расшифровке"]');
+  const i = document.querySelector(
+    'input[aria-label="Поиск по расшифровке"], input[aria-label="Search the transcript"]'
+  );
   if (!i) return 'поля нет';
   const section = i.closest('section');
   if (!section) return 'в шапке документа, вне разделов';
@@ -39,13 +42,18 @@ WHERE = """
 
 TYPE_INTO_FIELD = """
 (() => {
-  const i = document.querySelector('input[aria-label="Поиск по расшифровке"]');
+  const i = document.querySelector(
+    'input[aria-label="Поиск по расшифровке"], input[aria-label="Search the transcript"]'
+  );
   // A missing field is a finding, not a crash: calling a setter with null `this`
   // throws "Illegal invocation", and a check that dies on the bug it was written
   // to catch reports nothing at all.
   if (!i) return false;
   const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-  set.call(i, 'протокол');
+  // The word was picked from this transcript while it was still on screen: the
+  // check used to search for «протокол», which a recording of a call may never
+  // say, and reported no matches as a defect of the search field.
+  set.call(i, window.__probeWord || 'протокол');
   i.dispatchEvent(new Event('input', { bubbles: true }));
   return true;
 })()
@@ -53,9 +61,8 @@ TYPE_INTO_FIELD = """
 
 FOLD_TRANSCRIPT = """
 (() => {
-  const h = Array.from(document.querySelectorAll('section h3'))
-    .find((x) => /Расшифровка/.test(x.textContent || ''));
-  const b = h && h.querySelector('button');
+  const b = Array.from(document.querySelectorAll('section button[aria-expanded]'))
+    .find((x) => /Оригинал встречи|Meeting original/i.test(x.textContent || ''));
   if (!b) return false;
   b.click();
   return true;
@@ -64,10 +71,40 @@ FOLD_TRANSCRIPT = """
 
 TRANSCRIPT_OPEN = """
 (() => {
-  const h = Array.from(document.querySelectorAll('section h3'))
-    .find((x) => /Расшифровка/.test(x.textContent || ''));
-  const b = h && h.querySelector('button[aria-expanded]');
-  return b ? b.getAttribute('aria-expanded') : null;
+  // A query opens the transcript whatever the fold state is: the body renders
+  // when `folded.transcript` is false *or* the field has something in it, so
+  // `aria-expanded` stays false while the text is on screen. What the check is
+  // about is the text being there with the matches in it.
+  const hit = document.querySelector('article [data-hit]');
+  return hit && hit.offsetParent !== null ? 'true' : 'false';
+})()
+"""
+
+
+PICK_WORD_JS = """
+(() => {
+  // The turns themselves, not the chrome around them: the labels («Собеседник 1»)
+  // repeat more often than any word of the recording and are not searched.
+  const text = Array.from(document.querySelectorAll('article li'))
+    // The first line of a turn is the label and the timecode; the words of the
+    // recording come after it.
+    .map((item) => (item.innerText || '').split(String.fromCharCode(10)).slice(1).join(' '))
+    .join(' ');
+  // The most repeated long word of the turns is a word of the recording.
+  const counts = {};
+  (text.toLowerCase().match(/[а-яёa-z]{6,}/g) || []).forEach((word) => {
+    counts[word] = (counts[word] || 0) + 1;
+  });
+  // Anything that is also written on a control is the interface, not the speech:
+  // «править», the rename labels, the buttons of the header.
+  const controls = Array.from(document.querySelectorAll('button, [role="button"]'))
+    .map((button) => (button.textContent || '').toLowerCase())
+    .join(' ');
+  const best = Object.entries(counts)
+    .sort((a, b) => b[1] - a[1])
+    .find(([word, times]) => times > 1 && controls.indexOf(word) === -1);
+  window.__probeWord = best ? best[0] : '';
+  return window.__probeWord;
 })()
 """
 
@@ -134,6 +171,7 @@ def main() -> int:
     tab.send("Runtime.enable")
     tab.send("Page.navigate", {"url": url})
     time.sleep(5)
+    screen.dismiss_onboarding(tab)
     tab.js(
         "(() => { const b = Array.from(document.querySelectorAll('li button'))"
         ".find(x => /BMIT|real20/.test(x.textContent || '')); if (b) b.click(); })()"
@@ -142,19 +180,26 @@ def main() -> int:
         time.sleep(0.5)
         if tab.js("Boolean(document.querySelector('article'))"):
             break
+    if not tab.js("Boolean(document.querySelector('article'))"):
+        # The corpus is not always on the machine; any recording exercises the
+        # search field, and a check that skips itself proves nothing.
+        screen.open_first_recording(tab)
 
     failures: list[str] = []
     print(f"  поле поиска: {tab.js(WHERE)}")
     if "вне разделов" not in (tab.js(WHERE) or ""):
         failures.append("поле поиска по-прежнему лежит внутри раздела")
 
+    word = tab.js(PICK_WORD_JS)
+    print(f"  слово для поиска: {word!r}")
+
     if not tab.js(FOLD_TRANSCRIPT):
-        print("ПРОВАЛ: не нашёл раздел «Расшифровка»")
+        print("ПРОВАЛ: не нашёл раздел «Оригинал встречи»")
         return 1
     time.sleep(0.8)
     folded_height = tab.js("document.documentElement.scrollHeight")
     print(f"  расшифровка свёрнута, высота {folded_height}px")
-    still_there = tab.js("Boolean(document.querySelector('input[aria-label=\"Поиск по расшифровке\"]'))")
+    still_there = tab.js("Boolean(document.querySelector('input[aria-label=\"Поиск по расшифровке\"], input[aria-label=\"Search the transcript\"]'))")
     if not still_there:
         print("  поле поиска после сворачивания: НЕТ")
 

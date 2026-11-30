@@ -20,6 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from cdp import CDP  # noqa: E402
+import screen  # noqa: E402
 
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 PORT = 9331
@@ -108,6 +109,7 @@ def main() -> int:
     tab.send("Runtime.enable")
     tab.send("Page.navigate", {"url": url})
     time.sleep(4)
+    screen.dismiss_onboarding(tab)
     tab.js(
         "(() => { const b = Array.from(document.querySelectorAll('li button'))"
         ".find(x => /BMIT|real20/.test(x.textContent || '')); if (b) b.click(); })()"
@@ -116,6 +118,8 @@ def main() -> int:
         time.sleep(0.4)
         if tab.js("Boolean(document.querySelector('article'))"):
             break
+    if not tab.js("Boolean(document.querySelector('article'))"):
+        screen.open_first_recording(tab)
 
     failures: list[str] = []
     top = tab.js(GEOMETRY)

@@ -122,6 +122,17 @@ if [ -f "$USER_ENV" ]; then
   export PROTOKOL_ENV_FILE
 fi
 
+# The acceptance checks below read Russian words on screen -- «Расшифровка»,
+# «Свернуть всё», the label of the search field -- and the interface now follows
+# the system language, so on an English Mac they would wait for words the window
+# no longer shows and report a defect that is not there. The language is pinned
+# for this run alone: `config._load_env_file` never overwrites a variable that is
+# already set, so the person's own choice in the settings file is untouched. The
+# English interface is checked by the screenshot run, `SHOTS_LANGUAGE=en npm run
+# shots` in web/, which fails if a label it clicks is not there.
+UI_LANGUAGE=ru
+export UI_LANGUAGE
+
 HOST=127.0.0.1 PORT="$PORT" MODELS_DIR="$MODELS_DIR" \
   WEB_DIST_DIR="$RESOURCES/web" \
   "$EXE" >"$LOG" 2>&1 &

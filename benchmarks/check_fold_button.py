@@ -23,6 +23,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from cdp import CDP  # noqa: E402
+import screen  # noqa: E402
 
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 PORT = 9231
@@ -59,12 +60,11 @@ SEED = {
 STATE_JS = """
 (() => {
   const out = {};
-  document.querySelectorAll('section').forEach((s) => {
-    const h = s.querySelector('h3');
-    if (!h) return;
-    const name = (h.textContent || '').replace(/[^А-Яа-яЁё]/g, '').toLowerCase();
-    const trigger = h.querySelector('button[aria-expanded]');
-    if (trigger) out[name] = trigger.getAttribute('aria-expanded') === 'true';
+  // The document's own sections: the header carries other aria-expanded controls
+  // (the folder picker, for one), and a dropdown left open is not a section.
+  document.querySelectorAll('section button[aria-expanded]').forEach((button) => {
+    const name = (button.textContent || '').replace(/[^\\p{L}\\p{N}]/gu, '').toLowerCase();
+    if (name) out[name] = button.getAttribute('aria-expanded') === 'true';
   });
   return out;
 })()
@@ -165,7 +165,7 @@ def header_label(tab: Tab) -> str:
         """
       (() => {
         const b = Array.from(document.querySelectorAll('button'))
-          .find((x) => /Свернуть всё|Развернуть всё/.test(x.textContent || ''));
+          .find((x) => /Свернуть всё|Развернуть всё|Collapse everything|Expand everything/.test(x.textContent || ''));
         return b ? (b.textContent || '').trim() : 'КНОПКИ НЕТ';
       })()
     """
@@ -199,6 +199,7 @@ def main() -> int:
     tab.send("Page.enable")
     tab.send("Runtime.enable")
     time.sleep(4)
+    screen.dismiss_onboarding(tab)
 
     try:
         return run_checks(tab, shot_prefix, failures)
@@ -213,19 +214,7 @@ def run_checks(tab: Tab, shot_prefix: str, failures: list[str]) -> int:
     # itself carries no handler, so clicking it dispatches into nothing and the
     # page never changes. Prefers one with a summary, but falls back to any: the
     # seeded session carries none, and the check must still exercise the folding.
-    opened = tab.js(
-        """
-      (() => {
-        const rows = Array.from(document.querySelectorAll('li'));
-        const row = rows.find((r) => /выжимк/i.test(r.textContent || '')) || rows[0];
-        const target = row && row.querySelector('button');
-        if (!target) return false;
-        target.click();
-        return true;
-      })()
-    """
-    )
-    if not opened:
+    if not screen.open_first_recording(tab):
         print("ПРОВАЛ: в истории нет ни одной записи")
         return 1
 
@@ -236,7 +225,7 @@ def run_checks(tab: Tab, shot_prefix: str, failures: list[str]) -> int:
         time.sleep(0.5)
         # Booleans only: returning the node itself makes CDP walk the DOM and
         # fail with «Object reference chain is too long».
-        if tab.js("Boolean(document.querySelector('section h3'))"):
+        if tab.js("Boolean(document.querySelector('article'))"):
             break
     else:
         print("ПРОВАЛ: документ не открылся")
@@ -256,7 +245,7 @@ def run_checks(tab: Tab, shot_prefix: str, failures: list[str]) -> int:
     # otherwise keep the header button reading «Развернуть всё» whatever this
     # scenario does to the others.
     if not all(state.values()):
-        if click_text(tab, "Развернуть всё"):
+        if click_text(tab, "Развернуть всё") or click_text(tab, "Expand everything"):
             time.sleep(0.7)
             state = tab.js(STATE_JS)
         print(f"  приведено к раскрытому: {state}")
@@ -291,7 +280,7 @@ def run_checks(tab: Tab, shot_prefix: str, failures: list[str]) -> int:
     print(f"  надпись на кнопке: {label!r}")
 
     if all(state.values()):
-        if label != "Свернуть всё":
+        if label not in ("Свернуть всё", "Collapse everything"):
             failures.append(
                 f"всё открыто, но кнопка пишет {label!r} — кликнет и свернёт"
             )
@@ -299,7 +288,7 @@ def run_checks(tab: Tab, shot_prefix: str, failures: list[str]) -> int:
         failures.append(f"раздел не вернулся в открытое состояние: {state}")
 
     # Fold everything, then unfold everything, checking the label each way.
-    if not click_text(tab, "Свернуть всё"):
+    if not (click_text(tab, "Свернуть всё") or click_text(tab, "Collapse everything")):
         failures.append("нет кнопки «Свернуть всё»")
     else:
         time.sleep(0.7)
@@ -319,7 +308,7 @@ def run_checks(tab: Tab, shot_prefix: str, failures: list[str]) -> int:
         print(f"  после «Развернуть всё»: {state}, надпись {label!r}")
         if not all(state.values()):
             failures.append(f"«Развернуть всё» что-то оставило свёрнутым: {state}")
-        if label != "Свернуть всё":
+        if label not in ("Свернуть всё", "Collapse everything"):
             failures.append(f"после разворачивания надпись {label!r}, ожидалось «Свернуть всё»")
         tab.shot(f"{shot_prefix}-open")
 

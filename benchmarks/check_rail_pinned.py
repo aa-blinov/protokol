@@ -22,12 +22,16 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from cdp import CDP  # noqa: E402
+import screen  # noqa: E402
 
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 PORT = 9351
 PROFILE = "/tmp/protokol-rail-chrome"
-# The rail's top is the header's bottom plus 1.5rem (24 px), see the .rail rule in index.css.
-GAP_PX = 24
+# The rail sticks directly under the header: `.rail` in web/src/app.css takes
+# `--ui-bar-height` and adds the 1px rule of the header's border. It used to sit
+# 1.5rem lower, with the page showing through the gap; a sidebar that scrolls on
+# its own is a sidebar that reaches the top.
+GAP_PX = 1
 
 SPACER_JS = """
 (() => {
@@ -46,7 +50,7 @@ SPACER_JS = """
 
 GEOMETRY = """
 (() => {
-  const rail = document.querySelector('aside.rail');
+  const rail = document.querySelector('.rail');
   const head = document.querySelector('header');
   if (!rail || !head) return null;
   const box = rail.getBoundingClientRect();
@@ -129,10 +133,13 @@ def main() -> int:
     set_width(tab, 1280)
     tab.send("Page.navigate", {"url": url})
     time.sleep(4)
+    screen.dismiss_onboarding(tab)
     for _ in range(20):
-        if tab.js("Boolean(document.querySelector('aside.rail') && document.querySelector('header'))"):
+        if tab.js("Boolean(document.querySelector('.rail') && document.querySelector('header'))"):
             break
         time.sleep(0.4)
+    if not tab.js("Boolean(document.querySelector('.rail'))"):
+        screen.open_first_recording(tab)
 
     if not tab.js(SPACER_JS):
         print("ПРОВАЛ: нет рабочей области <main>")
@@ -142,7 +149,7 @@ def main() -> int:
     failures: list[str] = []
     top = tab.js(GEOMETRY)
     if not top:
-        print("ПРОВАЛ: нет панели истории (aside.rail)")
+        print("ПРОВАЛ: нет панели истории (.rail)")
         return 1
     print(f"  наверху: панель на {top['rail']}px, низ шапки {top['head']}px, position={top['position']}")
     if top["position"] != "sticky":

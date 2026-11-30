@@ -20,6 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from cdp import CDP  # noqa: E402
+import screen  # noqa: E402
 
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 PORT = 9331
@@ -173,6 +174,7 @@ def main() -> int:
     # reload runs on about:blank and every screen measures the same two buttons.
     tab.send("Page.navigate", {"url": f"http://127.0.0.1:{port}/"})
     time.sleep(3.0)
+    screen.dismiss_onboarding(tab)
 
     seen: dict[tuple, list[str]] = {}
     fields: list[dict] = []
