@@ -179,11 +179,24 @@ async function request(input: string, init?: RequestInit): Promise<Response> {
     // turned into "connection lost", and swallowed by the callers — every
     // request in the app failed silently and the history rendered empty.
     return await fetch(input, withToken(init));
-  } catch {
+  } catch (error) {
+    // This catch used to swallow cancellations too, and turned them into
+    // "connection lost": the person pressed Cancel and got a red failure notice.
+    // A cancellation is not a failure -- `isCancelled` recognises it and the
+    // callers keep quiet about it.
+    if (isCancelled(error)) throw error;
     throw new Error(
       "Связь с внутренним сервисом прервалась. Закройте и снова откройте приложение, затем повторите.",
     );
   }
+}
+
+/** True when a request was dropped by its own AbortController.
+ *
+ *  The person pressed «Отменить», so the screen must go quiet instead of showing
+ *  the "connection lost" sentence the wrapper invents for a dead sidecar. */
+export function isCancelled(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "AbortError";
 }
 
 async function toError(response: Response): Promise<never> {
@@ -242,6 +255,8 @@ export async function analyseAudio(
   diarize = true,
   dualChannel = false,
   diarizeMic = false,
+  /** Lets the person stop waiting: the request is dropped, the answer is not read. */
+  signal?: AbortSignal,
 ): Promise<AnalysisResult> {
   const form = new FormData();
   form.append("file", file);
@@ -252,7 +267,7 @@ export async function analyseAudio(
   form.append("diarize", String(diarize));
   if (dualChannel) form.append("dual_channel", "true");
   if (diarizeMic) form.append("diarize_mic", "true");
-  const response = await request("/api/analyse", { method: "POST", body: form });
+  const response = await request("/api/analyse", { method: "POST", body: form, signal });
   if (!response.ok) await toError(response);
 
   let result: AnalysisResult | null = null;
@@ -298,6 +313,8 @@ export async function summarize(
   extra?: string | null,
   maskedText?: string,
   entityMap?: Record<string, string>,
+  /** Dropping the wait is not the same as not paying, so the caller says so. */
+  signal?: AbortSignal,
 ): Promise<SummarizeResult> {
   const response = await request("/api/summarize", {
     method: "POST",
@@ -316,6 +333,7 @@ export async function summarize(
       // always costs nothing.
       entity_map: entityMap ?? {},
     }),
+    signal,
   });
   if (!response.ok) await toError(response);
   return response.json();
@@ -943,6 +961,7 @@ export async function askMeetings(
   question: string,
   sessionIds?: string[],
   folder?: string,
+  signal?: AbortSignal,
 ): Promise<AskResponse> {
   const response = await request("/api/ask", {
     method: "POST",
@@ -952,6 +971,7 @@ export async function askMeetings(
       session_ids: sessionIds ?? null,
       folder: folder ?? null,
     }),
+    signal,
   });
   if (!response.ok) await toError(response);
   return response.json();

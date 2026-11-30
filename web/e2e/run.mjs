@@ -134,10 +134,75 @@ async function runChecks(browser, base, stubUrl) {
   check('телефон 375px: нет горизонтальной прокрутки', width.scroll <= width.client, JSON.stringify(width));
   await shot('07-phone.png');
 
-  // 10. Browser console
+  // 10. Строка истории открывается кликом в любом месте, а не только по названию
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.waitForTimeout(300);
+  await page.locator('nav button', { hasText: 'История' }).first().click();
+  await page.waitForTimeout(600);
+  const row = page.locator('li[data-item]').first();
+  check('у строки истории курсор-указатель', (await row.evaluate((el) => getComputedStyle(el).cursor)) === 'pointer');
+  const date = await row.locator('div.mt-0\\.5').first().boundingBox();
+  await page.mouse.click(date.x + 6, date.y + 6);
+  await page.waitForTimeout(900);
+  check('клик по дате в строке открыл встречу', (await screen()).includes('ВЫЖИМКА'));
+  await shot('08-row-click.png');
+
+  // 11. Режимы: у готовых выжимок галочка, у остальных её нет, и сказано про плату
+  const ticks = await page.evaluate(() => [...document.querySelectorAll('button')]
+    .filter((b) => /ОТВЕТ|Решения и задачи|Договорённости сторон|Краткий пересказ/.test(b.innerText))
+    .map((b) => ({ label: b.innerText.trim(), ticks: b.querySelectorAll('svg').length })));
+  const made = ticks.filter((t) => t.ticks > 0).map((t) => t.label);
+  const notMade = ticks.filter((t) => t.ticks === 0).map((t) => t.label);
+  check('у готовых режимов на чипе галочка', made.length >= 2, made.join(', '));
+  check('у режима без выжимки галочки нет', notMade.length >= 1, notMade.join(', '));
+  check('рядом с режимами сказано, что новый режим платный', /С галочкой/.test(await screen()));
+
+  // 12. Настройки: оглавление разделов и сохранение, видимое без прокрутки
+  await page.getByRole('button', { name: 'Настройки', exact: true }).first().click();
+  await page.locator('#settings-panel').waitFor();
+  await page.waitForTimeout(500);
+  const settingsShape = await page.evaluate(() => {
+    const panel = document.querySelector('#settings-panel');
+    const save = panel.querySelector('button[type=submit]');
+    const r = save ? save.getBoundingClientRect() : null;
+    return {
+      sections: [...panel.querySelectorAll('h3')].some((h) => h.innerText.trim().toLowerCase() === 'разделы'),
+      anchors: panel.querySelectorAll('[id^="settings-"]').length,
+      saveVisible: r ? r.top >= 0 && r.bottom <= window.innerHeight : false,
+    };
+  });
+  check('в настройках есть оглавление разделов', settingsShape.sections, JSON.stringify(settingsShape));
+  check('у разделов есть якоря для перехода', settingsShape.anchors >= 10, String(settingsShape.anchors));
+  check('«Сохранить настройки» видно без прокрутки', settingsShape.saveVisible);
+  await shot('09-settings-sections.png');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+
+  // 13. Правка реплики: редактор закрывается только после ответа API
+  await page.route('**/api/retranscript', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    await route.continue();
+  });
+  await page.getByRole('button', { name: 'Поправить реплику' }).first().click();
+  await page.waitForTimeout(200);
+  await page.locator('textarea').first().fill('Проверка е2е: реплика исправлена вручную.');
+  await page.getByRole('button', { name: 'Сохранить правку' }).click();
+  await page.waitForTimeout(400);
+  const duringSave = await page.evaluate(() => ({
+    editorOpen: [...document.querySelectorAll('textarea')].some((t) => t.value.includes('Проверка е2е')),
+    saving: /Сохраняем/.test(document.body.innerText),
+  }));
+  check('во время сохранения правки редактор остаётся открытым', duringSave.editorOpen);
+  check('во время сохранения сказано «Сохраняем…»', duringSave.saving);
+  await page.waitForTimeout(3000);
+  check('после ответа правка на месте и редактор закрыт',
+    (await screen()).includes('Проверка е2е') && !(await page.evaluate(() => [...document.querySelectorAll('textarea')].length > 0)));
+  await page.unroute('**/api/retranscript');
+
+  // 14. Browser console
   check('в консоли браузера нет ошибок', consoleErrors.length === 0, consoleErrors.slice(0, 2).join(' | ').slice(0, 300));
 
-  // 11. Stored state: both summaries on disk with their own replies
+  // 15. Stored state: both summaries on disk with their own replies
   stored = await session();
   const replies = Object.values(stored.summaries).map((item) => item.reply || '');
   check('на диске обе выжимки с текстом своих ответов', replies.some((t) => t.includes('ОТВЕТ-1')) && replies.some((t) => t.includes('ОТВЕТ-2')));

@@ -53,6 +53,35 @@
   export let onThemeChange: (mode: "system" | "light" | "dark") => void = () => {};
   export let onTextScaleChange: (scale: number) => void = () => {};
 
+  // One page, eleven sections, a viewport of 900 px. The list is what turns a two
+  // thousand pixel form into a place where the key field is one click away.
+  const SECTIONS: Array<{ id: string; label: string }> = [
+    { id: "settings-model", label: t('Подключение к модели (необязательно)') },
+    { id: "settings-summary", label: t('Выжимка') },
+    { id: "settings-ner", label: t('Защита данных (NER)') },
+    { id: "settings-storage", label: t('Хранение записей') },
+    { id: "settings-calendar", label: t('Календарь') },
+    { id: "settings-system", label: t('Система') },
+    { id: "settings-mcp", label: t('Локальный MCP-сервер') },
+    { id: "settings-s3", label: t('Резервное копирование в S3') },
+    { id: "settings-models", label: t('Модели на этом Mac') },
+    { id: "settings-diagnostics", label: t('Диагностика') },
+    { id: "settings-license", label: t('Лицензия') },
+  ];
+
+  /** Scrolls to a section and puts the keyboard there as well: scrolling alone
+   *  leaves the focus on the link, so the next Tab starts at the top again. */
+  function jumpToSection(id: string) {
+    const section = document.getElementById(id);
+    if (!section) return;
+    section.scrollIntoView({ block: "start", behavior: "smooth" });
+    const heading = section.querySelector<HTMLElement>("h3");
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+    }
+  }
+
   const THEME_OPTIONS = [
     { value: "system" as const, label: t('Системная') },
     { value: "light" as const, label: t('Светлая') },
@@ -600,7 +629,22 @@
 
   {#if state}
     <form class="space-y-6" on:submit|preventDefault={() => void submit()}>
-      <Section spacing="sm">
+      <Section spacing="sm" class="!pb-1">
+        <h3 class="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Разделы')}</h3>
+        <div class="flex flex-wrap gap-x-4 gap-y-1.5 text-xs">
+          {#each SECTIONS as item (item.id)}
+            <button
+              type="button"
+              class="rounded-ui px-0.5 text-ink-soft underline-offset-2 hover:text-ink hover:underline"
+              on:click={() => jumpToSection(item.id)}
+            >
+              {item.label}
+            </button>
+          {/each}
+        </div>
+      </Section>
+
+      <Section spacing="sm" id="settings-model">
         <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Подключение к модели (необязательно)')}</h3>
         <div class="space-y-4">
           <RadioGroup
@@ -750,7 +794,7 @@
 
       <Separator />
 
-      <Section spacing="sm">
+      <Section spacing="sm" id="settings-summary">
         <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Выжимка')}</h3>
         <div class="space-y-4">
           <RadioGroup
@@ -814,7 +858,7 @@
 
       <Separator />
 
-      <Section spacing="sm">
+      <Section spacing="sm" id="settings-ner">
         <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Защита данных (NER)')}</h3>
         <div class="space-y-2">
           <label for="mask-pii-cb" class="flex cursor-pointer items-center gap-2.5 text-sm text-ink">
@@ -834,7 +878,7 @@
 
       <Separator />
 
-      <Section spacing="sm">
+      <Section spacing="sm" id="settings-storage">
         <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Хранение записей')}</h3>
         <div class="space-y-4">
           <div class="flex flex-wrap items-center gap-2">
@@ -866,7 +910,7 @@
 
       <Separator />
 
-      <Section spacing="sm">
+      <Section spacing="sm" id="settings-calendar">
         <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Календарь')}</h3>
         <div class="space-y-2">
           <TextField
@@ -883,7 +927,7 @@
 
       <Separator />
 
-      <Section spacing="sm">
+      <Section spacing="sm" id="settings-system">
         <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Система')}</h3>
         <div class="space-y-4">
           <div>
@@ -962,7 +1006,7 @@
 
       <Separator />
 
-      <Section spacing="sm">
+      <Section spacing="sm" id="settings-mcp">
         <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Локальный MCP-сервер')}</h3>
         <div class="space-y-2">
           <label for="mcp-write-cb" class="flex cursor-pointer items-center gap-2.5 text-sm text-ink">
@@ -981,7 +1025,13 @@
         </div>
       </Section>
 
-      <div class="flex justify-end pt-2">
+      <!-- Панель сохранения прилипает к низу окна: ключ правят в первом разделе,
+           а кнопка жила в конце двухтысячепиксельной формы, и человек уходил
+           вниз через семь разделов, чтобы сохранить одну строку. -->
+      <div
+        class="sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center justify-between gap-3 border-t border-line bg-canvas/95 px-1 py-3 backdrop-blur"
+      >
+        <p class="text-xs text-ink-faint">{t('Сохранение доступно с любого места страницы.')}</p>
         <Button type="submit" variant="primary" size="md" disabled={saving || locked} loading={saving}>
           {saving ? t('Сохраняем…') : t('Сохранить настройки')}
         </Button>
@@ -1033,7 +1083,7 @@
     </Modal>
   {/if}
 
-  <Section spacing="sm">
+  <Section spacing="sm" id="settings-s3">
     <h3 class="mb-1 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Резервное копирование в S3')}</h3>
     <p class="mb-4 text-xs text-ink-soft">{t('Сохраняется той же кнопкой «Сохранить настройки», что и остальное на странице.')}</p>
     <div class="space-y-4">
@@ -1066,12 +1116,12 @@
     </div>
   </Section>
 
-  <Section spacing="sm">
+  <Section spacing="sm" id="settings-models">
     <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Модели на этом Mac')}</h3>
     <LocalModels onChanged={onModelsChanged} />
   </Section>
 
-  <Section spacing="sm">
+  <Section spacing="sm" id="settings-diagnostics">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Диагностика')}</h3>
@@ -1156,7 +1206,7 @@
   </Section>
 
   {#if health?.license}
-      <Section spacing="sm">
+      <Section spacing="sm" id="settings-license">
       <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Лицензия')}</h3>
       <div class="flex flex-wrap items-center justify-between gap-3">
         <p class="text-sm text-ink-soft">

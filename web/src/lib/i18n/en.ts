@@ -662,4 +662,22 @@ export const EN: Record<string, string> = {
   // the privacy sentence of Help, split so the marker keeps its monospace
   "Распознавание речи (GigaAM v3), разделение по говорящим и поиск персональных данных (ruBERT + правила для ФИО, телефонов, паспортов, ИНН, СНИЛС, карт и счетов) работают локально на вашем Mac. Во внешнюю модель отправляется только обезличенный текст с метками вида": "Speech recognition (GigaAM v3), speaker turns and personal data detection (ruBERT plus rules for names, phones, passports, tax ids, social insurance numbers, cards and accounts) run locally on your Mac. Only the masked text leaves, with labels of the form",
   ", а реальные имена возвращаются обратно на вашем устройстве.": ", and the real names come back on your device.",
+
+  // Waiting that can be stopped, and the two ways a summary is chosen.
+  "мин": "min",
+  "Составляем выжимку": "Writing the summary",
+  "Распознавание уже сделанной части сохранится в кеше: загрузите файл снова, и повторный разбор пойдёт быстрее.": "The part already recognised stays in the cache: load the file again and the second run is quicker.",
+  "Отмена прекращает ожидание. Провайдер может успеть посчитать запрос — тогда он будет оплачен, а ответ не покажется.": "Cancelling stops the wait. The provider may finish counting the request — then it is charged and the answer is dropped.",
+  "С галочкой — эта выжимка уже есть, переключение ничего не стоит. Режим без галочки отправит текст модели ещё раз: это новая выжимка и новые деньги.": "A tick means this summary already exists and switching to it is free. A mode without a tick sends the text to the model again: a new summary and new money.",
+  "У этой встречи такой режим уже есть. Запуск заменит его новой выжимкой и снова отправит текст модели.": "This recording already has that mode. Running it replaces the summary and sends the text to the model again.",
+  // «Спросить» without a model
+  "Для ответов нужна модель: ключ или локальная LLM в настройках": "Answers need a model: a key or a local LLM in the settings",
+  "Сначала подключите модель": "Connect a model first",
+  "«Спросить» отвечает через модель. Укажите ключ API или адрес локальной LLM — расшифровки и выжимки работают и без неё.": "Asking answers through the model. Add an API key or the address of a local LLM — transcripts and summaries work without one.",
+  // A corrected turn, kept on screen until the API answers
+  "Заново обезличиваем текст — это несколько секунд.": "Masking the text again — a few seconds.",
+  "Правка не сохранилась. Текст остался в поле — попробуйте ещё раз.": "The correction was not saved. The text is still in the field — try again.",
+  "Дождитесь, пока сохранится предыдущая правка": "Wait until the previous correction is saved",
+  // Settings: the list of sections and the save bar that follows the scroll
+  "Сохранение доступно с любого места страницы.": "Saving works from anywhere on the page.",
 };

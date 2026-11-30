@@ -11,6 +11,41 @@ All notable changes to protokol. Versions are ordered newest first.
   works on the code next.
 -->
 
+## [Unreleased]
+
+### Changed
+
+- **A long wait can be stopped.** Analysing a recording, writing a summary and asking a
+  question all show a cancel button now, plus the seconds already spent; `api.ts` takes an
+  `AbortSignal` and `isCancelled` keeps a cancellation from being reported as a broken
+  connection. The summary card sticks to the top of the window and the same button sits in
+  the compose panel, because the panel is at the bottom of a long document and a control
+  that scrolls out of sight is not a control. Cancelling a summary stops the wait, not the
+  bill: the provider may already be generating, and the card says so.
+- **A summary mode says whether it is free.** Modes whose summary exists carry a tick and
+  switch between finished texts without a request; a mode without a tick sends the text to
+  the model again, and the hint beside the chips and the warning in the compose panel say
+  so before the money is spent.
+- **Settings can be navigated.** Eleven sections on one page grew a list of their names at
+  the top (scrolls and moves the focus) and a save bar that sticks to the bottom of the
+  window; the key is edited in the first section and saving used to be two thousand pixels
+  below it.
+- **«Спросить» without a model is a working button, not a dead one.** It stays focusable,
+  gives its reason in a toast and opens the settings where the reason is fixed — a
+  `disabled` button has no focus, so its `title` never reached the keyboard.
+
+### Fixed
+
+- **A history row opens where it is clicked.** The hover highlight covered the whole row
+  and only the title did anything, so a click on the date read as "the app is broken". The
+  row's padding, the date and the free space now open the meeting; buttons, the folder
+  field and the context menu keep their own clicks, and the three copies of the open logic
+  became one `openSession`.
+- **Correcting a turn no longer loses the correction.** The editor used to close before the
+  request and send the text afterwards: a failure left nothing to retry, and the same turn
+  could be edited twice with the later answer winning at random. It now stays open, says
+  «Сохраняем…», blocks a second edit, and shows the reason in place when the API refuses.
+
 ## [1.1.0] - 2026-11-30
 
 ### Added

@@ -18,7 +18,11 @@
   export let onRenameSpeaker: ((oldLabel: string, newLabel: string) => void) | null = null;
   // A correction the person knows is right: recognition gets names and numbers
   // wrong, and the one reading the transcript is the one who was in the room.
-  export let onEditTurn: ((index: number, text: string) => void) | null = null;
+  // Returns whether the API took it: the editor stays open until it answers, so a
+  // failure does not swallow what was typed.
+  export let onEditTurn: ((index: number, text: string) => Promise<boolean>) | null = null;
+  /** A correction is on its way to the API; a second one would race the first. */
+  export let turnEditBusy = false;
   export let suggestedSpeakers: string[] = [];
   export let currentTime = -1;
 
@@ -26,17 +30,37 @@
   let speakerDraft = "";
   let editingTurn: number | null = null;
   let turnDraft = "";
+  let savingTurn = false;
+  let turnFailed = false;
 
   function startTurnEdit(index: number, text: string) {
-    if (!onEditTurn) return;
+    if (!onEditTurn || savingTurn) return;
     editingTurn = index;
     turnDraft = text;
+    turnFailed = false;
   }
 
-  function commitTurnEdit(index: number, before: string) {
+  /** Closes the editor only after the API answered.
+   *
+   *  It used to close first and send afterwards: the text vanished from the screen
+   *  while the masking ran, a failure left no way back to the words, and the same
+   *  turn could be edited twice at once with the later answer winning at random. */
+  async function commitTurnEdit(index: number, before: string) {
     const next = turnDraft.trim();
-    editingTurn = null;
-    if (next && next !== before.trim()) onEditTurn?.(index, next);
+    if (savingTurn) return;
+    if (!next || next === before.trim()) {
+      editingTurn = null;
+      return;
+    }
+    savingTurn = true;
+    turnFailed = false;
+    try {
+      const ok = (await onEditTurn?.(index, next)) ?? false;
+      if (ok) editingTurn = null;
+      else turnFailed = true;
+    } finally {
+      savingTurn = false;
+    }
   }
 
   function startSpeakerEdit(label: string) {
@@ -199,27 +223,45 @@
               {#if editingTurn === index}
                 <div class="space-y-1">
                   <textarea
-                    class="w-full rounded border border-line bg-canvas px-2 py-1 text-sm leading-relaxed text-ink focus:border-accent focus:outline-none"
+                    class="w-full rounded border border-line bg-canvas px-2 py-1 text-sm leading-relaxed text-ink focus:border-accent focus:outline-none disabled:opacity-70"
                     rows="3"
                     bind:value={turnDraft}
+                    disabled={savingTurn}
                     on:keydown={(e) => {
-                      if (e.key === "Escape") editingTurn = null;
-                      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) commitTurnEdit(index, segment.text);
+                      if (e.key === "Escape" && !savingTurn) editingTurn = null;
+                      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void commitTurnEdit(index, segment.text);
                     }}
                   />
                   <div class="flex flex-wrap items-center gap-2 text-[11px] text-ink-faint">
                     <button
                       type="button"
-                      class="rounded border border-line bg-surface px-2 py-0.5 text-ink hover:border-accent/50"
-                      on:click={() => commitTurnEdit(index, segment.text)}
+                      class="rounded border border-line bg-surface px-2 py-0.5 text-ink hover:border-accent/50 disabled:cursor-not-allowed disabled:opacity-50"
+                      disabled={savingTurn}
+                      on:click={() => void commitTurnEdit(index, segment.text)}
                     >
-                      {t('Сохранить правку')}
+                      {savingTurn ? t('Сохраняем…') : t('Сохранить правку')}
                     </button>
-                    <button type="button" class="hover:text-ink" on:click={() => (editingTurn = null)}>
+                    <button
+                      type="button"
+                      class="hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
+                      disabled={savingTurn}
+                      on:click={() => (editingTurn = null)}
+                    >
                       {t('Отмена')}
                     </button>
-                    <span>{t('⌘↵ — сохранить, Esc — отмена. Текст заново обезличивается.')}</span>
+                    <span>
+                      {#if savingTurn}
+                        {t('Заново обезличиваем текст — это несколько секунд.')}
+                      {:else}
+                        {t('⌘↵ — сохранить, Esc — отмена. Текст заново обезличивается.')}
+                      {/if}
+                    </span>
                   </div>
+                  {#if turnFailed}
+                    <p class="text-[11px] text-danger">
+                      {t('Правка не сохранилась. Текст остался в поле — попробуйте ещё раз.')}
+                    </p>
+                  {/if}
                 </div>
               {:else}
                 <div class="flex items-start gap-2">
@@ -229,9 +271,10 @@
                   {#if onEditTurn}
                     <button
                       type="button"
-                      title={t('Поправить реплику')}
+                      title={turnEditBusy ? t('Дождитесь, пока сохранится предыдущая правка') : t('Поправить реплику')}
                       aria-label={t('Поправить реплику')}
-                      class="mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[11px] text-ink-faint hover:text-ink"
+                      class="mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[11px] text-ink-faint hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+                      disabled={turnEditBusy}
                       on:click={() => startTurnEdit(index, segment.text)}
                     >
                       {t('править')}

@@ -65,6 +65,7 @@
     getSessions,
     getSettings,
     getUpcomingCalendar,
+    isCancelled,
     restoreDictation,
     retranscript,
     saveFolders,
@@ -229,6 +230,49 @@
   let busy: Busy = "none";
   let progress: AnalysisProgress | null = null;
   let error = "";
+
+  // Отмена. Один контроллер на одну долгую операцию: разбор файла, выжимка,
+  // вопрос по встречам. Раньше остановить ожидание было нельзя ничем, кроме
+  // закрытия окна, и человек с часовой записью смотрел на неподвижную полосу.
+  let analysisAbort: AbortController | null = null;
+  let summaryAbort: AbortController | null = null;
+  let askAbort: AbortController | null = null;
+  // Сколько уже ждём: полоса выжимки не знает процентов, но знает время.
+  let busySince = 0;
+  let busySeconds = 0;
+  let busyClock: ReturnType<typeof setInterval> | null = null;
+
+  function startBusyClock() {
+    stopBusyClock();
+    busySince = Date.now();
+    busySeconds = 0;
+    busyClock = setInterval(() => {
+      busySeconds = Math.max(0, Math.round((Date.now() - busySince) / 1000));
+    }, 1000);
+  }
+
+  /** «12 с», «1 мин 05 с»: полоса выжимки не знает процентов, зато знает время. */
+  function elapsedLabel(seconds: number): string {
+    return seconds >= 60 ? `${Math.floor(seconds / 60)} ${t('мин')} ${String(seconds % 60).padStart(2, "0")} ${t('с')}` : `${seconds} ${t('с')}`;
+  }
+
+  function stopBusyClock() {
+    if (busyClock) clearInterval(busyClock);
+    busyClock = null;
+    busySeconds = 0;
+  }
+
+  function cancelAnalysis() {
+    analysisAbort?.abort();
+  }
+
+  function cancelSummary() {
+    summaryAbort?.abort();
+  }
+
+  function cancelAsk() {
+    askAbort?.abort();
+  }
   let dragging = false;
   let dragDepth = 0;
 
@@ -281,6 +325,9 @@
   let audioPlaying = false;
   let editingId: string | null = null;
   let draftName = "";
+  // Одна правка за раз: два одновременных переобезличивания одного текста
+  // возвращались в непредсказуемом порядке.
+  let turnEditBusy = false;
   let confirmDeleteId: string | null = null;
   let workingOn = "";
   let redoOpen = false;
@@ -561,6 +608,8 @@
     busy = "analysing";
     view = "empty";
     progress = { stage: "transcribe", pct: 0, message: t('Загрузка файла') };
+    analysisAbort = new AbortController();
+    startBusyClock();
     try {
       const count = participants !== null && participants > 0 ? participants : null;
       const result: AnalysisResult = await analyseAudio(
@@ -570,6 +619,7 @@
         separating,
         dualChannel,
         diarizeMic,
+        analysisAbort.signal,
       );
       const linkedEvent = pendingCalendarEvent;
       pendingCalendarEvent = null;
@@ -604,18 +654,24 @@
       void clearDraft();
       view = llmConfigured ? "review" : "document";
     } catch (caught) {
-      const msg = caught instanceof Error ? caught.message : String(caught);
-      fail(msg);
-      if (/не распознано речи|пуст/i.test(msg)) {
-        draftRecording = null;
-        void clearDraft();
-      } else {
-        void loadDraft().then((d) => (draftRecording = d));
+      // Отмена — не отказ: человек сам попросил остановиться, и красная плашка
+      // «Связь с внутренним сервисом прервалась» здесь была бы ложью.
+      if (!isCancelled(caught)) {
+        const msg = caught instanceof Error ? caught.message : String(caught);
+        fail(msg);
+        if (/не распознано речи|пуст/i.test(msg)) {
+          draftRecording = null;
+          void clearDraft();
+        } else {
+          void loadDraft().then((d) => (draftRecording = d));
+        }
       }
       view = previousView;
     } finally {
       busy = "none";
       progress = null;
+      analysisAbort = null;
+      stopBusyClock();
     }
   }
 
@@ -625,6 +681,8 @@
     error = "";
     workingOn = target.name;
     busy = "summarising";
+    summaryAbort = new AbortController();
+    startBusyClock();
     try {
       const result = await summarize(
         target.analysis.cache_key,
@@ -633,6 +691,7 @@
         settings.extra,
         target.analysis.masked_text,
         target.analysis.entity_map,
+        summaryAbort.signal,
       );
       // Merged into the record as it is now, not as it was when the request went
       // out: a rename or a note typed while the model was thinking is later than
@@ -648,10 +707,14 @@
       view = "document";
       return true;
     } catch (caught) {
-      fail(caught instanceof Error ? caught.message : String(caught));
+      // Отменённая выжимка не оставляет ни ошибки, ни выжимки: панель остаётся
+      // открытой, чтобы можно было нажать ещё раз.
+      if (!isCancelled(caught)) fail(caught instanceof Error ? caught.message : String(caught));
       return false;
     } finally {
       busy = "none";
+      summaryAbort = null;
+      stopBusyClock();
     }
   }
 
@@ -660,15 +723,17 @@
     if (!q || askBusy) return;
     askBusy = true;
     askError = "";
+    askAbort = new AbortController();
     try {
       const folderFilter = askFolder !== "__all__" ? askFolder : undefined;
-      const res = await askMeetings(q, undefined, folderFilter);
+      const res = await askMeetings(q, undefined, folderFilter, askAbort.signal);
       askHistory = [{ question: q, result: res }, ...askHistory];
       askQuestion = "";
     } catch (caught) {
-      askError = caught instanceof Error ? caught.message : String(caught);
+      if (!isCancelled(caught)) askError = caught instanceof Error ? caught.message : String(caught);
     } finally {
       askBusy = false;
+      askAbort = null;
     }
   }
 
@@ -806,8 +871,9 @@
    * heard, and doing that in the browser would mean trusting the browser to run the
    * privacy rules.
    */
-  async function editTurn(index: number, text: string) {
-    if (!current) return;
+  async function editTurn(index: number, text: string): Promise<boolean> {
+    if (!current || turnEditBusy) return false;
+    turnEditBusy = true;
     const edited = current.analysis.segments.map((segment, position) =>
       position === index ? { ...segment, text } : segment,
     );
@@ -843,8 +909,14 @@
           : t('Текст заново обезличен.'),
         tone: "success",
       });
+      return true;
     } catch (e) {
+      // Редактор остаётся открытым с тем, что человек напечатал: закрыть его на
+      // ошибке значило бы потерять правку и просить набрать её заново.
       toast({ title: e instanceof Error ? e.message : String(e), tone: "danger", duration: 0 });
+      return false;
+    } finally {
+      turnEditBusy = false;
     }
   }
 
@@ -874,16 +946,36 @@
     { value: "trash", label: t('В корзину'), shortcut: "⌫", danger: true },
   ];
 
+  /** Открыть встречу. Один путь для строки, для меню строки и для клавиатуры:
+   *  раньше этот блок был скопирован в двух местах, и правку в одном из них
+   *  второй не замечал. */
+  function openSession(session: Session) {
+    if (session.deletedAt) return;
+    current = session;
+    shownMode = null;
+    docQuery = "";
+    docCursor = 0;
+    view = "document";
+    error = "";
+  }
+
+  /** Клик по строке истории открывает встречу в любом её месте.
+   *
+   *  Подсветка при наведении красила всю строку, а открывало только название:
+   *  клик по дате или по пустому месту справа молчал, и это читалось как
+   *  «приложение не работает». Клики по своим кнопкам, полю папки и меню
+   *  остаются за ними. */
+  function onRowClick(event: MouseEvent, session: Session) {
+    const target = event.target as HTMLElement | null;
+    if (target?.closest("button, a, input, select, textarea, label, [role=menu]")) return;
+    if (selectedFolder === "__trash__") return;
+    openSession(session);
+  }
+
   function onRowMenu(event: CustomEvent, session: Session) {
     const value = (event.detail as { value?: string } | undefined)?.value;
     if (value === "open") {
-      selectedFolder = selectedFolder === "__trash__" ? selectedFolder : selectedFolder;
-      current = session;
-      shownMode = null;
-      docQuery = "";
-      docCursor = 0;
-      view = "document";
-      error = "";
+      openSession(session);
     } else if (value === "rename") {
       editingId = session.id;
       draftName = session.name;
@@ -1205,6 +1297,10 @@
   onDestroy(() => {
     clearInterval(recTimer);
     clearTimeout(estimateTimer);
+    stopBusyClock();
+    analysisAbort?.abort();
+    summaryAbort?.abort();
+    askAbort?.abort();
     unsubTray?.();
     unsubCall?.();
     unsubSystemTheme?.();
@@ -1330,13 +1426,26 @@
                 <span>{t('Главная')}</span>
               </div>
             </SidebarItem>
+            <!-- Пункт остаётся рабочей кнопкой, а не `disabled` и не `aria-disabled`:
+                 у выключенной кнопки нет фокуса, объяснение в `title` не доходит ни до
+                 клавиатуры, ни до тех, кто не держит курсор над пунктом, а `aria-disabled`
+                 обещает, что нажатие ничего не сделает — здесь оно ведёт в настройки. -->
             <SidebarItem
               active={!settingsOpen && view === "ask"}
-              disabled={!llmConfigured}
-              title={!llmConfigured ? t('Настройте ключ API или локальную LLM в Настройках') : undefined}
+              class={llmConfigured ? "" : "opacity-60"}
               label={t('Спросить')}
+              title={llmConfigured ? undefined : t('Для ответов нужна модель: ключ или локальная LLM в настройках')}
               on:click={() => {
-                if (!llmConfigured) return;
+                if (!llmConfigured) {
+                  openSettings();
+                  toast({
+                    title: t('Сначала подключите модель'),
+                    description: t('«Спросить» отвечает через модель. Укажите ключ API или адрес локальной LLM — расшифровки и выжимки работают и без неё.'),
+                    tone: "info",
+                    duration: 9000,
+                  });
+                  return;
+                }
                 settingsOpen = false;
                 view = "ask";
                 error = "";
@@ -1597,19 +1706,49 @@
 
         {#if busy === "analysing" && progress}
           <Card padding="lg" class="no-print mb-6 space-y-3">
-            <h2 class="text-base font-bold text-ink">{t('Обрабатываем запись')}</h2>
+            <div class="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 class="text-base font-bold text-ink">{t('Обрабатываем запись')}</h2>
+              <span class="text-xs tabular-nums text-ink-faint">{elapsedLabel(busySeconds)}</span>
+            </div>
             <Progress value={progress.pct} max={100} label={progress.message} />
-            {#if workingOn}
-              <p class="truncate text-xs text-ink-soft">{workingOn}</p>
-            {/if}
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              {#if workingOn}
+                <p class="min-w-0 truncate text-xs text-ink-soft">{workingOn}</p>
+              {:else}
+                <span />
+              {/if}
+              <Button variant="secondary" size="sm" on:click={cancelAnalysis}>
+                {t('Отменить')}
+              </Button>
+            </div>
+            <p class="text-xs text-ink-faint">
+              {t('Распознавание уже сделанной части сохранится в кеше: загрузите файл снова, и повторный разбор пойдёт быстрее.')}
+            </p>
           </Card>
         {:else if busy === "summarising"}
-          <div class="mb-6 space-y-1">
-            <Progress value={70} max={100} indeterminate label={t('Модель читает текст и пишет выжимку')} />
-            {#if workingOn}
-              <p class="truncate text-xs text-ink-soft">{workingOn}</p>
-            {/if}
-          </div>
+          <!-- Липнет к верху окна: выжимку запускают из панели внизу документа, и
+               карточка, уехавшая вместе с прокруткой, оставляла человека без
+               единого способа остановить ожидание. -->
+          <Card padding="lg" class="no-print sticky top-0 z-20 mb-6 space-y-3 bg-surface/95 backdrop-blur">
+            <div class="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 class="text-base font-bold text-ink">{t('Составляем выжимку')}</h2>
+              <span class="text-xs tabular-nums text-ink-faint">{elapsedLabel(busySeconds)}</span>
+            </div>
+            <Progress value={0} max={100} indeterminate label={t('Модель читает текст и пишет выжимку')} />
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              {#if workingOn}
+                <p class="min-w-0 truncate text-xs text-ink-soft">{workingOn}</p>
+              {:else}
+                <span />
+              {/if}
+              <Button variant="secondary" size="sm" on:click={cancelSummary}>
+                {t('Отменить')}
+              </Button>
+            </div>
+            <p class="text-xs text-ink-faint">
+              {t('Отмена прекращает ожидание. Провайдер может успеть посчитать запрос — тогда он будет оплачен, а ответ не покажется.')}
+            </p>
+          </Card>
         {/if}
 
         {#if error}
@@ -1867,6 +2006,9 @@
                   <Button type="submit" variant="primary" size="md" loading={askBusy} disabled={askBusy || !askQuestion.trim()}>
                     {askBusy ? t('Ищу…') : t('Спросить')}
                   </Button>
+                  {#if askBusy}
+                    <Button variant="secondary" size="md" on:click={cancelAsk}>{t('Отменить')}</Button>
+                  {/if}
                 </form>
                 {#if askError}
                   <Notice tone="danger" title={t('Не удалось ответить')} dismissible on:dismiss={() => (askError = "")}>
@@ -2219,12 +2361,20 @@
                     dateStyle: "short",
                     timeStyle: "short",
                   })}
+                  <!-- Строка целиком — цель клика, поэтому обработчик стоит на ней,
+                       а не на названии. Клавиатура идёт через кнопку названия и
+                       стрелки/F2 на списке, так что клавиши здесь не нужны. -->
+                  <!-- svelte-ignore a11y-click-events-have-key-events a11y-no-noninteractive-element-interactions -->
                   <li
                     data-item
                     data-id={session.id}
                     data-name={session.name}
                     data-active={current?.id === session.id && !showReview}
-                    class="group px-4 py-3 transition-colors hover:bg-surface/80"
+                    class="group px-4 py-3 transition-colors hover:bg-surface/80 {selectedFolder ===
+                    '__trash__'
+                      ? ''
+                      : 'cursor-pointer'}"
+                    on:click={(event) => onRowClick(event, session)}
                   >
                     <!-- Строка собрана внутри ContextMenu: его обёртка и держит
                          раскладку, иначе правый клик в промежутке между названием
@@ -2275,12 +2425,7 @@
                         class="min-w-0 flex-1 text-left"
                         on:click={() => {
                           if (selectedFolder === "__trash__") return;
-                          current = session;
-                          shownMode = null;
-                          docQuery = "";
-                          docCursor = 0;
-                          view = "document";
-                          error = "";
+                          openSession(session);
                         }}
                       >
                         <div class="truncate text-sm font-semibold text-ink">{session.name}</div>
@@ -2582,10 +2727,16 @@
                             }
                           }}
                         >
+                          {#if madeModes.includes(item.key)}
+                            <Check class="mr-1 inline h-3 w-3" />
+                          {/if}
                           {item.label}
                         </FilterChip>
                       {/each}
                     </div>
+                    <p class="no-print mb-4 text-xs text-ink-faint">
+                      {t('С галочкой — эта выжимка уже есть, переключение ничего не стоит. Режим без галочки отправит текст модели ещё раз: это новая выжимка и новые деньги.')}
+                    </p>
                   {/if}
 
                   {#if activeSummary}
@@ -2614,12 +2765,14 @@
                       {settings}
                       {preset}
                       {estimate}
+                      {madeModes}
                       busy={busy === "summarising"}
                       canRun={canResummarise}
                       onPreset={(p) => (preset = p)}
                       onRun={async () => {
                         if (current && (await runSummary(current))) redoOpen = false;
                       }}
+                      onCancel={cancelSummary}
                       onOpenSettings={openSettings}
                       onClose={() => (redoOpen = false)}
                     />
@@ -2667,6 +2820,7 @@
                   onRenameSpeaker={renameSpeaker}
                   suggestedSpeakers={(current.attendees ?? []).map((a) => a.name).filter(Boolean)}
                   onEditTurn={editTurn}
+                  turnEditBusy={turnEditBusy}
                   currentTime={audioPlaying ? audioTime : -1}
                 />
               {/if}
@@ -2738,6 +2892,7 @@
                         {settings}
                         {preset}
                         {estimate}
+                        {madeModes}
                         busy={busy === "summarising"}
                         canRun={canResummarise}
                         closeLabel={t('Оставить только оригинал')}
@@ -2745,6 +2900,7 @@
                         onRun={async () => {
                           if (current && (await runSummary(current))) redoOpen = false;
                         }}
+                        onCancel={cancelSummary}
                         onOpenSettings={openSettings}
                         onClose={() => (redoOpen = false)}
                       />
