@@ -1002,6 +1002,8 @@
               />
               <p class="text-xs text-ink-faint">
                 {t('Выбор заполняет адрес и модель сервиса. Их можно поправить вручную.')}
+                {' '}
+                {t('Ключ выдаётся в кабинете самого сервиса, и все они зарубежные: для оплаты понадобится карта, выпущенная вне России.')}
               </p>
             </div>
 
@@ -1024,7 +1026,7 @@
               label={t('Ключ сервиса')}
               type="password"
               bind:value={sttKey}
-              placeholder={sttKeyHint ? t('Сохранён ({hint})', { hint: sttKeyHint }) : "sk-..."}
+              placeholder={sttKeyHint ? t('Сохранён ({hint})', { hint: sttKeyHint }) : t('ключ сервиса')}
               disabled={sttBusy}
               hint={t('Пустое поле оставляет сохранённый ключ. Ключ хранится на этом компьютере и обратно в браузер не возвращается.')}
             />
@@ -1032,32 +1034,21 @@
               <Button
                 variant="secondary"
                 size="sm"
-                disabled={sttBusy || !sttUrl.trim()}
+                disabled={sttBusy || !sttUrl.trim() || !(sttKey.trim() || sttKeyHint)}
                 loading={sttBusy}
                 on:click={() => void probeRecognition()}
               >
                 {t('Проверить сервис')}
               </Button>
               <p class="text-xs text-ink-faint">
-                {t('Проверка спрашивает каталог моделей и не отправляет запись.')}
+                {sttKey.trim() || sttKeyHint
+                  ? t('Проверка спрашивает каталог моделей и не отправляет запись.')
+                  : t('Сначала введите ключ сервиса.')}
               </p>
             </div>
-            <p class="text-xs text-ink-soft">
-              {t('Живые субтитры во время записи остаются на этом Mac даже при удалённом распознавании: они уходят кусками по паре секунд, и поток из комнаты наружу — не то же самое, что один файл.')}
-            </p>
           {/if}
 
-          {#if sttError}
-            <Notice tone="danger" title={t('Не получилось')}>{sttError}</Notice>
-          {/if}
-          {#if sttStatus}
-            <Notice tone="success" title={sttStatus} />
-          {/if}
-
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <p class="text-xs text-ink-faint">
-              {t('Локальные модели распознавания — в разделе «Модели на этом Mac».')}
-            </p>
+          <div class="flex flex-wrap items-center gap-3">
             <Button
               variant="primary"
               size="sm"
@@ -1067,7 +1058,28 @@
             >
               {t('Сохранить распознавание')}
             </Button>
+            {#if sttEngine === "remote"}
+              <p class="text-xs text-ink-faint">
+                {t('Своя кнопка, потому что это единственная настройка, которая меняет, что уходит из компьютера.')}
+              </p>
+            {/if}
           </div>
+
+          {#if sttError}
+            <Notice tone="danger" title={t('Не получилось')}>{sttError}</Notice>
+          {/if}
+          {#if sttStatus}
+            <Notice tone="success" title={sttStatus} />
+          {/if}
+
+          {#if sttEngine === "remote"}
+            <p class="text-xs text-ink-soft">
+              {t('Живые субтитры во время записи остаются на этом Mac даже при удалённом распознавании: они уходят кусками по паре секунд, и поток из комнаты наружу — не то же самое, что один файл.')}
+            </p>
+          {/if}
+          <p class="text-xs text-ink-faint">
+            {t('Локальные модели распознавания — в разделе «Модели на этом Mac».')}
+          </p>
         </div>
       </Section>
 
@@ -1308,9 +1320,11 @@
            а кнопка жила в конце двухтысячепиксельной формы, и человек уходил
            вниз через семь разделов, чтобы сохранить одну строку. -->
       <div
-        class="sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center justify-between gap-3 border-t border-line bg-canvas/95 px-1 py-3 backdrop-blur"
+        class="sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center justify-between gap-3 border-t border-line bg-canvas px-1 py-3"
       >
-        <p class="text-xs text-ink-faint">{t('Сохранение доступно с любого места страницы.')}</p>
+        <p class="hidden text-xs text-ink-faint lg:block">
+          {t('Сохраняет всё, кроме распознавания речи: у него своя кнопка в его разделе.')}
+        </p>
         <Button type="submit" variant="primary" size="md" disabled={saving || locked} loading={saving}>
           {saving ? t('Сохраняем…') : t('Сохранить настройки')}
         </Button>

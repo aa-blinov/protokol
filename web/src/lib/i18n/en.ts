@@ -515,7 +515,10 @@ export const EN: Record<string, string> = {
   "Реплика исправлена": "The turn was corrected",
   "С выжимкой": "With a summary",
   "Свернуть всё": "Collapse everything",
-  "Сервис выжимки, ключ и локальные модели. Всё хранится на этом компьютере.": "The summary service, the key and the local models. Everything stays on this computer.",
+  "Сервис выжимки, ключ и локальные модели. Всё хранится на этом компьютере.":
+    "The summary service, the key and the local models. Everything stays on this computer.",
+  "Сервис выжимки, ключ и локальные модели. Всё хранится на этом компьютере — кроме самой записи, если вы включите удалённое распознавание.":
+    "The summary service, the key and the local models. Everything stays on this computer — except the recording itself, if you switch recognition to a remote service.",
   "Скачать .md": "Download .md",
   "Скачать .txt": "Download .txt",
   "Скачать обновление": "Download the update",
@@ -689,6 +692,14 @@ export const EN: Record<string, string> = {
   "Запись уйдёт из компьютера": "The recording will leave this computer",
   "Удалённое распознавание отправляет саму запись — с именами, номерами и всем, что в ней сказано, — в сервис. Обезличивание работает по тексту, то есть уже после этого шага. Если сервис хранит запросы, он хранит и разговор.": "Remote recognition uploads the recording itself — with the names, the numbers and everything said in it — to the service. Masking works on text, which means after this step. A service that keeps requests keeps the meeting too.",
   "Адрес сервиса": "Service address",
+  "Сохраняет всё, кроме распознавания речи: у него своя кнопка в его разделе.":
+    "Saves everything except speech recognition, which has its own button in its own section.",
+  "Своя кнопка, потому что это единственная настройка, которая меняет, что уходит из компьютера.":
+    "Its own button, because it is the one setting that changes what leaves this computer.",
+  "Сначала введите ключ сервиса.": "Enter the service key first.",
+  "ключ сервиса": "service key",
+  "Ключ выдаётся в кабинете самого сервиса, и все они зарубежные: для оплаты понадобится карта, выпущенная вне России.":
+    "The key comes from that service’s own dashboard, and all of them are foreign: paying for one needs a card issued outside Russia.",
   "Сервис распознавания": "Recognition service",
   "Выбор заполняет адрес и модель сервиса. Их можно поправить вручную.":
     "Choosing a service fills in its address and model. Both can be edited by hand.",
