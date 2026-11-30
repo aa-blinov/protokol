@@ -1,6 +1,6 @@
 <script lang="ts">
   import { t, tn } from "../i18n";
-  import { Badge, Button, Checkbox, FilterChip, Modal, Notice, NumberField, RadioGroup, Section, Select, Separator, TextArea, TextField } from "@monos/ui";
+  import { Badge, Button, Checkbox, FilterChip, Modal, Notice, NumberField, RadioGroup, SearchField, Section, Select, Separator, TextArea, TextField } from "@monos/ui";
   import { onMount } from "svelte";
   import PermissionsStatus from "./PermissionsStatus.svelte";
   import {
@@ -56,20 +56,94 @@
 
   // One page, eleven sections, a viewport of 900 px. The list is what turns a two
   // thousand pixel form into a place where the key field is one click away.
-  const SECTIONS: Array<{ id: string; label: string }> = [
-    { id: "settings-model", label: t('Подключение к модели (необязательно)') },
-    { id: "settings-stt", label: t('Распознавание речи') },
-    { id: "settings-summary", label: t('Выжимка') },
-    { id: "settings-ner", label: t('Защита данных (NER)') },
-    { id: "settings-storage", label: t('Хранение записей') },
-    { id: "settings-calendar", label: t('Календарь') },
-    { id: "settings-system", label: t('Система') },
-    { id: "settings-mcp", label: t('Локальный MCP-сервер') },
-    { id: "settings-s3", label: t('Резервное копирование в S3') },
-    { id: "settings-models", label: t('Модели на этом Mac') },
-    { id: "settings-diagnostics", label: t('Диагностика') },
-    { id: "settings-license", label: t('Лицензия') },
+  // `keywords` is what a person types when they do not remember the heading: the
+  // word for the thing, not for the section. Both languages in one string, because
+  // the search field follows the interface language and the words do not.
+  const SECTIONS: Array<{ id: string; label: string; keywords: string }> = [
+    {
+      id: "settings-model",
+      label: t('Подключение к модели (необязательно)'),
+      keywords: "ключ key api токен token модель model openrouter адрес url провайдер provider",
+    },
+    {
+      id: "settings-stt",
+      label: t('Распознавание речи'),
+      keywords: "распознавание recognition gigaam whisper стт stt запись audio диктовка расшифровка удалённый remote сервис service",
+    },
+    {
+      id: "settings-summary",
+      label: t('Выжимка'),
+      keywords: "выжимка summary протокол protocol требования prompt режим preset интервью письмо",
+    },
+    {
+      id: "settings-ner",
+      label: t('Защита данных (NER)'),
+      keywords: "защита privacy обезличивание masking ner личные персональные pii имена маска",
+    },
+    {
+      id: "settings-storage",
+      label: t('Хранение записей'),
+      keywords: "хранение storage срок retention дни days удаление delete история history",
+    },
+    {
+      id: "settings-calendar",
+      label: t('Календарь'),
+      keywords: "календарь calendar ics webcal встречи meetings события",
+    },
+    {
+      id: "settings-system",
+      label: t('Система'),
+      keywords: "система system язык language тема theme масштаб scale размер размер шрифта автозапуск login",
+    },
+    {
+      id: "settings-mcp",
+      label: t('Локальный MCP-сервер'),
+      keywords: "mcp сервер server агент agent claude cursor разрешения permissions",
+    },
+    {
+      id: "settings-s3",
+      label: t('Резервное копирование в S3'),
+      keywords: "резервное backup s3 копия bucket архив",
+    },
+    {
+      id: "settings-models",
+      label: t('Модели на этом Mac'),
+      keywords: "модели models скачать download gguf локальная local ollama llama",
+    },
+    {
+      id: "settings-diagnostics",
+      label: t('Диагностика'),
+      keywords: "диагностика diagnostics логи logs проблемы errors отчёт report",
+    },
+    {
+      id: "settings-license",
+      label: t('Лицензия'),
+      keywords: "лицензия license пробный trial ключ активация seats",
+    },
   ];
+
+  // A search over the list, not over the form: the list is what a person reads to
+  // find a section, and eleven links are already a paragraph.
+  let settingsQuery = "";
+  $: settingsHits = (() => {
+    const query = settingsQuery.trim().toLowerCase();
+    if (!query) return SECTIONS;
+    return SECTIONS.filter((item) => `${item.label} ${item.keywords}`.toLowerCase().includes(query));
+  })();
+
+  function jumpToFirstHit() {
+    if (settingsHits.length) jumpToSection(settingsHits[0].id);
+  }
+
+  function enterJumps(node: HTMLElement) {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      jumpToFirstHit();
+    };
+    node.addEventListener("keydown", onKey);
+    return { destroy: () => node.removeEventListener("keydown", onKey) };
+  }
 
   /** Scrolls to a section and puts the keyboard there as well: scrolling alone
    *  leaves the focus on the link, so the next Tab starts at the top again. */
@@ -791,9 +865,20 @@
   {#if state}
     <form class="space-y-6" on:submit|preventDefault={() => void submit()}>
       <Section spacing="sm" class="!pb-1">
-        <h3 class="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Разделы')}</h3>
+        <div class="mb-3 max-w-sm" use:enterJumps>
+          <SearchField
+            bind:value={settingsQuery}
+            label={t('Поиск по настройкам')}
+            placeholder={t('ключ, хранение, тема…')}
+            clearLabel={t('Очистить поиск')}
+            size="sm"
+          />
+        </div>
+        <h3 class="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-faint">
+          {settingsQuery.trim() ? t('Найдено разделов: {count}', { count: settingsHits.length }) : t('Разделы')}
+        </h3>
         <div class="flex flex-wrap gap-x-4 gap-y-1.5 text-xs">
-          {#each SECTIONS as item (item.id)}
+          {#each settingsHits as item (item.id)}
             <button
               type="button"
               class="rounded-ui px-0.5 text-ink-soft underline-offset-2 hover:text-ink hover:underline"
@@ -802,6 +887,11 @@
               {item.label}
             </button>
           {/each}
+          {#if settingsQuery.trim() && settingsHits.length === 0}
+            <p class="text-ink-faint">
+              {t('Ничего не нашлось. Разделы: {list}', { list: SECTIONS.map((item) => item.label).join(' · ') })}
+            </p>
+          {/if}
         </div>
       </Section>
 
@@ -1184,9 +1274,12 @@
               </FilterChip>
             {/each}
           </div>
-          <div class="max-w-md">
+          <div class="w-40">
             <NumberField
-              label={t('Срок хранения в днях (0 — бессрочно)')}
+              label={t('Дней')}
+              hint={t('0 — бессрочно')}
+              variant="boxed"
+              size="sm"
               bind:value={retentionDays}
               min={0}
               max={3650}

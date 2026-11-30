@@ -692,6 +692,12 @@ export const EN: Record<string, string> = {
   "Запись уйдёт из компьютера": "The recording will leave this computer",
   "Удалённое распознавание отправляет саму запись — с именами, номерами и всем, что в ней сказано, — в сервис. Обезличивание работает по тексту, то есть уже после этого шага. Если сервис хранит запросы, он хранит и разговор.": "Remote recognition uploads the recording itself — with the names, the numbers and everything said in it — to the service. Masking works on text, which means after this step. A service that keeps requests keeps the meeting too.",
   "Адрес сервиса": "Service address",
+  "Поиск по настройкам": "Search settings",
+  "ключ, хранение, тема…": "key, retention, theme…",
+  "Найдено разделов: {count}": "Sections found: {count}",
+  "Ничего не нашлось. Разделы: {list}": "Nothing matched. The sections are: {list}",
+  "Дней": "Days",
+  "0 — бессрочно": "0 — keep forever",
   "Сохраняет всё, кроме распознавания речи: у него своя кнопка в его разделе.":
     "Saves everything except speech recognition, which has its own button in its own section.",
   "Своя кнопка, потому что это единственная настройка, которая меняет, что уходит из компьютера.":
