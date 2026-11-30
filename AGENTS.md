@@ -11,7 +11,7 @@ This file is what you need to work on the project without reading all of it.
 cd api && python3.12 -m venv .venv      # not bare python3: on macOS that is Xcode's 3.9 or 3.10
 .venv/bin/pip install -r requirements.txt
 .venv/bin/pip install pytest            # the tests; requirements.txt does not carry it
-.venv/bin/python -m pytest tests -q     # 568 tests, no network and no model files
+.venv/bin/python -m pytest tests -q     # 594 tests, no network and no model files
 cd ../web && npm install && npm run dev # the interface on :3000, /api is proxied
 cd ../web && npm run build              # the interface the desktop app ships
 cd ../desktop && STTSHKA_PYTHON=python3 npx electron .
@@ -28,7 +28,7 @@ Python 3.11 or newer, Node 18 or newer. Always work inside a venv: pip refuses t
 | --- | --- |
 | `api/main.py` | The FastAPI app and every route. Mounts the built interface at the root, last, so the API routes win. |
 | `api/stt.py` | Audio decoding and speech recognition. Knows about the model, nothing about masking. |
-| `api/remote_stt.py` | The same interface over an OpenAI-compatible `/audio/transcriptions`. The only path that sends the recording itself out; off unless the settings say `remote`. |
+| `api/remote_stt.py` | The same interface over a remote transcription service: one profile per dialect (`openai`, `deepgram`, `elevenlabs`). The only path that sends the recording itself out; off unless the settings say `remote`. |
 | `api/diarization.py` | Speaker turns: segmentation, embeddings, clustering. |
 | `api/ner.py` | The PII model and the windowing it runs in. |
 | `api/rules.py` | The deterministic recognizers for identifiers. |
@@ -43,7 +43,7 @@ Python 3.11 or newer, Node 18 or newer. Always work inside a venv: pip refuses t
 | `api/presets.py` | The person's own summary focuses, in `presets.json` beside the settings file. |
 | `api/model_store.py` | The on-device models: pinned Hugging Face sources, the verified and resumable download, and delete. |
 | `api/storage.py` | The files written 0600, and the FileVault check. |
-| `api/tests/` | 568 tests in 41 files. Each test gets its own settings folder. |
+| `api/tests/` | 594 tests in 43 files. Each test gets its own settings folder. |
 | `desktop/main.js` | The shell: a free port, the sidecar, the window. |
 | `desktop/build.sh`, `desktop/verify.sh` | The bundle for this platform, and the check that runs on it. |
 | `web/src/` | The Svelte interface (`App.svelte` is the shell and the document). |
@@ -63,6 +63,17 @@ Python 3.11 or newer, Node 18 or newer. Always work inside a venv: pip refuses t
   stream of two-second pieces out of the room is not the same decision as one file. `allow_remote_stt`
   in the policy file beats the setting, and `analysis_cache.key_for` includes the engine and its
   model: without that, switching engines serves the other engine's transcript for the same audio.
+- **A service keeps its words and its sentence in different places.** `remote_stt.PROVIDERS`
+  holds one profile per dialect: OpenAI-compatible (also Groq, Mistral Voxtral, Together,
+  Fireworks, LM Studio, whisper.cpp), Deepgram and ElevenLabs Scribe. Deepgram takes the
+  audio as the raw body with the model and language in the query string and answers under
+  `results.channels[0].alternatives[0]`, where the readable word is `punctuated_word` and
+  the sentence is `transcript`. Reading only the top-level `text` produced an empty
+  transcript and the analysis reported «В аудио не распознано речи» for a recording the
+  service had transcribed word for word — `_text_from_body` is the one reader for both
+  shapes. ElevenLabs wants `xi-api-key`, `model_id`, `language_code` and
+  `timestamps_granularity=word`. Adding a service means adding a profile and a test that
+  asserts its URL, its header and the shape of its answer.
 - **A cancelled request is not a broken connection.** `api.request` wraps `fetch` and turns
   every throw into «Связь с внутренним сервисом прервалась», which is right for a dead
   sidecar and wrong for an `AbortError`. `isCancelled` rethrows the abort before that

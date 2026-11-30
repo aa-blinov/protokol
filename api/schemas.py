@@ -158,6 +158,7 @@ class SettingsState(BaseModel):
     # whose cost is privacy rather than money, which is why the interface states it
     # in words before it can be switched on.
     stt_engine: str = Field(default="local", description="Recognition: local (on this Mac) or remote")
+    stt_remote_provider: str = Field(default="openai", description="Service dialect: openai, deepgram, elevenlabs")
     stt_remote_url: str = Field(default="", description="Base URL of the remote transcription service")
     stt_remote_model: str = Field(default="", description="Model id at that service, e.g. whisper-1")
     stt_remote_has_key: bool = Field(default=False, description="Whether a remote key is stored")
@@ -203,6 +204,7 @@ class SettingsUpdate(BaseModel):
     text_scale: float | None = Field(default=None, ge=0.85, le=1.75, description="Interface scale, 1.0 is the design baseline")
     dictation_max_seconds: int | None = Field(default=None, ge=0, le=3600, description="A dictation stops itself after this long; 0 is no limit")
     stt_engine: str | None = Field(default=None, description="Recognition: local (on this Mac) or remote")
+    stt_remote_provider: str | None = Field(default=None, description="Service dialect: openai, deepgram, elevenlabs")
     stt_remote_url: str | None = Field(default=None, description="Base URL of the remote transcription service")
     stt_remote_key: str | None = Field(default=None, description="Key for that service; empty keeps the stored one")
     stt_remote_model: str | None = Field(default=None, description="Model id at that service")

@@ -7,6 +7,14 @@ exists only because the owner asked for the choice. Nothing here is used unless
 the settings say ``STT_ENGINE=remote``, and the interface says plainly what that
 means before it sends anything.
 
+Services disagree about the shape of the same job, so the module carries a small set
+of profiles (`PROVIDERS`) and not one hardcoded request: `openai` is every
+OpenAI-compatible endpoint (OpenAI itself, Groq, Mistral Voxtral, Together,
+Fireworks, LM Studio, whisper.cpp's server), `deepgram` is its `/v1/listen` with raw
+audio in the body, and `elevenlabs` is its `/v1/speech-to-text`. Each profile knows
+its own URL, header, parameter names and the path to the words in the answer; the
+rest of the module -- chunking, word timings, failure sentences -- is shared.
+
 What it buys: a service can recognise a language or an accent the on-device GigaAM
 head was not trained for, and it runs on someone else's CPU. What it costs: the
 recording, in the clear, with every name and phone number in it, goes to that
@@ -25,6 +33,8 @@ than guessing who said what.
 from __future__ import annotations
 
 import time
+from dataclasses import dataclass
+from urllib.parse import urlencode
 from typing import Any
 
 import httpx
@@ -55,6 +65,63 @@ class RemoteSttError(RuntimeError):
     """The service refused, timed out or answered with something unusable."""
 
 
+@dataclass(frozen=True)
+class Provider:
+    """One service's dialect: where to POST, how to authenticate, where the words are.
+
+    The shapes here are copied from each vendor's documentation, not guessed:
+    Deepgram takes the audio as the raw body and answers under
+    `results.channels[0].alternatives[0].words`, ElevenLabs takes a multipart form
+    and answers with a flat `words` list that carries `text` rather than `word`.
+    """
+
+    key: str
+    label: str
+    suffix: str = "/audio/transcriptions"
+    auth_header: str = "Authorization"
+    auth_prefix: str = "Bearer "
+    # Query parameters for services that carry their settings in the URL.
+    query: tuple[tuple[str, str], ...] = ()
+    raw_body: bool = False
+    model_field: str = "model"
+    language_field: str | None = "language"
+    # A model catalogue the «Проверить» button can ask for, relative to the base URL.
+    models_path: str = "/models"
+
+
+PROVIDERS: dict[str, Provider] = {
+    "openai": Provider(
+        key="openai",
+        label="OpenAI-совместимый",
+        # Everything that speaks this dialect: OpenAI, Groq, Mistral Voxtral,
+        # Together, Fireworks, LM Studio, whisper.cpp -- the differences between
+        # them are the address and the model id.
+    ),
+    "deepgram": Provider(
+        key="deepgram",
+        label="Deepgram",
+        suffix="/listen",
+        auth_header="Authorization",
+        auth_prefix="Token ",
+        query=(("smart_format", "true"), ("punctuate", "true")),
+        raw_body=True,
+        model_field="model",
+        language_field="language",
+        models_path="/projects",
+    ),
+    "elevenlabs": Provider(
+        key="elevenlabs",
+        label="ElevenLabs Scribe",
+        suffix="/speech-to-text",
+        auth_header="xi-api-key",
+        auth_prefix="",
+        model_field="model_id",
+        language_field="language_code",
+        models_path="/models",
+    ),
+}
+
+
 class RemoteStt:
     """Same interface as :class:`stt.Stt`, backed by an HTTP service."""
 
@@ -66,11 +133,15 @@ class RemoteStt:
         language: str = DEFAULT_LANGUAGE,
         timeout: float = 300.0,
         chunk_seconds: float = REMOTE_SEGMENT_MAX_SECONDS,
+        provider: str = "openai",
     ):
         if not model.strip():
             raise ValueError("Не указана модель распознавания для удалённого сервиса.")
         if not api_key.strip() and not is_local_url(base_url):
             raise ValueError("Не указан ключ удалённого сервиса распознавания.")
+        if provider not in PROVIDERS:
+            raise ValueError(f"Неизвестный сервис распознавания: {provider}")
+        self.provider = PROVIDERS[provider]
         self.api_key = api_key.strip()
         self.base_url = base_url.rstrip("/")
         self.model = model.strip()
@@ -98,7 +169,7 @@ class RemoteStt:
         texts: list[str] = []
         for chunk in self.word_chunks(samples):
             body = self._transcribe(chunk)
-            text = str(body.get("text") or "").strip()
+            text = _text_from_body(body)
             if text:
                 texts.append(text)
         return " ".join(texts)
@@ -111,10 +182,15 @@ class RemoteStt:
     # -- the service -----------------------------------------------------------
 
     def models(self) -> list[str]:
-        """Model ids the service advertises, for the «Проверить» button."""
+        """Model ids the service advertises, for the «Проверить» button.
+
+        Not every service lists its transcription models: Deepgram answers its
+        projects instead, which is enough to prove the key works, and an empty list
+        with a 200 is a pass either way.
+        """
         try:
             response = httpx.get(
-                f"{self.base_url}/models",
+                f"{self.base_url}{self.provider.models_path}",
                 headers=self._headers(),
                 timeout=30.0,
             )
@@ -129,22 +205,38 @@ class RemoteStt:
 
     def _transcribe(self, chunk: np.ndarray) -> dict[str, Any]:
         wav = _wav_bytes(chunk)
-        files = {"file": ("chunk.wav", wav, "audio/wav")}
-        data: dict[str, str] = {"model": self.model, "response_format": "verbose_json"}
-        if self.language:
-            data["language"] = self.language
-        # Asked for explicitly: without it Whisper-style services return segment
-        # times, and the local diarizer cannot place a word inside a turn.
-        data["timestamp_granularities[]"] = "word"
-
-        response = self._post(files, data)
-        if response.status_code in (400, 422) and "verbose_json" in response.text:
-            # The service does not know verbose_json. Ask for plain JSON: the text
-            # is still good, the speaker separation is what is lost. A fresh dict,
-            # because the first attempt's payload is what the caller recorded.
-            plain = {name: value for name, value in data.items() if name != "timestamp_granularities[]"}
-            plain["response_format"] = "json"
-            response = self._post(files, plain)
+        provider = self.provider
+        if provider.raw_body:
+            # Deepgram reads the container from the content type and keeps the
+            # settings in the query string, so the audio is the whole body.
+            response = self._post({"audio": wav}, {}, content_type="audio/wav")
+        else:
+            data: dict[str, str] = {provider.model_field: self.model}
+            if provider.language_field and self.language:
+                data[provider.language_field] = self.language
+            if provider.key == "openai":
+                # Asked for explicitly: without it Whisper-style services return
+                # segment times, and the local diarizer cannot place a word inside
+                # a turn.
+                data["response_format"] = "verbose_json"
+                data["timestamp_granularities[]"] = "word"
+            elif provider.key == "elevenlabs":
+                data["timestamps_granularity"] = "word"
+            response = self._post({"file": ("chunk.wav", wav, "audio/wav")}, data)
+            if (
+                provider.key == "openai"
+                and response.status_code in (400, 422)
+                and "verbose_json" in response.text
+            ):
+                # The service does not know verbose_json. Ask for plain JSON: the
+                # text is still good, the speaker separation is what is lost. A
+                # fresh dict, because the first attempt's payload is what the
+                # caller recorded.
+                plain = {
+                    name: value for name, value in data.items() if name != "timestamp_granularities[]"
+                }
+                plain["response_format"] = "json"
+                response = self._post({"file": ("chunk.wav", wav, "audio/wav")}, plain)
         if response.status_code != 200:
             raise RemoteSttError(_failure(response))
         try:
@@ -155,19 +247,44 @@ class RemoteStt:
             raise RemoteSttError("Сервис распознавания ответил не тем, что ожидалось.")
         return body
 
-    def _post(self, files: dict, data: dict[str, str]) -> httpx.Response:
+    def _post(
+        self,
+        files: dict,
+        data: dict[str, str],
+        content_type: str | None = None,
+    ) -> httpx.Response:
+        """One upload, repeated on network errors and on the statuses that mean "later"."""
+        url = f"{self.base_url}{self.provider.suffix}"
+        query = dict(self.provider.query)
+        if self.provider.raw_body:
+            # The body is the audio, so the model and the language have no form to
+            # travel in: they go in the query string with the rest of the settings.
+            query[self.provider.model_field] = self.model
+            if self.provider.language_field and self.language:
+                query[self.provider.language_field] = self.language
+        if query:
+            url = f"{url}?{urlencode(query)}"
         failure = "Запрос к сервису распознавания не удался"
         for attempt in range(len(RETRY_DELAYS) + 1):
             if attempt:
                 time.sleep(RETRY_DELAYS[attempt - 1])
+            headers = self._headers()
             try:
-                response = httpx.post(
-                    f"{self.base_url}/audio/transcriptions",
-                    headers=self._headers(),
-                    files=files,
-                    data=data,
-                    timeout=self.timeout,
-                )
+                if content_type:
+                    response = httpx.post(
+                        url,
+                        headers={**headers, "Content-Type": content_type},
+                        content=files["audio"],
+                        timeout=self.timeout,
+                    )
+                else:
+                    response = httpx.post(
+                        url,
+                        headers=headers,
+                        files=files,
+                        data=data,
+                        timeout=self.timeout,
+                    )
             except httpx.TimeoutException as error:
                 raise RemoteSttError(
                     "Сервис распознавания не ответил вовремя. Запрос мог быть принят и оплачен — "
@@ -182,7 +299,9 @@ class RemoteStt:
         raise RemoteSttError(failure)
 
     def _headers(self) -> dict[str, str]:
-        return {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+        if not self.api_key:
+            return {}
+        return {self.provider.auth_header: f"{self.provider.auth_prefix}{self.api_key}"}
 
 
 def _failure(response: httpx.Response) -> str:
@@ -198,6 +317,28 @@ def _failure(response: httpx.Response) -> str:
     return f"Сервис распознавания вернул {response.status_code}: {detail}"
 
 
+def _text_from_body(body: dict[str, Any]) -> str:
+    """The plain text of a transcript, in whichever shape the service sent it.
+
+    OpenAI-compatible services and ElevenLabs put it at the top as ``text``;
+    Deepgram buries it as ``transcript`` inside the first alternative. Reading only
+    the top-level field left a Deepgram transcript empty, and an empty transcript
+    is a recording reported as silent -- the words were there, in the answer we
+    had already downloaded.
+    """
+    text = body.get("text")
+    if isinstance(text, str) and text.strip():
+        return text.strip()
+    try:
+        nested = body["results"]["channels"][0]["alternatives"][0]["transcript"]
+    except (KeyError, IndexError, TypeError):
+        nested = ""
+    if isinstance(nested, str) and nested.strip():
+        return nested.strip()
+    # No sentence anywhere: the timings still spell the text out.
+    return " ".join(word.text for word in _words_from_body(body, 0.0, 0.0))
+
+
 def _words_from_body(body: dict[str, Any], offset: float, duration: float) -> list[Word]:
     """Word timings out of a ``verbose_json`` body, or nothing.
 
@@ -207,6 +348,21 @@ def _words_from_body(body: dict[str, Any], offset: float, duration: float) -> li
     right second; a body with neither is left to the caller, which then has the
     text but not the speaker.
     """
+    # Deepgram nests the words two levels down and keeps the punctuated form in a
+    # field of its own; a raw ASR answer would read "Привет" as "привет".
+    try:
+        alternatives = body["results"]["channels"][0]["alternatives"]
+    except (KeyError, IndexError, TypeError):
+        alternatives = None
+    if isinstance(alternatives, list) and alternatives:
+        nested = [
+            {"word": item.get("punctuated_word") or item.get("word"), "start": item.get("start"), "end": item.get("end")}
+            for item in (alternatives[0].get("words") or [])
+            if isinstance(item, dict)
+        ]
+        if nested:
+            body = {**body, "words": nested}
+
     raw_words = body.get("words")
     if isinstance(raw_words, list) and raw_words:
         words: list[Word] = []

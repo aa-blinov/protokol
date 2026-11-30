@@ -77,7 +77,15 @@ def script(monkeypatch, *responses) -> list[dict]:
     calls: list[dict] = []
 
     def fake_post(url, headers=None, files=None, data=None, timeout=None, **rest):
-        calls.append({"url": url, "headers": headers or {}, "data": data or {}, "files": files or {}})
+        calls.append(
+            {
+                "url": url,
+                "headers": headers or {},
+                "data": data or {},
+                "files": files or {},
+                "content": rest.get("content"),
+            }
+        )
         answer = queue.pop(0) if queue else FakeResponse(500, text="no more responses")
         if isinstance(answer, Exception):
             raise answer
@@ -317,3 +325,134 @@ def test_the_policy_beats_the_setting(monkeypatch):
 
     assert settings.current_stt_engine() == "remote"
     assert api.stt_engine() == "local"
+
+
+# --- Deepgram: raw audio body, settings in the query string, words two levels deep
+
+DEEPGRAM_BODY = {
+    "metadata": {"duration": 25.93, "channels": 1},
+    "results": {
+        "channels": [
+            {
+                "alternatives": [
+                    {
+                        "transcript": "Yeah. As much as.",
+                        "words": [
+                            {"word": "yeah", "punctuated_word": "Yeah.", "start": 0.08, "end": 0.32},
+                            {"word": "as", "punctuated_word": "As", "start": 0.4, "end": 0.56},
+                            {"word": "much", "punctuated_word": "much", "start": 0.6, "end": 0.88},
+                        ],
+                    }
+                ]
+            }
+        ]
+    },
+}
+
+
+def deepgram() -> remote_stt.RemoteStt:
+    return remote_stt.RemoteStt(
+        api_key="dg-key", base_url="https://api.deepgram.com/v1", model="nova-3", provider="deepgram"
+    )
+
+
+def test_deepgram_puts_the_audio_in_the_body_and_settings_in_the_query(monkeypatch):
+    calls = script(monkeypatch, FakeResponse(200, DEEPGRAM_BODY))
+
+    deepgram().words_in_chunk(silent(), offset=0.0)
+
+    call = calls[0]
+    assert call["url"].startswith("https://api.deepgram.com/v1/listen?")
+    assert "smart_format=true" in call["url"] and "punctuate=true" in call["url"]
+    assert call["headers"]["Authorization"] == "Token dg-key"
+    assert call["headers"]["Content-Type"] == "audio/wav"
+    # The audio itself is the request body, not a form part.
+    assert isinstance(call["content"], bytes) and call["content"].startswith(b"RIFF")
+    # With the audio as the body, the model and the language ride in the query.
+    assert "model=nova-3" in call["url"]
+    assert "language=ru" in call["url"]
+    assert call["data"] == {}
+
+
+def test_deepgram_words_keep_their_punctuation_and_times(monkeypatch):
+    script(monkeypatch, FakeResponse(200, DEEPGRAM_BODY))
+
+    words = deepgram().words_in_chunk(silent(), offset=60.0)
+
+    assert [word.text for word in words] == ["Yeah.", "As", "much"]
+    assert [round(word.start, 2) for word in words] == [60.08, 60.4, 60.6]
+
+
+# --- ElevenLabs Scribe: multipart, its own header, flat words with `text`
+
+ELEVEN_BODY = {
+    "language_code": "ru",
+    "language_probability": 0.98,
+    "text": "Привет мир",
+    "words": [
+        {"text": "Привет", "start": 0.0, "end": 0.5, "type": "word", "speaker_id": "speaker_1"},
+        {"text": "мир", "start": 0.6, "end": 0.9, "type": "word", "speaker_id": "speaker_1"},
+    ],
+}
+
+
+def eleven() -> remote_stt.RemoteStt:
+    return remote_stt.RemoteStt(
+        api_key="el-key",
+        base_url="https://api.elevenlabs.io/v1",
+        model="scribe_v2",
+        provider="elevenlabs",
+    )
+
+
+def test_elevenlabs_asks_for_word_timings_with_its_own_names(monkeypatch):
+    calls = script(monkeypatch, FakeResponse(200, ELEVEN_BODY))
+
+    eleven().words_in_chunk(silent(), offset=0.0)
+
+    call = calls[0]
+    assert call["url"] == "https://api.elevenlabs.io/v1/speech-to-text"
+    assert call["headers"]["xi-api-key"] == "el-key"
+    assert call["data"]["model_id"] == "scribe_v2"
+    assert call["data"]["language_code"] == "ru"
+    assert call["data"]["timestamps_granularity"] == "word"
+    assert call["files"]["file"][0] == "chunk.wav"
+
+
+def test_elevenlabs_words_are_read_from_the_flat_list(monkeypatch):
+    script(monkeypatch, FakeResponse(200, ELEVEN_BODY))
+
+    words = eleven().words_in_chunk(silent(), offset=2.0)
+
+    assert [word.text for word in words] == ["Привет", "мир"]
+    assert [round(word.start, 2) for word in words] == [2.0, 2.6]
+
+
+def test_an_unknown_provider_is_refused():
+    with pytest.raises(ValueError):
+        remote_stt.RemoteStt(api_key="k", base_url="https://x/v1", model="m", provider="siri")
+
+
+def test_the_provider_is_stored_and_an_unknown_one_means_openai(monkeypatch):
+    monkeypatch.delenv(settings.STT_REMOTE_PROVIDER_ENV, raising=False)
+    assert settings.current_stt_remote_provider() == "openai"
+
+    settings.save_stt_remote_provider("deepgram")
+    assert settings.current_stt_remote_provider() == "deepgram"
+
+    settings.save_stt_remote_provider("siri")
+    assert settings.current_stt_remote_provider() == "openai"
+
+
+def test_the_text_of_a_deepgram_answer_is_read_from_the_alternative(monkeypatch):
+    script(monkeypatch, FakeResponse(200, DEEPGRAM_BODY))
+
+    # The transcript is not at the top of a Deepgram body, and a reader that only
+    # looks there reports a silent recording.
+    text = deepgram().transcribe_samples(silent())
+
+    assert text == "Yeah. As much as."
+
+
+def test_a_body_with_only_words_still_yields_text():
+    assert remote_stt._text_from_body({"words": [{"word": "Привет"}, {"word": "мир"}]}) == "Привет мир"

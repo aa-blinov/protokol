@@ -266,6 +266,7 @@ def _remote_stt() -> RemoteStt:
                         base_url=wanted[0],
                         model=wanted[1],
                         language=settings.current_stt_remote_language(),
+                        provider=settings.current_stt_remote_provider(),
                     )
                 except ValueError as error:
                     raise HTTPException(400, str(error)) from error
@@ -473,6 +474,7 @@ def _settings_state() -> schemas.SettingsState:
         text_scale=settings.current_text_scale(),
         dictation_max_seconds=settings.current_dictation_max_seconds(),
         stt_engine=stt_engine(),
+        stt_remote_provider=settings.current_stt_remote_provider(),
         stt_remote_url=settings.current_stt_remote_url(),
         stt_remote_model=settings.current_stt_remote_model(),
         stt_remote_has_key=bool(settings.current_stt_remote_key()),
@@ -803,6 +805,12 @@ def update_settings(request: schemas.SettingsUpdate) -> schemas.SettingsResult:
     # transcription endpoint answers only to an upload, and checking it would mean
     # sending a recording to a service the person has not switched on yet. The
     # probe below does that on request, with a silent second of audio.
+    if request.stt_remote_provider is not None:
+        provider = request.stt_remote_provider.strip().lower()
+        if provider not in settings.STT_REMOTE_PROVIDERS:
+            raise HTTPException(400, "Сервис распознавания: openai, deepgram или elevenlabs.")
+        settings.save_stt_remote_provider(provider)
+        _reset_stt()
     if request.stt_remote_url is not None or request.stt_remote_key is not None or request.stt_remote_model is not None:
         settings.save_stt_remote(
             request.stt_remote_url or "",
@@ -1348,10 +1356,13 @@ def check_remote_stt(payload: dict | None = None) -> dict:
     url = str(data.get("url") or settings.current_stt_remote_url()).strip()
     model = str(data.get("model") or settings.current_stt_remote_model()).strip()
     key = str(data.get("key") or "").strip() or settings.current_stt_remote_key()
+    provider = str(data.get("provider") or settings.current_stt_remote_provider()).strip().lower()
+    if provider not in settings.STT_REMOTE_PROVIDERS:
+        raise HTTPException(400, "Сервис распознавания: openai, deepgram или elevenlabs.")
     if not url:
         raise HTTPException(400, "Укажите адрес сервиса распознавания.")
     try:
-        client = RemoteStt(api_key=key, base_url=url, model=model or "probe")
+        client = RemoteStt(api_key=key, base_url=url, model=model or "probe", provider=provider)
     except ValueError as error:
         raise HTTPException(400, str(error)) from error
     try:

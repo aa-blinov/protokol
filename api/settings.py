@@ -256,6 +256,10 @@ STT_REMOTE_URL_ENV = "STT_REMOTE_BASE_URL"
 STT_REMOTE_KEY_ENV = "STT_REMOTE_API_KEY"
 STT_REMOTE_MODEL_ENV = "STT_REMOTE_MODEL"
 STT_REMOTE_LANGUAGE_ENV = "STT_REMOTE_LANGUAGE"
+STT_REMOTE_PROVIDER_ENV = "STT_REMOTE_PROVIDER"
+# The dialects `api/remote_stt.py` knows. The first is the default: it covers every
+# service that speaks the OpenAI transcription shape.
+STT_REMOTE_PROVIDERS = ("openai", "deepgram", "elevenlabs")
 STT_ENGINES = ("local", "remote")
 DICTATION_HOTKEY_ENV = "DICTATION_HOTKEY"
 DICTATION_PASTE_ENV = "DICTATION_AUTO_PASTE"
@@ -547,6 +551,19 @@ def current_stt_remote_url() -> str:
 
 def current_stt_remote_key() -> str:
     return (os.getenv(STT_REMOTE_KEY_ENV, "") or "").strip()
+
+
+def current_stt_remote_provider() -> str:
+    """Which dialect the remote service speaks; anything unknown means OpenAI."""
+    raw = (os.getenv(STT_REMOTE_PROVIDER_ENV, "openai") or "openai").strip().lower()
+    return raw if raw in STT_REMOTE_PROVIDERS else "openai"
+
+
+def save_stt_remote_provider(provider: str) -> None:
+    clean = provider.strip().lower()
+    _save_env_value(
+        STT_REMOTE_PROVIDER_ENV, clean if clean in STT_REMOTE_PROVIDERS else "openai"
+    )
 
 
 def current_stt_remote_model() -> str:

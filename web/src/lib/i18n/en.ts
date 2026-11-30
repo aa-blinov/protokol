@@ -689,6 +689,9 @@ export const EN: Record<string, string> = {
   "Запись уйдёт из компьютера": "The recording will leave this computer",
   "Удалённое распознавание отправляет саму запись — с именами, номерами и всем, что в ней сказано, — в сервис. Обезличивание работает по тексту, то есть уже после этого шага. Если сервис хранит запросы, он хранит и разговор.": "Remote recognition uploads the recording itself — with the names, the numbers and everything said in it — to the service. Masking works on text, which means after this step. A service that keeps requests keeps the meeting too.",
   "Адрес сервиса": "Service address",
+  "Сервис распознавания": "Recognition service",
+  "Выбор заполняет адрес и модель сервиса. Их можно поправить вручную.":
+    "Choosing a service fills in its address and model. Both can be edited by hand.",
   "Модель распознавания": "Recognition model",
   "Ключ сервиса": "Service key",
   "Пустое поле оставляет сохранённый ключ. Ключ хранится на этом компьютере и обратно в браузер не возвращается.": "An empty field keeps the stored key. The key stays on this computer and never goes back to the browser.",

@@ -421,6 +421,8 @@ export interface SettingsState {
   text_scale?: number;
   /** Recognition: `local` keeps the recording on this Mac, `remote` sends it out. */
   stt_engine?: "local" | "remote";
+  /** The dialect the service speaks: `openai`, `deepgram` or `elevenlabs`. */
+  stt_remote_provider?: string;
   stt_remote_url?: string;
   stt_remote_model?: string;
   stt_remote_has_key?: boolean;
@@ -566,6 +568,7 @@ export async function checkRemoteStt(payload: {
   url?: string;
   key?: string;
   model?: string;
+  provider?: string;
 }): Promise<{ ok: boolean; detail: string; models: string[] }> {
   const response = await request("/api/stt/remote/check", {
     method: "POST",

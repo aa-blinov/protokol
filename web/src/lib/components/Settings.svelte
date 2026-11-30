@@ -147,11 +147,93 @@
   let sttEngine: "local" | "remote" = initialState?.stt_engine === "remote" ? "remote" : "local";
   let sttUrl = initialState?.stt_remote_url ?? "";
   let sttModel = initialState?.stt_remote_model ?? "";
+  let sttProvider = initialState?.stt_remote_provider ?? "openai";
   let sttKey = "";
   let sttKeyHint = initialState?.stt_remote_key_hint ?? "";
   let sttBusy = false;
   let sttStatus = "";
   let sttError = "";
+
+  // The services that can transcribe a file in one request, with the address and a
+  // model id each. `provider` is the dialect the API speaks, not the brand: OpenAI,
+  // Groq, Mistral Voxtral, Together and Fireworks all speak the same one, so the
+  // address and the model id are what tell them apart. Deepgram and ElevenLabs each
+  // answer in their own shape, and the backend keeps a profile for each.
+  type SttService = { key: string; label: string; provider: string; url: string; model: string };
+  const STT_SERVICES: SttService[] = [
+    { key: "openai", label: "OpenAI", provider: "openai", url: "https://api.openai.com/v1", model: "whisper-1" },
+    {
+      key: "groq",
+      label: "Groq",
+      provider: "openai",
+      url: "https://api.groq.com/openai/v1",
+      model: "whisper-large-v3",
+    },
+    {
+      key: "mistral",
+      label: "Mistral (Voxtral)",
+      provider: "openai",
+      url: "https://api.mistral.ai/v1",
+      model: "voxtral-mini-latest",
+    },
+    {
+      key: "together",
+      label: "Together AI",
+      provider: "openai",
+      url: "https://api.together.xyz/v1",
+      model: "openai/whisper-large-v3",
+    },
+    {
+      key: "fireworks",
+      label: "Fireworks AI",
+      provider: "openai",
+      url: "https://api.fireworks.ai/inference/v1",
+      model: "whisper-v3",
+    },
+    {
+      key: "deepgram",
+      label: "Deepgram",
+      provider: "deepgram",
+      url: "https://api.deepgram.com/v1",
+      model: "nova-3",
+    },
+    {
+      key: "elevenlabs",
+      label: "ElevenLabs (Scribe)",
+      provider: "elevenlabs",
+      url: "https://api.elevenlabs.io/v1",
+      model: "scribe_v2",
+    },
+  ];
+
+  // The service the stored address belongs to, so a Mac already set up opens on its
+  // own name instead of «Другой адрес».
+  function serviceOf(url: string): SttService | null {
+    const trimmed = url.trim().replace(/\/$/, "");
+    return STT_SERVICES.find((service) => service.url === trimmed) ?? null;
+  }
+
+  let sttService = serviceOf(sttUrl)?.key ?? "other";
+
+  function onServiceChange(event: CustomEvent<{ value: string }>) {
+    chooseService(event.detail.value);
+  }
+
+  function chooseService(key: string) {
+    sttService = key;
+    const service = STT_SERVICES.find((item) => item.key === key);
+    if (!service) {
+      // «Другой адрес»: the fields stay as they are, so a hand-typed service is not
+      // wiped by the click that says "not one of these".
+      sttProvider = "openai";
+      return;
+    }
+    sttProvider = service.provider;
+    sttUrl = service.url;
+    sttModel = service.model;
+    sttError = "";
+    sttStatus = "";
+  }
 
   // The focuses are their own list: the settings dialog only carries key and label,
   // while an edit needs the body. Reloaded after every change so the radio list and
@@ -398,6 +480,10 @@
   $: isLocalProvider = providerMode === "custom" && /\/\/(127\.0\.0\.1|localhost|\[::1\])/i.test(effectiveUrl);
   $: modelOptions = models.map((m) => ({ value: m.id, label: m.name || m.id }));
   $: presetOptions = (state?.presets ?? []).map((p) => ({ value: p.key, label: p.label }));
+  $: sttServiceOptions = [
+    ...STT_SERVICES.map((service) => ({ value: service.key, label: service.label })),
+    { value: "other", label: t('Другой адрес') },
+  ];
   $: chosenPreset = presetItems.find((item) => item.key === preset) ?? null;
 
   async function checkKey() {
@@ -489,6 +575,7 @@
     try {
       const res = await saveSettingsPatch({
         stt_engine: sttEngine,
+        stt_remote_provider: sttProvider,
         stt_remote_url: sttUrl.trim(),
         stt_remote_model: sttModel.trim(),
         stt_remote_key: sttKey.trim(),
@@ -497,6 +584,8 @@
       sttKey = "";
       sttKeyHint = res.settings.stt_remote_key_hint ?? "";
       sttEngine = res.settings.stt_engine === "remote" ? "remote" : "local";
+      sttProvider = res.settings.stt_remote_provider ?? "openai";
+      sttService = serviceOf(res.settings.stt_remote_url ?? "")?.key ?? "other";
       sttStatus = res.detail || t('Распознавание сохранено');
       onSaved(res.settings);
     } catch (e) {
@@ -512,6 +601,7 @@
     sttStatus = "";
     try {
       const res = await checkRemoteStt({
+        provider: sttProvider,
         url: sttUrl.trim(),
         key: sttKey.trim(),
         model: sttModel.trim(),
@@ -900,12 +990,26 @@
               </p>
             </Notice>
 
+            <div class="space-y-1">
+              <Select
+                label={t('Сервис распознавания')}
+                options={sttServiceOptions}
+                bind:value={sttService}
+                disabled={sttBusy}
+                on:change={onServiceChange}
+              />
+              <p class="text-xs text-ink-faint">
+                {t('Выбор заполняет адрес и модель сервиса. Их можно поправить вручную.')}
+              </p>
+            </div>
+
             <div class="grid gap-4 sm:grid-cols-2">
               <TextField
                 label={t('Адрес сервиса')}
                 bind:value={sttUrl}
                 placeholder="https://api.openai.com/v1"
                 disabled={sttBusy}
+                on:input={() => (sttService = serviceOf(sttUrl)?.key ?? "other")}
               />
               <TextField
                 label={t('Модель распознавания')}

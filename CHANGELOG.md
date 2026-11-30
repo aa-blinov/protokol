@@ -30,6 +30,20 @@ All notable changes to protokol. Versions are ordered newest first.
   review screen and on the document; `docs/PRODUCT.md` §7 lists it in the table of what
   goes out, and README and the site no longer promise that the recording never leaves.
 
+- **The seven services that can transcribe a file now come as a list.** «Распознавание
+  речи» has «Сервис распознавания»: choosing one fills in its address and a model id, and
+  both stay editable. OpenAI, Groq, Mistral Voxtral, Together and Fireworks share one
+  OpenAI-compatible request, so they are addresses under one dialect; Deepgram and
+  ElevenLabs Scribe answer in their own shapes, and `api/remote_stt.py` keeps a profile per
+  dialect (`PROVIDERS`) instead of one hardcoded request — Deepgram takes the audio as the
+  raw body with its settings in the query string, ElevenLabs wants its own header and
+  parameter names, and each keeps the words where it puts them. A hand-typed address that
+  matches none of them selects «Другой адрес» and speaks the OpenAI dialect. Added because
+  the choice until now required knowing the address, the model id and the dialect of the
+  service by heart. Yandex SpeechKit and AssemblyAI are deliberately absent: both make the
+  client upload the file to object storage and poll for the answer, which is a second
+  address to trust and a second copy of the recording.
+
 
 ### Changed
 
