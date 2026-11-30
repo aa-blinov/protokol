@@ -41,12 +41,12 @@
     <section class="hero wrap" id="top" aria-labelledby="hero-title">
       <div class="hero-copy">
         <h1 id="hero-title">Transcribe a meeting recording on your own machine, mask the personal data, and send only the tokenized text to a language model.</h1>
-        <p class="lede">The reply comes back with the names restored locally, and the original recording never leaves the computer. Protokol is a desktop app for macOS and Linux with the models inside the bundle.</p>
+        <p class="lede">The reply comes back with the names restored locally, and the original recording never leaves the computer. Protokol is a desktop app for macOS and Linux: every model runs on this computer, and the models themselves are downloaded once, on the first launch.</p>
         <div class="actions">
-          <a class="button" href="#install">Install it</a>
+          <a class="button" href="https://github.com/aa-blinov/protokol/releases/latest">Download for macOS</a>
           <a class="button button-ghost" href="#pipeline">How it works</a>
         </div>
-        <p class="fine">MIT licence. macOS 13 or newer on Apple Silicon, and Linux. Fourteen days without a licence file. <a href="#install">Build targets</a></p>
+        <p class="fine">MIT licence. macOS 13 or newer on Apple Silicon, and Linux. Fourteen days without a licence file. <a href="#install">Install, build targets and the models</a></p>
       </div>
 
       <figure class="shot reveal">
@@ -126,19 +126,30 @@
           <figcaption>Up to 50 recordings, with search by name, rename and delete.</figcaption>
         </figure>
         <figure class="card reveal">
-          <img src="screenshots/app-settings.png" width="2560" height="2346" loading="lazy" alt="The settings panel. It names the provider, takes the key, and holds the three summary modes and a field for your own requirements.">
-          <figcaption>The provider, the key and the three summary modes.</figcaption>
+          <img src="screenshots/app-settings.png" width="2560" height="2346" loading="lazy" alt="The settings panel. It names the provider, takes the key, holds the summary modes, a field for your own requirements and the editor for a mode of your own.">
+          <figcaption>The provider, the key and the summary modes.</figcaption>
         </figure>
         <figure class="card reveal">
           <img src="screenshots/app-dark-results.png" width="2560" height="1800" loading="lazy" alt="The same result document in the dark theme, with the summary on top and the transcript below.">
-          <figcaption>Light and dark themes.</figcaption>
+          <figcaption>Light and dark themes, and an interface scale from 85% to 175%.</figcaption>
         </figure>
       </div>
+
+      <h3>Also in the app</h3>
+      <ul>
+        <li><strong>Six summary modes, and your own.</strong> Decisions and tasks, a short retelling, agreements, a formal protocol, a follow-up letter, an interview breakdown. A mode of your own is a name and a description of what to pull out, and <em>&laquo;Показать, что уйдёт&raquo;</em> shows every word that will be sent, the uneditable safety rules included.</li>
+        <li><strong>Correcting a turn.</strong> Recognition gets names and numbers wrong. Every turn has <em>&laquo;править&raquo;</em>, and the corrected text is masked again by the same rules: a name typed by hand still leaves as a token. A summary made earlier is never rewritten behind your back.</li>
+        <li><strong>Dictation into any application.</strong> Hold a hotkey, speak, let go: the text appears at the cursor. Seven sound sets or your own WAV for the start and stop cues, quiet hours, a chosen microphone, and a five-minute limit, because a key held under a palm records the room.</li>
+        <li><strong>Recording the meeting itself.</strong> The microphone and the system audio are captured together, so a call is recorded without a bot joining it, with captions while it runs and a prompt when the call ends.</li>
+        <li><strong>Several files at once.</strong> They wait in a queue and are processed one at a time. The whole history exports as one <code>.md</code> or <code>.json</code>.</li>
+        <li><strong>Asking across meetings, and local models.</strong> <em>&laquo;Спросить&raquo;</em> answers over the history with numbered sources. Ollama, LM Studio and llama.cpp are found on their ports, and a model can run entirely on this machine with no key at all.</li>
+        <li><strong>Diagnostics that name the cause.</strong> What failed, in which stage, and what to do about it; a report for support with keys and addresses redacted. A raw log tail is deliberately not shown.</li>
+      </ul>
     </section>
 
     <section class="section wrap" id="install" aria-labelledby="install-title">
       <h2 id="install-title">Install</h2>
-      <p class="lede">The desktop app carries the models inside the bundle, so nothing is downloaded at run time.</p>
+      <p class="lede">The macOS bundle is on the <a href="https://github.com/aa-blinov/protokol/releases/latest">releases page</a>: <code>protokol-&lt;version&gt;-arm64.dmg</code>, arm64. Open it, drag &laquo;Протокол&raquo; into Applications, and start it. The first launch offers to download the models: 696 MiB once, from sources pinned by commit, every file checked against its size and its SHA-256. The interface and the sidecar are in the bundle; the models are not.</p>
 
       <div class="command">
         <button class="button button-ghost" type="button" data-copy="./download_models.sh&#10;./desktop/build.sh&#10;./desktop/verify.sh" data-copy-label="Copied">Copy</button>
@@ -153,13 +164,15 @@
             <tr><th scope="col">Platform</th><th scope="col">Command</th><th scope="col">Artefact</th></tr>
           </thead>
           <tbody>
-            <tr><th scope="row">macOS 13 or newer, Apple Silicon</th><td><code>./desktop/build.sh --mac</code></td><td><code>.dmg</code> and <code>.zip</code>, arm64</td></tr>
+            <tr><th scope="row">macOS 13 or newer, Apple Silicon</th><td><code>./desktop/build.sh --mac</code></td><td><code>protokol-&lt;version&gt;-arm64.dmg</code> and <code>.zip</code></td></tr>
             <tr><th scope="row">Linux</th><td><code>./desktop/build.sh --linux</code></td><td><code>AppImage</code> and <code>.deb</code></td></tr>
           </tbody>
         </table>
       </div>
 
       <p>Nothing is cross-compiled. A macOS bundle is built on a Mac and the Linux targets on Linux, because PyInstaller and onnxruntime produce a binary only for the machine that builds them.</p>
+
+      <p>The models come from the same catalogue the interface offers: nineteen speech models, from GigaAM to Whisper, NeMo and Vosk, and a model that writes dictated digits as words is marked as such, because a spoken phone number would then leave unmasked.</p>
 
       <p>For development on any machine, Docker runs the same sidecar and the same interface:</p>
       <div class="command">
@@ -194,14 +207,14 @@ docker compose up --build</code></pre>
 
       <p>Two settings decide what the provider may do with the prompt. <code>LLM_DATA_COLLECTION</code> defaults to <code>deny</code>, which keeps the request away from providers that store prompts or train on them. <code>LLM_ZDR</code> set to <code>1</code> allows only endpoints with a zero data retention policy; some models have none, and the request then fails.</p>
 
-      <p>The app runs for 14 days from the first launch. After that it needs a signed licence file, installed in Settings. The history, the cache and the settings sit next to each other in <code>~/Library/Application Support/sttshka-desktop/</code> with the rights 0600, and the app warns when FileVault is off. The interface language is Russian.</p>
+      <p>The app runs for 14 days from the first launch. After that it needs a signed licence file, installed in Settings. The history, the cache and the settings sit next to each other in <code>~/Library/Application Support/protokol-desktop/</code> with the rights 0600, and the app warns when FileVault is off. The interface language is Russian.</p>
     </section>
 
   </main>
 
   <footer class="site-footer">
     <div class="wrap footer-inner">
-      <p>Protokol is MIT licensed. © 2025-2026 Alexander Blinov. Version 0.1.0.</p>
+      <p>Protokol is MIT licensed. © 2025-2026 Alexander Blinov. <a href="https://github.com/aa-blinov/protokol/releases/latest">Latest release</a>: 1.0.1.</p>
       <nav class="footer-nav" aria-label="Sections">
         <a href="#pipeline">Pipeline</a>
         <a href="#masking">Masking</a>
