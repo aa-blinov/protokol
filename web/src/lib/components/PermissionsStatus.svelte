@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../i18n";
   import { Button } from "@monos/ui";
   import { AlertTriangle, CheckCircle2, Command, RefreshCw } from "lucide-svelte";
   import { onDestroy, onMount } from "svelte";
@@ -39,6 +40,10 @@
   $: available = typeof window !== "undefined" && Boolean(window.protokolDesktop?.getPermissionsStatus);
   $: onStatusChange?.(available ? allOk : null);
 
+  /* One key for the hint: `{cmd}` marks where each ⌘ glyph sits, so both stay in place in
+     either language. */
+  const axHint = t('для Правый {cmd} и вставки {cmd}V').split(/\{\w+\}/);
+
   onMount(() => {
     void refresh();
     const onFocus = () => void refresh();
@@ -61,15 +66,15 @@
       <div class="flex items-center gap-2 font-medium text-ink">
         {#if allOk}
           <CheckCircle2 class="h-4 w-4 shrink-0 text-accent" />
-          <span>Права macOS выданы</span>
+          <span>{t('Права macOS выданы')}</span>
         {:else}
           <AlertTriangle class="h-4 w-4 shrink-0 text-accent" />
-          <span>Для работы диктовки нужны права macOS</span>
+          <span>{t('Для работы диктовки нужны права macOS')}</span>
         {/if}
       </div>
       <Button variant="secondary" size="sm" disabled={checking} on:click={refresh}>
         <RefreshCw class="mr-1.5 inline h-3.5 w-3.5 {checking ? 'animate-spin' : ''}" />
-        <span>{checking ? "Проверяем…" : "Обновить"}</span>
+        <span>{checking ? t('Проверяем…') : t('Обновить')}</span>
       </Button>
     </div>
 
@@ -77,14 +82,14 @@
       <div class="flex items-center justify-between gap-3 px-3.5 py-2.5">
         <div class="min-w-0 flex-1 flex items-center gap-2">
           <span class="h-2 w-2 shrink-0 rounded-full {micOk ? 'bg-accent' : 'bg-danger'}"></span>
-          <span class="font-medium text-ink">Микрофон</span>
-          <span class="truncate text-ink-faint">{micOk ? "доступ выдан" : "нет доступа"}</span>
+          <span class="font-medium text-ink">{t('Микрофон')}</span>
+          <span class="truncate text-ink-faint">{micOk ? t('доступ выдан') : t('нет доступа')}</span>
         </div>
         {#if !micOk}
           <div class="shrink-0">
             {#if micStatus === "not-determined"}
               <Button variant="secondary" size="sm" class="w-48 justify-center" on:click={requestMic}>
-                Запросить
+                {t('Запросить')}
               </Button>
             {:else}
               <Button
@@ -93,7 +98,7 @@
                 class="w-48 justify-center"
                 on:click={() => window.protokolDesktop?.openMicrophoneSettings?.()}
               >
-                Открыть настройки
+                {t('Открыть настройки')}
               </Button>
             {/if}
           </div>
@@ -103,12 +108,12 @@
       <div class="flex items-center justify-between gap-3 px-3.5 py-2.5">
         <div class="min-w-0 flex-1 flex items-center gap-2">
           <span class="h-2 w-2 shrink-0 rounded-full {axOk ? 'bg-accent' : 'bg-danger'}"></span>
-          <span class="font-medium text-ink">Универсальный доступ</span>
+          <span class="font-medium text-ink">{t('Универсальный доступ')}</span>
           <span class="truncate text-ink-faint inline-flex items-center gap-1">
             {#if axOk}
-              доступ выдан
+              {t('доступ выдан')}
             {:else}
-              для Правый <Command class="inline h-3 w-3 shrink-0" /> и вставки <Command class="inline h-3 w-3 shrink-0" />V
+              {axHint[0]}<Command class="inline h-3 w-3 shrink-0" />{axHint[1]}<Command class="inline h-3 w-3 shrink-0" />{axHint[2]}
             {/if}
           </span>
         </div>
@@ -120,7 +125,7 @@
               class="w-48 justify-center"
               on:click={() => window.protokolDesktop?.openAccessibilitySettings?.()}
             >
-              Открыть настройки
+              {t('Открыть настройки')}
             </Button>
           </div>
         {/if}

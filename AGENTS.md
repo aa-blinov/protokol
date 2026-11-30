@@ -87,6 +87,24 @@ Python 3.11 or newer, Node 18 or newer. Always work inside a venv: pip refuses t
   the settings dialog makes the two disagree, and the pair wins — the switch would then
   look broken. The presets are files in `web/public/sounds`, served from `/sounds/...`;
   a set that names a file the bundle does not carry fails as silence and nothing else.
+- **The Russian string is the translation key, so a typo fails silently.** `t('Диктовков
+  пока нет')` where the markup says `Диктовок` compiles, renders Russian in an English
+  window and breaks no test. When a wrapped string changes, the key in
+  `web/src/lib/i18n/en.ts` changes with it; `python3` extraction of `t('…')` against the
+  dictionary finds the keys nothing uses and the keys nothing answers.
+- **A selector written from the visible text breaks in the other language.** The `/`
+  shortcut found the search field by `aria-label="Поиск по расшифровке"` and stopped
+  working once the label was translated; the selector is built from `t(...)` now. Anything
+  that queries the DOM by a word on screen goes through the dictionary too.
+- **The API's words are translated in `api/messages.py`, not in the frontend.** The
+  sidecar writes the error text, the problem hints, the model titles, the sound-set names
+  and the summary-mode labels, so it translates them: `messages.translate` for one string,
+  `messages.translated` for a payload, FIELDS only — a transcript, a summary or a meeting
+  name that happens to read «Готово» must pass through untouched. The window names its
+  language in `X-UI-Language`, because `system` is `navigator.language`'s answer to give;
+  the sidecar would guess from the machine's locale and answer a Russian window in English.
+- **Prompts are not translated.** `llm.SAFETY_PREFIX`, `PRESET_BODIES` and the dictation
+  prompts read Russian transcripts; they stay Russian whatever the interface speaks.
 - **The models are 696 MiB on disk.** gigaam 214 MB, rubert-pii 448 MB, diarization 33 MB. The figure of about 0.9 GB in `download_models.sh`, in the API Dockerfile and in `desktop/build.sh` is out of date.
 
 ## Style / safety rails

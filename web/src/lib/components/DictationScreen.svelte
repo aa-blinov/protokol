@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../i18n";
   import { Button, Card, Checkbox, Select } from "@monos/ui";
   import { ArrowBigUp, ArrowRight, Command, Mic, Option, Play, Volume2 } from "lucide-svelte";
   import { onDestroy, onMount } from "svelte";
@@ -23,10 +24,10 @@
   export let onOpenSettings: () => void = () => {};
 
   const HOTKEY_OPTIONS = [
-    { value: "RightCmd", keys: ["Правый ⌘"], hint: "по умолчанию" },
-    { value: "RightOption", keys: ["Правый ⌥"], hint: "удержание" },
-    { value: "CommandOrControl+Shift+Space", keys: ["⌘", "⇧", "Space"], hint: "переключатель" },
-    { value: "Alt+Space", keys: ["⌥", "Space"], hint: "быстро" },
+    { value: "RightCmd", keys: ["Правый ⌘"], hint: t('по умолчанию') },
+    { value: "RightOption", keys: ["Правый ⌥"], hint: t('удержание') },
+    { value: "CommandOrControl+Shift+Space", keys: ["⌘", "⇧", "Space"], hint: t('переключатель') },
+    { value: "Alt+Space", keys: ["⌥", "Space"], hint: t('быстро') },
   ];
 
   let state: SettingsState | null = initialState;
@@ -68,33 +69,33 @@
   let micTestTimer: ReturnType<typeof setInterval> | null = null;
 
   const MODE_OPTIONS = [
-    { value: "hold", label: "По удержанию (держите клавишу — отпустите, чтобы вставить)" },
-    { value: "toggle", label: "Переключатель (нажал — говорю — нажал)" },
-    { value: "silence", label: "Автостоп по паузе (1,6 с тишины)" },
+    { value: "hold", label: t('По удержанию (держите клавишу — отпустите, чтобы вставить)') },
+    { value: "toggle", label: t('Переключатель (нажал — говорю — нажал)') },
+    { value: "silence", label: t('Автостоп по паузе (1,6 с тишины)') },
   ];
 
   const CANCEL_OPTIONS = [
-    { value: "Escape", label: "Esc (отменить текущую диктовку)" },
-    { value: "", label: "Отключено" },
+    { value: "Escape", label: t('Esc (отменить текущую диктовку)') },
+    { value: "", label: t('Отключено') },
   ];
 
   const PRESET_OPTIONS = [
-    { value: "none", label: "Без обработки (как сказано)" },
-    { value: "clean", label: "Почистить текст (убрать слова-паразиты)" },
-    { value: "message", label: "Оформить как сообщение" },
-    { value: "task", label: "Оформить как задачу" },
-    { value: "custom", label: "Свой промпт…" },
+    { value: "none", label: t('Без обработки (как сказано)') },
+    { value: "clean", label: t('Почистить текст (убрать слова-паразиты)') },
+    { value: "message", label: t('Оформить как сообщение') },
+    { value: "task", label: t('Оформить как задачу') },
+    { value: "custom", label: t('Свой промпт…') },
   ];
 
   const CUES: Array<{ slot: "start" | "stop"; label: string }> = [
-    { slot: "start", label: "Звук старта" },
-    { slot: "stop", label: "Звук остановки" },
+    { slot: "start", label: t('Звук старта') },
+    { slot: "stop", label: t('Звук остановки') },
   ];
 
   $: locked = state?.policy?.lock_settings ?? false;
   $: micOptions = [
-    { value: "", label: "Системный микрофон по умолчанию" },
-    ...mics.map((m, i) => ({ value: m.deviceId, label: m.label || `Микрофон ${i + 1}` })),
+    { value: "", label: t('Системный микрофон по умолчанию') },
+    ...mics.map((m, i) => ({ value: m.deviceId, label: m.label || t('Микрофон {n}', { n: i + 1 }) })),
   ];
 
   function hotkeyParts(accel: string): string[] {
@@ -140,7 +141,7 @@
     }
     const accel = eventToAccelerator(e);
     if (!accel) {
-      captureError = "Нажмите комбинацию с ⌘, ⌥, ⌃ или ⇧.";
+      captureError = t('Нажмите комбинацию с ⌘, ⌥, ⌃ или ⇧.');
       return;
     }
     hotkey = accel;
@@ -194,7 +195,7 @@
       }, 60);
     } catch {
       stopMicTest();
-      micTestError = "Нет доступа к микрофону. Разрешите доступ в настройках macOS.";
+      micTestError = t('Нет доступа к микрофону. Разрешите доступ в настройках macOS.');
     }
   }
 
@@ -329,7 +330,7 @@
         cancelKey,
         pasteDelayMs: clampedDelay,
       });
-      savedNote = "Настройки диктовки сохранены.";
+      savedNote = t('Настройки диктовки сохранены.');
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     } finally {
@@ -343,7 +344,9 @@
       // press goes there instead of here.
       hotkeyConflict = payload.registered
         ? ""
-        : `Клавишу ${hotkeyParts(payload.hotkey).join(" + ")} уже заняло другое приложение — диктовка по ней не сработает. Выберите другую.`;
+        : t('Клавишу {keys} уже заняло другое приложение — диктовка по ней не сработает. Выберите другую.', {
+            keys: hotkeyParts(payload.hotkey).join(" + "),
+          });
     });
     unsubs.push(() => unsubConflict?.());
     void loadMics();
@@ -370,10 +373,10 @@
   <PermissionsStatus compact />
 
   <Card padding="lg" class="space-y-4">
-    <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">Клавиша и срабатывание</h3>
+    <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Клавиша и срабатывание')}</h3>
 
     <div class="space-y-2">
-      <div class="text-xs font-semibold uppercase tracking-wider text-ink-faint">Горячая клавиша</div>
+      <div class="text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Горячая клавиша')}</div>
       <div class="flex flex-wrap gap-2">
         {#each HOTKEY_OPTIONS as opt (opt.value)}
           <button
@@ -398,9 +401,9 @@
                   {:else if key === "⇧"}
                     <ArrowBigUp class="h-3 w-3" />
                   {:else if key === "Правый ⌘"}
-                    Правый <Command class="h-3 w-3" />
+                    {t('Правый')} <Command class="h-3 w-3" />
                   {:else if key === "Правый ⌥"}
-                    Правый <Option class="h-3 w-3" />
+                    {t('Правый')} <Option class="h-3 w-3" />
                   {:else}
                     {key}
                   {/if}
@@ -422,9 +425,9 @@
             : 'border-dashed border-line bg-canvas text-ink-soft hover:border-accent/50'}"
         >
           {#if capturingHotkey}
-            <span class="font-medium text-accent">Нажмите комбинацию (Esc — отмена)…</span>
+            <span class="font-medium text-accent">{t('Нажмите комбинацию (Esc — отмена)…')}</span>
           {:else}
-            <span>Записать свою…</span>
+            <span>{t('Записать свою…')}</span>
           {/if}
         </button>
       </div>
@@ -435,7 +438,7 @@
         <p class="text-xs text-danger">{hotkeyConflict}</p>
       {/if}
       <p class="text-xs text-ink-faint">
-        Сейчас выбрано:
+        {t('Сейчас выбрано:')}
         <span class="ml-1 inline-flex items-center gap-1">
           {#each hotkeyParts(hotkey) as key}
             <kbd class="inline-flex items-center gap-1 rounded border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-ink">
@@ -446,9 +449,9 @@
               {:else if key === "⇧"}
                 <ArrowBigUp class="h-3 w-3" />
               {:else if key === "Правый ⌘"}
-                Правый <Command class="h-3 w-3" />
+                {t('Правый')} <Command class="h-3 w-3" />
               {:else if key === "Правый ⌥"}
-                Правый <Option class="h-3 w-3" />
+                {t('Правый')} <Option class="h-3 w-3" />
               {:else}
                 {key}
               {/if}
@@ -460,12 +463,12 @@
 
     <div class="grid gap-4 sm:grid-cols-2">
       <div class="space-y-1.5">
-        <span class="block text-xs font-semibold uppercase tracking-wider text-ink-faint">Режим остановки</span>
+        <span class="block text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Режим остановки')}</span>
         <Select bind:value={mode} options={MODE_OPTIONS} disabled={locked} />
       </div>
 
       <div class="space-y-1.5">
-        <span class="block text-xs font-semibold uppercase tracking-wider text-ink-faint">Отмена записи</span>
+        <span class="block text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Отмена записи')}</span>
         <Select bind:value={cancelKey} options={CANCEL_OPTIONS} disabled={locked} />
       </div>
     </div>
@@ -473,9 +476,9 @@
     {#if mode === "hold"}
       <div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-canvas px-3.5 py-2.5">
         <div class="min-w-0 flex-1">
-          <div class="text-xs font-medium text-ink">Минимальное удержание (защита от случайного нажатия)</div>
+          <div class="text-xs font-medium text-ink">{t('Минимальное удержание (защита от случайного нажатия)')}</div>
           <p class="text-[11px] text-ink-faint">
-            Короткие касания быстрее этого порога сбрасываются без распознавания.
+            {t('Короткие касания быстрее этого порога сбрасываются без распознавания.')}
           </p>
         </div>
         <div class="flex items-center gap-1.5">
@@ -488,18 +491,18 @@
             disabled={locked}
             class="w-20 rounded border border-line bg-surface px-2 py-1 text-right text-xs tabular-nums text-ink focus:border-accent focus:outline-none"
           />
-          <span class="text-xs text-ink-faint">мс</span>
+          <span class="text-xs text-ink-faint">{t('мс')}</span>
         </div>
       </div>
     {/if}
 
     <div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-canvas px-3.5 py-2.5">
       <div class="min-w-0 flex-1">
-        <div class="text-xs font-medium text-ink">Останавливать диктовку через</div>
+        <div class="text-xs font-medium text-ink">{t('Останавливать диктовку через')}</div>
         <p class="text-[11px] text-ink-faint">
           {maxSeconds === 0
-            ? "Без предела: диктовка идёт, пока не отпустите клавишу. 0 — предела нет."
-            : "Забытая клавиша не запишет комнату на час: запись останавливается сама, сказанное распознаётся."}
+            ? t('Без предела: диктовка идёт, пока не отпустите клавишу. 0 — предела нет.')
+            : t('Забытая клавиша не запишет комнату на час: запись останавливается сама, сказанное распознаётся.')}
         </p>
       </div>
       <div class="flex items-center gap-1.5">
@@ -512,31 +515,31 @@
           disabled={locked}
           class="w-20 rounded border border-line bg-surface px-2 py-1 text-right text-xs tabular-nums text-ink focus:border-accent focus:outline-none"
         />
-        <span class="text-xs text-ink-faint">{maxSeconds === 0 ? "без предела" : "с"}</span>
+        <span class="text-xs text-ink-faint">{maxSeconds === 0 ? t('без предела') : t('с')}</span>
       </div>
     </div>
   </Card>
 
   <Card padding="lg" class="space-y-4">
-    <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">Микрофон, звук и тишина</h3>
+    <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Микрофон, звук и тишина')}</h3>
 
     <div class="space-y-2">
       <div class="flex items-center justify-between">
-        <span class="block text-xs font-semibold uppercase tracking-wider text-ink-faint">Микрофон</span>
+        <span class="block text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Микрофон')}</span>
         <button
           type="button"
           class="inline-flex min-h-7 items-center gap-1 rounded-ui px-1 text-xs text-ink-faint hover:text-ink"
           on:click={toggleMicTest}
         >
           <Mic class="h-3.5 w-3.5" />
-          {testingMic ? "Остановить тест" : "Проверить микрофон"}
+          {testingMic ? t('Остановить тест') : t('Проверить микрофон')}
         </button>
       </div>
       <Select bind:value={micId} options={micOptions} disabled={locked} />
       {#if testingMic}
         <div class="space-y-1 rounded-md border border-line bg-canvas px-3 py-2">
           <div class="flex items-center justify-between text-[11px] text-ink-soft">
-            <span>Уровень сигнала</span>
+            <span>{t('Уровень сигнала')}</span>
             <span class="tabular-nums">{Math.round(micLevel * 100)}%</span>
           </div>
           <div class="h-2 w-full overflow-hidden rounded-full bg-surface-2">
@@ -554,28 +557,28 @@
 
     <div class="space-y-2.5 border-t border-line pt-3">
       <Checkbox bind:checked={vad} disabled={locked}>
-        <span class="text-sm text-ink">Вырезать тишину до распознавания (VAD)</span>
+        <span class="text-sm text-ink">{t('Вырезать тишину до распознавания (VAD)')}</span>
         <span class="block text-xs text-ink-faint">
-          Убирает длинные паузы и снижает риск лишних слов на тишине.
+          {t('Убирает длинные паузы и снижает риск лишних слов на тишине.')}
         </span>
       </Checkbox>
 
       <Checkbox bind:checked={muteOutput} disabled={locked}>
-        <span class="text-sm text-ink">Приглушать системный звук на время диктовки</span>
+        <span class="text-sm text-ink">{t('Приглушать системный звук на время диктовки')}</span>
         <span class="block text-xs text-ink-faint">
-          На macOS временно отключает звук, пока вы удерживаете клавишу, чтобы музыка не попадала в микрофон.
+          {t('На macOS временно отключает звук, пока вы удерживаете клавишу, чтобы музыка не попадала в микрофон.')}
         </span>
       </Checkbox>
     </div>
 
     <div class="space-y-3 border-t border-line pt-3">
       <div class="flex items-baseline justify-between gap-2">
-        <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">Звук</h3>
-        <span class="text-[11px] text-ink-faint">выбирается сразу</span>
+        <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Звук')}</h3>
+        <span class="text-[11px] text-ink-faint">{t('выбирается сразу')}</span>
       </div>
 
       <p class="text-xs text-ink-faint">
-        Набор — это пара: сигнал на старте и его окончание. Оба из одного семейства, чтобы не звучали как из разных мест.
+        {t('Набор — это пара: сигнал на старте и его окончание. Оба из одного семейства, чтобы не звучали как из разных мест.')}
       </p>
 
       <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -593,13 +596,13 @@
               class="min-w-0 flex-1 text-left disabled:opacity-50"
             >
               <span class="block truncate text-sm text-ink">{set.label}</span>
-              <span class="block text-[11px] text-ink-faint">старт и стоп</span>
+              <span class="block text-[11px] text-ink-faint">{t('старт и стоп')}</span>
             </button>
             <button
               type="button"
               disabled={locked}
-              aria-label="Послушать: {set.label}"
-              title="Послушать"
+              aria-label={t('Послушать: {name}', { name: set.label })}
+              title={t('Послушать')}
               on:click={() => previewSet(set)}
               class="rounded p-2 text-ink-soft transition-colors hover:bg-surface-2 hover:text-ink disabled:opacity-40"
             >
@@ -611,8 +614,8 @@
         {#if $soundsState.theme === "custom"}
           <div class="flex items-center rounded-md border border-accent bg-accent/15 px-2 py-1.5">
             <span class="min-w-0 flex-1">
-              <span class="block truncate text-sm text-ink">Свои звуки</span>
-              <span class="block text-[11px] text-ink-faint">пара выбрана ниже</span>
+              <span class="block truncate text-sm text-ink">{t('Свои звуки')}</span>
+              <span class="block text-[11px] text-ink-faint">{t('пара выбрана ниже')}</span>
             </span>
           </div>
         {/if}
@@ -629,8 +632,8 @@
             aria-pressed={$soundsState.theme === "none"}
             class="min-w-0 flex-1 text-left disabled:opacity-50"
           >
-            <span class="block truncate text-sm text-ink">Без звука</span>
-            <span class="block text-[11px] text-ink-faint">тишина</span>
+            <span class="block truncate text-sm text-ink">{t('Без звука')}</span>
+            <span class="block text-[11px] text-ink-faint">{t('тишина')}</span>
           </button>
         </div>
       </div>
@@ -644,8 +647,8 @@
               <button
                 type="button"
                 disabled={locked || !current.url}
-                aria-label="Послушать: {cue.label}"
-                title="Послушать"
+                aria-label={t('Послушать: {name}', { name: cue.label })}
+                title={t('Послушать')}
                 on:click={() => playUrl(current.url)}
                 class="rounded p-1.5 text-ink-soft transition-colors hover:text-ink disabled:opacity-40"
               >
@@ -659,7 +662,7 @@
                   ? 'pointer-events-none opacity-40'
                   : ''}"
               >
-                Свой WAV…
+                {t('Свой WAV…')}
                 <input
                   type="file"
                   accept=".wav,audio/wav"
@@ -675,7 +678,7 @@
                   on:click={() => removeOwn(cue.slot)}
                   class="text-xs text-danger transition-colors hover:underline disabled:opacity-40"
                 >
-                  Удалить
+                  {t('Удалить')}
                 </button>
               {/if}
             </div>
@@ -687,26 +690,26 @@
         <p class="text-xs text-danger">{soundError}</p>
       {/if}
       <p class="text-[11px] text-ink-faint">
-        Свой файл: WAV без сжатия до 8 секунд. Копия хранится рядом с настройками приложения.
+        {t('Свой файл: WAV без сжатия до 8 секунд. Копия хранится рядом с настройками приложения.')}
       </p>
 
       {#if $soundsState.theme !== "none"}
         <div class="space-y-2 border-t border-line pt-3">
           <Checkbox bind:checked={quietHoursEnabled} disabled={locked}>
-            <span class="text-sm text-ink">Тихие часы</span>
-            <span class="block text-xs text-ink-faint">Не играть сигналы в указанное время.</span>
+            <span class="text-sm text-ink">{t('Тихие часы')}</span>
+            <span class="block text-xs text-ink-faint">{t('Не играть сигналы в указанное время.')}</span>
           </Checkbox>
           {#if quietHoursEnabled}
             <div class="flex items-center gap-2 text-xs text-ink-soft">
               <Volume2 class="h-3.5 w-3.5 text-ink-faint" />
-              <span>с</span>
+              <span>{t('с')}</span>
               <input
                 type="time"
                 bind:value={quietHoursStart}
                 disabled={locked}
                 class="rounded border border-line bg-canvas px-2 py-1 text-xs text-ink focus:border-accent focus:outline-none"
               />
-              <span>до</span>
+              <span>{t('до')}</span>
               <input
                 type="time"
                 bind:value={quietHoursEnd}
@@ -722,21 +725,21 @@
   </Card>
 
   <Card padding="lg" class="space-y-4">
-    <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">Текст и автовставка</h3>
+    <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Текст и автовставка')}</h3>
 
     <div class="space-y-1.5">
-      <span class="block text-xs font-semibold uppercase tracking-wider text-ink-faint">Обработка текста (LLM)</span>
+      <span class="block text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Обработка текста (LLM)')}</span>
       <Select bind:value={preset} options={PRESET_OPTIONS} disabled={locked} />
     </div>
 
     {#if preset === "custom"}
       <label class="block space-y-1.5">
-        <span class="block text-xs font-semibold uppercase tracking-wider text-ink-faint">Свой промпт</span>
+        <span class="block text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Свой промпт')}</span>
         <textarea
           bind:value={customPrompt}
           rows="2"
           disabled={locked}
-          placeholder="Например: Переведи на деловой английский, сохраняя имена."
+          placeholder={t('Например: Переведи на деловой английский, сохраняя имена.')}
           class="w-full rounded-md border border-line bg-canvas px-3 py-2 text-sm text-ink placeholder:text-ink-faint focus:border-accent focus:outline-none"
         ></textarea>
       </label>
@@ -745,13 +748,13 @@
     <div class="space-y-2.5 border-t border-line pt-3">
       <Checkbox bind:checked={autoPaste} disabled={locked}>
         <span class="inline-flex items-center gap-1 text-sm text-ink">
-          Автоматически вставлять текст в активное окно (<Command class="inline h-3.5 w-3.5" />V)
+          {t('Автоматически вставлять текст в активное окно')} (<Command class="inline h-3.5 w-3.5" />V)
         </span>
       </Checkbox>
 
       {#if autoPaste}
         <div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-canvas px-3.5 py-2">
-          <span class="text-xs text-ink-soft">Задержка перед вставкой (если фокус переключается медленно)</span>
+          <span class="text-xs text-ink-soft">{t('Задержка перед вставкой (если фокус переключается медленно)')}</span>
           <div class="flex items-center gap-1.5">
             <input
               type="number"
@@ -762,7 +765,7 @@
               disabled={locked}
               class="w-20 rounded border border-line bg-surface px-2 py-1 text-right text-xs tabular-nums text-ink focus:border-accent focus:outline-none"
             />
-            <span class="text-xs text-ink-faint">мс</span>
+            <span class="text-xs text-ink-faint">{t('мс')}</span>
           </div>
         </div>
       {/if}
@@ -770,13 +773,13 @@
 
     {#if state && !state.start_at_login}
       <div class="flex items-center justify-between border-t border-line pt-3 text-xs text-ink-faint">
-        <span>Чтобы диктовка работала сразу после включения Mac, включите автозапуск.</span>
+        <span>{t('Чтобы диктовка работала сразу после включения Mac, включите автозапуск.')}</span>
         <button
           type="button"
           class="inline-flex min-h-7 items-center gap-1 rounded-ui px-1 font-medium text-accent hover:underline"
           on:click={onOpenSettings}
         >
-          <span>В Настройках</span>
+          <span>{t('В Настройках')}</span>
           <ArrowRight class="h-3.5 w-3.5" />
         </button>
       </div>
@@ -785,7 +788,7 @@
 
   <div class="flex flex-wrap items-center justify-between gap-3">
     <div class="flex flex-wrap items-center gap-3">
-      <Button variant="primary" size="md" loading={saving} disabled={locked} on:click={save}>Сохранить</Button>
+      <Button variant="primary" size="md" loading={saving} disabled={locked} on:click={save}>{t('Сохранить')}</Button>
       {#if savedNote}
         <span class="text-xs text-accent">{savedNote}</span>
       {/if}
@@ -799,7 +802,7 @@
       class="inline-flex min-h-7 items-center gap-1.5 rounded-ui px-1 text-xs font-medium text-ink-soft hover:text-ink"
       on:click={onOpenHistory}
     >
-      <span>Вся история диктовок</span>
+      <span>{t('Вся история диктовок')}</span>
       <ArrowRight class="h-3.5 w-3.5" />
     </button>
   </div>

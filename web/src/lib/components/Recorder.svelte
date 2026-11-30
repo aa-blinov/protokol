@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../i18n";
   import { Button, Card, Checkbox, Progress, Select, TextField } from "@monos/ui";
   import { BookmarkPlus, Mic, Pause, Play, Square, X } from "lucide-svelte";
   import { onDestroy, onMount, afterUpdate } from "svelte";
@@ -73,7 +74,7 @@
   });
 
   $: selectOptions = [
-    { value: "", label: "Микрофон по умолчанию" },
+    { value: "", label: t('Микрофон по умолчанию') },
     ...micOptions.map((d) => ({ value: d.id, label: d.label })),
   ];
 
@@ -108,7 +109,7 @@
         />
         <div>
           <div class="text-xs uppercase tracking-wider text-ink-faint">
-            {paused ? "Запись на паузе" : "Идёт запись встречи"}
+            {paused ? t('Запись на паузе') : t('Идёт запись встречи')}
           </div>
           <div class="text-2xl font-bold tabular-nums leading-tight text-ink">
             {formatClock(seconds)}
@@ -118,7 +119,7 @@
 
       <div class="flex flex-wrap items-center gap-2">
         {#if confirmCancel}
-          <span class="text-xs text-ink-soft">Удалить запись?</span>
+          <span class="text-xs text-ink-soft">{t('Удалить запись?')}</span>
           <Button
             variant="danger"
             size="md"
@@ -127,30 +128,30 @@
               onCancel();
             }}
           >
-            Да, удалить
+            {t('Да, удалить')}
           </Button>
-          <Button variant="secondary" size="md" on:click={() => (confirmCancel = false)}>Нет</Button>
+          <Button variant="secondary" size="md" on:click={() => (confirmCancel = false)}>{t('Нет')}</Button>
         {:else}
           <Button variant="secondary" size="md" on:click={() => (confirmCancel = true)}>
             <X class="h-3.5 w-3.5" />
-            Отмена
+            {t('Отмена')}
           </Button>
           <Button variant="secondary" size="md" on:click={() => (notesOpen = !notesOpen)}>
             <BookmarkPlus class="h-3.5 w-3.5" />
-            Пометка
+            {t('Пометка')}
           </Button>
           <Button variant="secondary" size="md" on:click={onPauseToggle}>
             {#if paused}
               <Play class="h-3.5 w-3.5" />
-              Продолжить
+              {t('Продолжить')}
             {:else}
               <Pause class="h-3.5 w-3.5" />
-              Пауза
+              {t('Пауза')}
             {/if}
           </Button>
           <Button variant="primary" size="md" on:click={onStop}>
             <Square class="h-3.5 w-3.5 fill-current" />
-            Стоп и расшифровать
+            {t('Стоп и расшифровать')}
           </Button>
         {/if}
       </div>
@@ -158,10 +159,10 @@
 
     <div class="mt-4 grid gap-4 border-t border-line pt-3 sm:grid-cols-2">
       {#if mic}
-        <Progress value={Math.round(levels.mic * 100)} max={100} size="sm" label="Микрофон" />
+        <Progress value={Math.round(levels.mic * 100)} max={100} size="sm" label={t('Микрофон')} />
       {/if}
       {#if system}
-        <Progress value={Math.round(levels.system * 100)} max={100} size="sm" label="Звук компьютера" />
+        <Progress value={Math.round(levels.system * 100)} max={100} size="sm" label={t('Звук компьютера')} />
       {/if}
     </div>
 
@@ -174,13 +175,13 @@
                 bind:value={noteDraft}
                 variant="boxed"
                 size="sm"
-                placeholder="Пометка к текущей минуте (Enter)…"
+                placeholder={t('Пометка к текущей минуте (Enter)…')}
                 on:keydown={onNoteKey}
               />
             </div>
             {#each ["Важно", "Задача", "Решение"] as tag (tag)}
               <Button variant="secondary" size="sm" on:click={() => submitNote(tag)}>
-                {tag}
+                {t(tag)}
               </Button>
             {/each}
           </div>
@@ -205,7 +206,7 @@
             class="text-xs font-semibold uppercase tracking-wider text-ink-faint hover:text-ink"
             on:click={() => (liveOpen = !liveOpen)}
           >
-            {liveOpen ? "▾" : "▸"} Живая расшифровка ({liveTurns.length})
+            {liveOpen ? "▾" : "▸"} {t('Живая расшифровка ({count})', { count: liveTurns.length })}
           </button>
         </div>
         {#if liveOpen}
@@ -234,13 +235,13 @@
   <div class="flex flex-col gap-4">
     <div class="flex flex-col gap-2.5 text-xs text-ink-soft">
       <label for="rec-mic" class="flex cursor-pointer items-center gap-2">
-        <Checkbox id="rec-mic" bind:checked={mic} {disabled} ariaLabel="Микрофон (ваш голос)" />
-        <span>Микрофон (ваш голос)</span>
+        <Checkbox id="rec-mic" bind:checked={mic} {disabled} ariaLabel={t('Микрофон (ваш голос)')} />
+        <span>{t('Микрофон (ваш голос)')}</span>
       </label>
       {#if mic}
         <div class="pl-6 space-y-2">
           <Select
-            placeholder="Микрофон по умолчанию"
+            placeholder={t('Микрофон по умолчанию')}
             size="sm"
             {disabled}
             bind:value={micDeviceId}
@@ -253,9 +254,9 @@
                   id="rec-diarize-mic"
                   bind:checked={diarizeMic}
                   {disabled}
-                  ariaLabel="Несколько человек у микрофона"
+                  ariaLabel={t('Несколько человек у микрофона')}
                 />
-                <span>Несколько человек у микрофона</span>
+                <span>{t('Несколько человек у микрофона')}</span>
               </label>
             {:else}
               <label for="rec-diarize-local" class="flex cursor-pointer items-center gap-2 text-ink-soft">
@@ -263,23 +264,23 @@
                   id="rec-diarize-local"
                   bind:checked={separate}
                   {disabled}
-                  ariaLabel="Разделять говорящих"
+                  ariaLabel={t('Разделять говорящих')}
                 />
-                <span>Разделять говорящих</span>
+                <span>{t('Разделять говорящих')}</span>
               </label>
             {/if}
           {/if}
         </div>
       {/if}
       <label for="rec-system" class="flex cursor-pointer items-center gap-2">
-        <Checkbox id="rec-system" bind:checked={system} {disabled} ariaLabel="Звук компьютера (собеседники)" />
-        <span>Звук компьютера (собеседники)</span>
+        <Checkbox id="rec-system" bind:checked={system} {disabled} ariaLabel={t('Звук компьютера (собеседники)')} />
+        <span>{t('Звук компьютера (собеседники)')}</span>
       </label>
     </div>
     <div class="flex justify-end pt-1">
       <Button variant="primary" size="md" disabled={disabled || (!mic && !system)} on:click={onStart}>
         <Mic class="mr-1.5 inline h-4 w-4" />
-        Начать запись
+        {t('Начать запись')}
       </Button>
     </div>
   </div>

@@ -58,6 +58,7 @@ Confirmed by the code:
 - A 14-day trial from the first launch, then a licence file signed with Ed25519 and checked offline against a public key in the binary.
 - The provider key lives in the settings file next to the application data, or in `.env` in the repository, and it is never bundled into the artefact.
 - The history keeps up to 50 recordings, the analysis cache keeps 8, and the retention period is set by the user or by the policy file.
+- The interface speaks Russian and English. The Russian string is the key and the English is a map beside it (`web/src/lib/i18n/en.ts`), so a line nobody has translated shows Russian rather than a blank. The sidecar writes its errors, its problem hints and its exported files in the same language (`api/messages.py`, keyed the same way), because it is the sidecar that writes them. The prompts sent to the model are Russian and stay Russian: they read Russian transcripts.
 
 Deliberately not true, and worth knowing before a change:
 
@@ -109,5 +110,5 @@ The summary is a draft. The interface says so and asks for a check.
 - The layout holds at 375 px in one column with no horizontal scroll, and at 200% zoom.
 - Forced colours mode is handled explicitly: the focus ring is redrawn against the system canvas colour and the tinted status band keeps a visible background.
 - Motion is turned off when the system asks for it.
-- The interface is in Russian, and the speaker labels are numbered rather than coloured, so identity never depends on a hue.
+- The interface is Russian and English, chosen from the system language or pinned in Settings, and the speaker labels are numbered rather than coloured, so identity never depends on a hue. A language a person cannot read is not a preference, so the choice is on the first settings screen and needs no restart of the app.
 - Not decided: nothing in the repository records who else the interface should serve, and no screen-reader testing is recorded. The contrast audit covers the screen; the printed page and the exported `.txt` are not checked.

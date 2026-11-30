@@ -7,6 +7,8 @@
  *  is set and the API does not ask for one.
  */
 
+import { uiLanguage } from "./ui-language";
+
 const KEY = "protokol.api-token";
 let cached: string | null = null;
 
@@ -39,11 +41,19 @@ export function apiToken(): string {
   return cached;
 }
 
-/** `init` for `fetch`, with the token attached when this window has one. */
+/** `init` for `fetch`, with the token and the window's language attached.
+ *
+ *  The language goes on every request because the API writes the error text and the
+ *  problem hints itself, and it should write them in the language the window shows.
+ *  A request without either header is still sent: the API does not ask for a token
+ *  outside the shell, and it falls back to Russian for the words.
+ */
 export function withToken(init?: RequestInit): RequestInit {
   const token = apiToken();
-  if (!token) return init ?? {};
+  const language = uiLanguage();
+  if (!token && !language) return init ?? {};
   const headers = new Headers(init?.headers);
-  headers.set("X-Protokol-Token", token);
+  if (token) headers.set("X-Protokol-Token", token);
+  if (language) headers.set("X-UI-Language", language);
   return { ...init, headers };
 }

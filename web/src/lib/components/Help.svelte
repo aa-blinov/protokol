@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { t } from "../i18n";
   import { withToken } from "../token";
   import { Button, Card, FilterChip, Section, Separator } from "@monos/ui";
-  import { Check, Command, Copy } from "lucide-svelte";
+  import { Check, Copy } from "lucide-svelte";
   import { onMount } from "svelte";
   import McpClientIcon from "./McpClientIcon.svelte";
 
@@ -109,7 +110,7 @@
         await refreshMcpStatus();
       } else {
         const err = await resp.json().catch(() => null);
-        mcpError = err?.detail ?? "Не удалось записать конфиг";
+        mcpError = err?.detail ?? t('Не удалось записать конфиг');
       }
     } finally {
       mcpBusy = "";
@@ -160,50 +161,43 @@
   <div class="flex flex-wrap items-center justify-between gap-3">
     <div class="flex flex-wrap gap-1.5">
       <FilterChip class="!text-xs py-1" active={topic === "all"} on:click={() => (topic = "all")}>
-        Всё сразу
+        {t('Всё сразу')}
       </FilterChip>
       <FilterChip class="!text-xs py-1" active={topic === "dictation"} on:click={() => (topic = "dictation")}>
-        Быстрая диктовка
+        {t('Быстрая диктовка')}
       </FilterChip>
       <FilterChip class="!text-xs py-1" active={topic === "meetings"} on:click={() => (topic = "meetings")}>
-        Встречи и приватность
+        {t('Встречи и приватность')}
       </FilterChip>
       <FilterChip class="!text-xs py-1" active={topic === "ai"} on:click={() => (topic = "ai")}>
-        LLM, словарь и календарь
+        {t('LLM, словарь и календарь')}
       </FilterChip>
       <FilterChip class="!text-xs py-1" active={topic === "mcp"} on:click={() => (topic = "mcp")}>
-        MCP-сервер
+        {t('MCP-сервер')}
       </FilterChip>
     </div>
-    <Button variant="secondary" size="sm" on:click={onStartOnboarding}>Открыть быстрый старт</Button>
+    <Button variant="secondary" size="sm" on:click={onStartOnboarding}>{t('Открыть быстрый старт')}</Button>
   </div>
 
   {#if topic === "all" || topic === "dictation"}
     <Card padding="lg" class="space-y-3 text-sm leading-relaxed text-ink-soft">
       <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">
-        Быстрая диктовка (поверх любых приложений)
+        {t('Быстрая диктовка (поверх любых приложений)')}
       </h3>
       <ul class="list-disc space-y-1.5 pl-5">
         <li>
-          <strong class="text-ink">Как диктовать:</strong> по умолчанию зажмите <kbd class="inline-flex items-center gap-1 rounded border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-ink">Правый <Command class="h-3 w-3" /></kbd>,
-          продиктуйте текст и отпустите — он сразу скопируется и вставится к курсору (<kbd class="inline-flex items-center gap-0.5 text-[11px]"><Command class="h-3 w-3" />V</kbd>) на любой раскладке.
-          Для отмены нажмите <kbd class="text-[11px]">Esc</kbd>.
+          <strong class="text-ink">{t('Как диктовать:')}</strong> {t('по умолчанию зажмите Правый ⌘, продиктуйте текст и отпустите — он сразу скопируется и вставится к курсору (⌘V) на любой раскладке.')}
+          {t('Для отмены нажмите Esc.')}
         </li>
         <li>
-          <strong class="text-ink">Режимы и защита:</strong> в разделе <strong class="text-ink">«Диктовка»</strong> можно
-          выбрать режим (удержание, переключатель, автостоп по паузе) и порог минимального удержания (200 мс), чтобы
-          случайные касания не запускали запись.
+          <strong class="text-ink">{t('Режимы и защита:')}</strong> {t('в разделе «Диктовка» можно выбрать режим (удержание, переключатель, автостоп по паузе) и порог минимального удержания (200 мс), чтобы случайные касания не запускали запись.')}
         </li>
         <li>
-          <strong class="text-ink">Звук, VAD и комфорт:</strong> доступен тест микрофона со шкалой громкости,
-          <strong class="text-ink">VAD</strong> (вырезает тишину до распознавания), приглушение системного звука на
-          время записи, тихие часы для звуковых сигналов и задержка автовставки.
+          <strong class="text-ink">{t('Звук, VAD и комфорт:')}</strong> {t('доступен тест микрофона со шкалой громкости, VAD (вырезает тишину до распознавания), приглушение системного звука на время записи, тихие часы для звуковых сигналов и задержка автовставки.')}
         </li>
         <li>
-          <strong class="text-ink">Права macOS и история:</strong> для удержания <kbd class="inline-flex items-center gap-1 text-[11px]">Правый <Command class="h-3 w-3" /></kbd> и
-          автовставки нужны <strong class="text-ink">Микрофон</strong> и <strong class="text-ink">Универсальный доступ</strong>.
-          Все диктовки (до 1000 записей) сохраняются в <strong class="text-ink">«История → Диктовки»</strong> с поиском,
-          сравнением «Как сказано / Итог», отменой удаления и экспортом.
+          <strong class="text-ink">{t('Права macOS и история:')}</strong> {t('для удержания Правый ⌘ и автовставки нужны Микрофон и Универсальный доступ.')}
+          {t('Все диктовки (до 1000 записей) сохраняются в «История → Диктовки» с поиском, сравнением «Как сказано / Итог», отменой удаления и экспортом.')}
         </li>
       </ul>
     </Card>
@@ -213,13 +207,11 @@
     <Card padding="lg" class="space-y-4 text-sm leading-relaxed text-ink-soft">
       <Section spacing="sm">
         <h3 class="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-faint">
-          Приватность и защита данных
+          {t('Приватность и защита данных')}
         </h3>
         <p>
-          Распознавание речи (GigaAM v3), разделение по говорящим и поиск персональных данных (ruBERT + правила для ФИО,
-          телефонов, паспортов, ИНН, СНИЛС, карт и счетов) работают <strong class="text-ink">локально на вашем Mac</strong>.
-          Во внешнюю модель отправляется только обезличенный текст с метками вида <code>[PERSON_1]</code>, а реальные
-          имена возвращаются обратно на вашем устройстве.
+          {t('Распознавание речи (GigaAM v3), разделение по говорящим и поиск персональных данных (ruBERT + правила для ФИО, телефонов, паспортов, ИНН, СНИЛС, карт и счетов) работают локально на вашем Mac. Во внешнюю модель отправляется только обезличенный текст с метками вида')}
+          <code>[PERSON_1]</code>{t(', а реальные имена возвращаются обратно на вашем устройстве.')}
         </p>
       </Section>
 
@@ -227,20 +219,17 @@
 
       <Section spacing="sm">
         <h3 class="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-faint">
-          Запись встреч и работа с расшифровкой
+          {t('Запись встреч и работа с расшифровкой')}
         </h3>
         <ul class="list-disc space-y-1.5 pl-5">
           <li>
-            <strong class="text-ink">Запись без бота:</strong> микрофон и системный звук пишутся в 2 канала («Вы» и
-            «Собеседник»), во время звонка идёт живая расшифровка и можно ставить пометки по времени.
+            <strong class="text-ink">{t('Запись без бота:')}</strong> {t('микрофон и системный звук пишутся в 2 канала («Вы» и «Собеседник»), во время звонка идёт живая расшифровка и можно ставить пометки по времени.')}
           </li>
           <li>
-            <strong class="text-ink">Авто-детект звонка:</strong> при старте или завершении Zoom, Teams, FaceTime, Webex,
-            Discord и Telegram появляется уведомление с быстрым стартом или остановкой записи.
+            <strong class="text-ink">{t('Авто-детект звонка:')}</strong> {t('при старте или завершении Zoom, Teams, FaceTime, Webex, Discord и Telegram появляется уведомление с быстрым стартом или остановкой записи.')}
           </li>
           <li>
-            <strong class="text-ink">Навигация в документе:</strong> клик по таймкоду перематывает плеер; клик по имени
-            спикера переименовывает его по всей встрече; клавиша <code>/</code> открывает поиск по расшифровке.
+            <strong class="text-ink">{t('Навигация в документе:')}</strong> {t('клик по таймкоду перематывает плеер; клик по имени спикера переименовывает его по всей встрече; клавиша {key} открывает поиск по расшифровке.', { key: '/' })}
           </li>
         </ul>
       </Section>
@@ -251,21 +240,17 @@
     <Card padding="lg" class="space-y-4 text-sm leading-relaxed text-ink-soft">
       <Section spacing="sm">
         <h3 class="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-faint">
-          Выжимки, «Спросить», Словарь и локальные LLM
+          {t('Выжимки, «Спросить», Словарь и локальные LLM')}
         </h3>
         <ul class="list-disc space-y-1.5 pl-5">
           <li>
-            <strong class="text-ink">Работа без ключа:</strong> запись, диктовка, расшифровка и маскирование работают
-            <strong class="text-ink">без API-ключа</strong>.
+            <strong class="text-ink">{t('Работа без ключа:')}</strong> {t('запись, диктовка, расшифровка и маскирование работают без API-ключа.')}
           </li>
           <li>
-            <strong class="text-ink">LLM для выжимок и диктовки:</strong> для итогов встреч, раздела
-            <strong class="text-ink">«Спросить»</strong> и постобработки диктовки укажите ключ OpenRouter/API или
-            подключите локальную модель (Ollama, LM Studio, llama.cpp/MLX) в <strong class="text-ink">Настройках</strong>.
+            <strong class="text-ink">{t('LLM для выжимок и диктовки:')}</strong> {t('для итогов встреч, раздела «Спросить» и постобработки диктовки укажите ключ OpenRouter/API или подключите локальную модель (Ollama, LM Studio, llama.cpp/MLX) в Настройках.')}
           </li>
           <li>
-            <strong class="text-ink">Общий словарь:</strong> в разделе <strong class="text-ink">«Словарь»</strong>
-            хранятся термины, бренды и имена — они помогают точнее оформлять и протоколы, и быстрые диктовки.
+            <strong class="text-ink">{t('Общий словарь:')}</strong> {t('в разделе «Словарь» хранятся термины, бренды и имена — они помогают точнее оформлять и протоколы, и быстрые диктовки.')}
           </li>
         </ul>
       </Section>
@@ -274,13 +259,10 @@
 
       <Section spacing="sm">
         <h3 class="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-faint">
-          Календарь и автозапуск
+          {t('Календарь и автозапуск')}
         </h3>
         <p>
-          На Mac Протокол читает события из <strong class="text-ink">Apple Calendar</strong>, а для Google Calendar,
-          Яндекс Календаря или iCloud вставьте секретную <code>.ics</code> / <code>webcal</code>-ссылку в Настройках.
-          Ближайшие созвоны появятся на Главной. Автозапуск при входе в систему включается в
-          <strong class="text-ink">Настройках → Система</strong>, чтобы горячая клавиша диктовки работала сразу после старта Mac.
+          {t('На Mac Протокол читает события из Apple Calendar, а для Google Calendar, Яндекс Календаря или iCloud вставьте секретную {ics} / {webcal}-ссылку в Настройках. Ближайшие созвоны появятся на Главной. Автозапуск при входе в систему включается в Настройках → Система, чтобы горячая клавиша диктовки работала сразу после старта Mac.', { ics: '.ics', webcal: 'webcal' })}
         </p>
       </Section>
     </Card>
@@ -291,21 +273,20 @@
       <Section spacing="sm">
         <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">
-            MCP-сервер для AI-агентов
+            {t('MCP-сервер для AI-агентов')}
           </h3>
           <Button variant="secondary" size="sm" on:click={() => void copyMcp()}>
             {#if copiedMcp}
               <Check class="mr-1 inline h-3.5 w-3.5" />
-              Скопировано
+              {t('Скопировано')}
             {:else}
               <Copy class="mr-1 inline h-3.5 w-3.5" />
-              Копировать конфиг
+              {t('Копировать конфиг')}
             {/if}
           </Button>
         </div>
         <p class="mb-3">
-          Подключите Claude Code, Claude Desktop, Codex, Cursor, OpenCode, Antigravity (agy), Windsurf, Gemini CLI или VS
-          Code в один клик (без системного Python) — при установке из DMG Claude Code подключается автоматически.
+          {t('Подключите Claude Code, Claude Desktop, Codex, Cursor, OpenCode, Antigravity (agy), Windsurf, Gemini CLI или VS Code в один клик (без системного Python) — при установке из DMG Claude Code подключается автоматически.')}
         </p>
         <div class="mb-3 flex flex-wrap gap-2">
           {#each MCP_CLIENTS as client (client.id)}
@@ -344,30 +325,29 @@
           </FilterChip>
         </div>
         {#if activeTab === "standard"}
-          <div class="mb-1.5 text-[11px] text-ink-faint">Команда для Claude Code CLI:</div>
+          <div class="mb-1.5 text-[11px] text-ink-faint">{t('Команда для Claude Code CLI:')}</div>
           <pre class="mb-2.5 overflow-x-auto rounded-md border border-line bg-canvas p-2.5 text-[11px] text-ink">{claudeCli}</pre>
-          <div class="mb-1.5 text-[11px] text-ink-faint">Команда для Antigravity (agy) CLI:</div>
+          <div class="mb-1.5 text-[11px] text-ink-faint">{t('Команда для Antigravity (agy) CLI:')}</div>
           <pre class="mb-2.5 overflow-x-auto rounded-md border border-line bg-canvas p-2.5 text-[11px] text-ink">{agyCli}</pre>
-          <div class="mb-1.5 text-[11px] text-ink-faint">Команда для Gemini CLI:</div>
+          <div class="mb-1.5 text-[11px] text-ink-faint">{t('Команда для Gemini CLI:')}</div>
           <pre class="mb-2.5 overflow-x-auto rounded-md border border-line bg-canvas p-2.5 text-[11px] text-ink">{geminiCli}</pre>
           <div class="mb-1.5 text-[11px] text-ink-faint">
-            Конфиг для <code>~/.claude.json</code>, <code>~/.cursor/mcp.json</code>, <code>~/.gemini/config/mcp_config.json</code>,
-            <code>~/.codeium/windsurf/mcp_config.json</code>, <code>~/.gemini/settings.json</code> или Claude Desktop:
+            {t('Конфиг для {paths} или Claude Desktop:', { paths: '~/.claude.json, ~/.cursor/mcp.json, ~/.gemini/config/mcp_config.json, ~/.codeium/windsurf/mcp_config.json, ~/.gemini/settings.json' })}
           </div>
           <pre class="overflow-x-auto rounded-md border border-line bg-canvas p-3 text-xs text-ink">{mcpSnippet}</pre>
         {:else if activeTab === "codex"}
-          <div class="mb-1.5 text-[11px] text-ink-faint">Команда для Codex CLI:</div>
+          <div class="mb-1.5 text-[11px] text-ink-faint">{t('Команда для Codex CLI:')}</div>
           <pre class="mb-2.5 overflow-x-auto rounded-md border border-line bg-canvas p-2.5 text-[11px] text-ink">{codexCli}</pre>
-          <div class="mb-1.5 text-[11px] text-ink-faint">Блок для <code>~/.codex/config.toml</code>:</div>
+          <div class="mb-1.5 text-[11px] text-ink-faint">{t('Блок для {path}:', { path: '~/.codex/config.toml' })}</div>
           <pre class="overflow-x-auto rounded-md border border-line bg-canvas p-3 text-xs text-ink">{codexSnippet}</pre>
         {:else if activeTab === "opencode"}
           <div class="mb-1.5 text-[11px] text-ink-faint">
-            Блок для <code>~/.config/opencode/opencode.json</code> (или <code>opencode.jsonc</code>):
+            {t('Блок для {path} (или {alt}):', { path: '~/.config/opencode/opencode.json', alt: 'opencode.jsonc' })}
           </div>
           <pre class="overflow-x-auto rounded-md border border-line bg-canvas p-3 text-xs text-ink">{opencodeSnippet}</pre>
         {:else}
           <div class="mb-1.5 text-[11px] text-ink-faint">
-            Блок для <code>~/Library/Application Support/Code/User/mcp.json</code> (или <code>.vscode/mcp.json</code>):
+            {t('Блок для {path} (или {alt}):', { path: '~/Library/Application Support/Code/User/mcp.json', alt: '.vscode/mcp.json' })}
           </div>
           <pre class="overflow-x-auto rounded-md border border-line bg-canvas p-3 text-xs text-ink">{vscodeSnippet}</pre>
         {/if}

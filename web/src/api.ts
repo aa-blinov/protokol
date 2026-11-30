@@ -394,6 +394,8 @@ export interface SettingsState {
   dictation_paste_delay_ms?: number;
   /** Launch app at login. */
   start_at_login?: boolean;
+  /** Interface language: `system` follows the machine, or `ru` / `en`. */
+  ui_language?: string;
   /** Interface scale, 1.0 is the design baseline. */
   text_scale?: number;
   /** A dictation stops itself after this many seconds; 0 is no limit. */
@@ -484,6 +486,7 @@ export async function saveSettings(
   dictationMicId: string | null = null,
   dictationCustomPrompt: string | null = null,
   textScale: number | null = null,
+  uiLanguage: string | null = null,
 ): Promise<SettingsResult> {
   const response = await request("/api/settings", {
     method: "POST",
@@ -508,6 +511,7 @@ export async function saveSettings(
       ...(dictationMicId !== null ? { dictation_mic_id: dictationMicId } : {}),
       ...(dictationCustomPrompt !== null ? { dictation_custom_prompt: dictationCustomPrompt } : {}),
       ...(textScale !== null ? { text_scale: textScale } : {}),
+      ...(uiLanguage !== null ? { ui_language: uiLanguage } : {}),
     }),
   });
   if (!response.ok) await toError(response);

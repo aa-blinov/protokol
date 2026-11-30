@@ -50,7 +50,7 @@
       </div>
 
       <figure class="shot reveal">
-        <img src="screenshots/app-results.png" width="2560" height="1800" alt="The result screen for a meeting recording. The summary is on top, with the decisions and the errands under it, and the transcript is below, split into turns with speaker labels and timecodes. The personal data found in the text is highlighted.">
+        <a class="shot-open" href="screenshots/app-results.png" target="_blank" rel="noopener"><img src="screenshots/app-results.png" width="2560" height="1800" alt="The result screen for a meeting recording. The summary is on top, with the decisions and the errands under it, and the transcript is below, split into turns with speaker labels and timecodes. The personal data found in the text is highlighted."></a>
         <figcaption>The result. The transcript keeps the names, the model never sees them.</figcaption>
       </figure>
     </section>
@@ -97,7 +97,7 @@
       </div>
 
       <figure class="shot reveal">
-        <img src="screenshots/app-review.png" width="2560" height="1800" loading="lazy" alt="The transcript with the personal data highlighted, and below it the masked text of the same recording, where a name is [PERSON_1] and the phone number is [PHONE_1].">
+        <a class="shot-open" href="screenshots/app-review.png" target="_blank" rel="noopener"><img src="screenshots/app-review.png" width="2560" height="1800" loading="lazy" alt="The transcript with the personal data highlighted, and below it the masked text of the same recording, where a name is [PERSON_1] and the phone number is [PHONE_1]."></a>
         <figcaption>The same recording twice: what stays on the computer, and the masked text that leaves it.</figcaption>
       </figure>
 
@@ -107,36 +107,37 @@
 
     <section class="section wrap" id="screens" aria-labelledby="screens-title">
       <h2 id="screens-title">The app</h2>
-      <p class="lede">Screenshots from the current build, taken by <code>npm --prefix web run shots</code>. The meeting in them is invented: the names, the phone number, the passport and the address are made up.</p>
+      <p class="lede">Screenshots from the current build, taken in English by <code>SHOTS_LANGUAGE=en npm --prefix web run shots</code>. Click any picture to see it whole. The meeting in them is invented: the names, the phone number, the passport and the address are made up.</p>
       <div class="cards">
         <figure class="card reveal">
-          <img src="screenshots/app-empty.png" width="2560" height="1800" loading="lazy" alt="The empty state. A drop area takes the recording, and a notice says that without a key the recording is still transcribed and masked, but the model will not answer.">
+          <a class="shot-open" href="screenshots/app-empty.png" target="_blank" rel="noopener"><img src="screenshots/app-empty.png" width="2560" height="1800" loading="lazy" alt="The empty state. A drop area takes the recording, and a notice says that without a key the recording is still transcribed and masked, but the model will not answer."></a>
           <figcaption>The empty state.</figcaption>
         </figure>
         <figure class="card reveal">
-          <img src="screenshots/app-diarization.png" width="2560" height="1800" loading="lazy" alt="The transcript split into turns. Each turn carries a speaker label and a timecode, and the personal data found in the text is highlighted.">
+          <a class="shot-open" href="screenshots/app-diarization.png" target="_blank" rel="noopener"><img src="screenshots/app-diarization.png" width="2560" height="1800" loading="lazy" alt="The transcript split into turns. Each turn carries a speaker label and a timecode, and the personal data found in the text is highlighted."></a>
           <figcaption>Turns carry a speaker label and a timecode. The labels are relative: the app never tells you who spoke.</figcaption>
         </figure>
         <figure class="card reveal">
-          <img src="screenshots/app-search.png" width="2560" height="1800" loading="lazy" alt="A search in the transcript. The match is highlighted in the text, and the field above it counts the hits and steps through them.">
+          <a class="shot-open" href="screenshots/app-search.png" target="_blank" rel="noopener"><img src="screenshots/app-search.png" width="2560" height="1800" loading="lazy" alt="A search in the transcript. The match is highlighted in the text, and the field above it counts the hits and steps through them."></a>
           <figcaption>Search inside a transcript. Matches are highlighted, and the arrows step through them.</figcaption>
         </figure>
         <figure class="card reveal">
-          <img src="screenshots/app-history.png" width="2560" height="1800" loading="lazy" alt="The history in the left rail. The recordings are listed with a name and a note of what was done to them, and one of them is being renamed.">
+          <a class="shot-open" href="screenshots/app-history.png" target="_blank" rel="noopener"><img src="screenshots/app-history.png" width="2560" height="1800" loading="lazy" alt="The history: one recording, with its date, its length and a note that a summary was made, a search field that reads both the name and the text, and the rename and delete controls on the row."></a>
           <figcaption>Up to 50 recordings, with search by name, rename and delete.</figcaption>
         </figure>
         <figure class="card reveal">
-          <img src="screenshots/app-settings.png" width="2560" height="2346" loading="lazy" alt="The settings panel. It names the provider, takes the key, holds the summary modes, a field for your own requirements and the editor for a mode of your own.">
+          <a class="shot-open" href="screenshots/app-settings.png" target="_blank" rel="noopener"><img src="screenshots/app-settings.png" width="2560" height="2346" loading="lazy" alt="The settings panel. It names the provider, takes the key, holds the summary modes, a field for your own requirements and the editor for a mode of your own."></a>
           <figcaption>The provider, the key and the summary modes.</figcaption>
         </figure>
         <figure class="card reveal">
-          <img src="screenshots/app-dark-results.png" width="2560" height="1800" loading="lazy" alt="The same result document in the dark theme, with the summary on top and the transcript below.">
+          <a class="shot-open" href="screenshots/app-dark-results.png" target="_blank" rel="noopener"><img src="screenshots/app-dark-results.png" width="2560" height="1800" loading="lazy" alt="The same result document in the dark theme, with the summary on top and the transcript below."></a>
           <figcaption>Light and dark themes, and an interface scale from 85% to 175%.</figcaption>
         </figure>
       </div>
 
       <h3>Also in the app</h3>
       <ul>
+        <li><strong>Russian and English.</strong> The window follows the system language, and either can be pinned in Settings. The API's own errors, the problem hints and the exported files follow the same choice; the prompts sent to the model stay Russian, because the transcripts are.</li>
         <li><strong>Six summary modes, and your own.</strong> Decisions and tasks, a short retelling, agreements, a formal protocol, a follow-up letter, an interview breakdown. A mode of your own is a name and a description of what to pull out, and <em>&laquo;Показать, что уйдёт&raquo;</em> shows every word that will be sent, the uneditable safety rules included.</li>
         <li><strong>Correcting a turn.</strong> Recognition gets names and numbers wrong. Every turn has <em>&laquo;править&raquo;</em>, and the corrected text is masked again by the same rules: a name typed by hand still leaves as a token. A summary made earlier is never rewritten behind your back.</li>
         <li><strong>Dictation into any application.</strong> Hold a hotkey, speak, let go: the text appears at the cursor. Seven sound sets or your own WAV for the start and stop cues, quiet hours, a chosen microphone, and a five-minute limit, because a key held under a palm records the room.</li>
@@ -214,7 +215,7 @@ docker compose up --build</code></pre>
 
   <footer class="site-footer">
     <div class="wrap footer-inner">
-      <p>Protokol is MIT licensed. © 2025-2026 Alexander Blinov. <a href="https://github.com/aa-blinov/protokol/releases/latest">Latest release</a>: 1.0.1.</p>
+      <p>Protokol is MIT licensed. © 2025-2026 Alexander Blinov. <a href="https://github.com/aa-blinov/protokol/releases/latest">Latest release</a>: 1.1.0.</p>
       <nav class="footer-nav" aria-label="Sections">
         <a href="#pipeline">Pipeline</a>
         <a href="#masking">Masking</a>

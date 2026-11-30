@@ -1,8 +1,9 @@
 // The house style for a landing page.
 //
-// Two behaviours, and both of them are opt-out rather than opt-in:
-// the page remembers that the reader asked for reduced motion, and the
-// copy button on a command line tells you it worked.
+// Three behaviours, and each of them is opt-out rather than opt-in:
+// the page remembers that the reader asked for reduced motion, the
+// copy button on a command line tells you it worked, and a screenshot
+// opens at its own size instead of the width of a card.
 //
 // Everything here respects prefers-reduced-motion. The standard bans
 // motion that cannot be turned off.
@@ -113,15 +114,103 @@
     });
   }
 
+
+  // A screenshot opens whole. Every shot is a link to its own file, so the page
+  // works without this script; here the link opens a view over the page instead,
+  // which keeps the reader's place and gives the picture the whole window.
+  function setUpLightbox() {
+    var links = document.querySelectorAll('.shot-open');
+    if (!links.length) {
+      return;
+    }
+
+    var box = document.createElement('div');
+    box.className = 'lightbox';
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    box.setAttribute('hidden', 'hidden');
+
+    var picture = document.createElement('img');
+    picture.alt = '';
+
+    var note = document.createElement('p');
+    note.setAttribute('aria-live', 'polite');
+
+    var close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'button button-ghost lightbox-close';
+    close.textContent = 'Close';
+    close.setAttribute('aria-label', 'Close the screenshot');
+
+    box.appendChild(picture);
+    box.appendChild(note);
+    box.appendChild(close);
+    document.body.appendChild(box);
+
+    var opener = null;
+
+    function hide() {
+      box.setAttribute('hidden', 'hidden');
+      document.documentElement.classList.remove('is-zoomed');
+      picture.removeAttribute('src');
+      note.textContent = '';
+      if (opener) {
+        opener.focus();
+        opener = null;
+      }
+    }
+
+    function show(link, image) {
+      opener = link;
+      picture.src = link.getAttribute('href');
+      picture.alt = image ? image.alt : '';
+      // The alt text is the description a reader who cannot see the picture gets;
+      // under the picture it is the caption the sighted reader needs as well.
+      note.textContent = picture.alt;
+      box.removeAttribute('hidden');
+      document.documentElement.classList.add('is-zoomed');
+      close.focus();
+    }
+
+    Array.prototype.forEach.call(links, function (link) {
+      link.addEventListener('click', function (event) {
+        var image = link.querySelector('img');
+        // Cmd or Ctrl click is a request for a new tab, which is the browser's job.
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) {
+          return;
+        }
+        event.preventDefault();
+        show(link, image);
+      });
+    });
+
+    close.addEventListener('click', hide);
+
+    box.addEventListener('click', function (event) {
+      // The picture and the caption are the dialog; the ground around them closes it.
+      if (event.target === box) {
+        hide();
+      }
+    });
+
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && !box.hasAttribute('hidden')) {
+        hide();
+      }
+    });
+  }
+
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', function () {
       setUpCopyButtons();
       setUpPlatformButtons();
       setUpReveal();
+      setUpLightbox();
     });
   } else {
     setUpCopyButtons();
     setUpPlatformButtons();
     setUpReveal();
+    setUpLightbox();
   }
 })();

@@ -66,6 +66,7 @@ The app runs without a licence for 14 days from the first launch. After that it 
 - **Export the result.** Copy the transcript or the reply, download `.txt` or `.md`, or print to PDF.
 - **Search inside a transcript.** Matches are highlighted and Enter steps through them.
 - **Light and dark themes, and an interface scale** from 85% to 175% for a display further away.
+- **Russian and English.** The interface follows the system language and can be pinned either way in Settings: the labels, the API's own errors, the problem hints and the exported files all speak it. The English lives in `web/src/lib/i18n/en.ts` (keyed by the Russian string, so an untranslated line shows Russian instead of a blank) and in `api/messages_en.py` for what the sidecar writes. The prompts sent to the model stay Russian: they work on Russian transcripts.
 - **Diagnostics that name the cause.** «Показать проблемы» lists what failed, in which stage, and what to do about it; «Скопировать отчёт» gives support a text with keys and URLs redacted. A raw log tail is deliberately not shown.
 - **The window survives the engine.** If the sidecar stops, the history and the open transcript stay on screen with a restart button.
 - **An update checker** that reads this repository's releases.
@@ -134,6 +135,7 @@ Everything the app needs at run time lives in one file next to the settings, `.e
 | `PROTOKOL_API_TOKEN` | none | When set, every `/api` call must carry it in `X-Protokol-Token`. The desktop shell generates one per launch and hands it to the window. |
 | `PROTOKOL_NICE` | `0` | `1` runs the sidecar at a lower priority, so the window keeps its turn while a long file pins a core. The shell sets it. |
 | `UI_TEXT_SCALE` | `1` | The interface scale, 0.85 to 1.75. Written by the settings panel. |
+| `UI_LANGUAGE` | `system` | `system`, `ru` or `en`. Written by the settings panel; the window also names its resolved language in `X-UI-Language` on every call. |
 | `DICTATION_HOTKEY` | `RightCmd` | The dictation key. |
 | `DICTATION_MAX_SECONDS` | `300` | A dictation stops itself after this long. `0` is no limit. |
 

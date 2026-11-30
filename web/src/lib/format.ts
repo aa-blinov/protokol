@@ -1,4 +1,6 @@
 import type { AnalysisResult, EstimateResult, Session } from "../api";
+import { get } from "svelte/store";
+import { locale, t, tn } from "./i18n";
 
 export const PRODUCT_NAME = "Протокол";
 export const THEME_KEY = "protokol.theme";
@@ -7,24 +9,40 @@ export function cleanSessionTitle(name: string): string {
   return name.replace(/\.(wav|mp3|m4a|ogg|flac|mp4|webm)$/i, "");
 }
 
-export function formatCount(value: number): string {
-  return value.toLocaleString("ru-RU");
+/** The locale for dates and numbers. `en-GB`, not `en-US`: the day comes first, so a
+ *  recording from the third of April is not read as the fourth of March. */
+export function localeCode(): string {
+  return get(locale) === "ru" ? "ru-RU" : "en-GB";
 }
 
-export function pluralRu(n: number, one: string, few: string, many: string): string {
-  const abs = Math.abs(n) % 100;
-  const mod10 = abs % 10;
-  if (abs >= 11 && abs <= 19) return many;
-  if (mod10 === 1) return one;
-  if (mod10 >= 2 && mod10 <= 4) return few;
-  return many;
+export function formatCount(value: number): string {
+  return value.toLocaleString(get(locale) === "ru" ? "ru-RU" : "en-US");
+}
+
+/** The label of a speaker as data: renaming compares this string and the history
+ *  keeps it, so it stays in the words the API wrote. */
+export function speakerIdentity(segment: { label?: string | null; speaker: number }): string {
+  return segment.label || `Спикер ${segment.speaker + 1}`;
+}
+
+/** The same label as it goes on the screen. `Вы`, `Собеседник` and `У микрофона 2`
+ *  are the API's own words, and a name a person typed passes through untouched. */
+export function speakerLabel(label: string | null | undefined, speaker: number): string {
+  const text = (label ?? "").trim();
+  if (!text) return t("Спикер {n}", { n: speaker + 1 });
+  const numbered = /^(Собеседник|У микрофона|Спикер)\s*(\d+)$/.exec(text);
+  if (numbered) return t(`${numbered[1]} {n}`, { n: Number(numbered[2]) });
+  if (text === "Вы" || text === "Собеседник") return t(text);
+  return text;
 }
 
 export function humanDuration(seconds: number): string {
   const total = Math.max(0, Math.round(seconds));
   const m = Math.floor(total / 60);
   const s = total % 60;
-  return m ? `${m} мин ${s} с` : `${s} с`;
+  const minute = tn(m, ["мин", "мин", "мин"], ["min", "min"]);
+  const second = tn(s, ["с", "с", "с"], ["s", "s"]);
+  return m ? `${m} ${minute} ${s} ${second}` : `${s} ${second}`;
 }
 
 export function clock(seconds: number): string {
@@ -95,7 +113,7 @@ export function captionLines(text: string): string[] {
 export function transcriptText(analysis: AnalysisResult): string {
   if (analysis.segments.length === 0) return analysis.transcript;
   return analysis.segments
-    .map((segment) => `[${clock(segment.start)}] ${segment.label || `Спикер ${segment.speaker + 1}`}: ${segment.text}`)
+    .map((segment) => `[${clock(segment.start)}] ${speakerLabel(segment.label, segment.speaker)}: ${segment.text}`)
     .join("\n");
 }
 
@@ -104,23 +122,23 @@ export function buildReport(session: Session, labels: Record<string, string>): s
   const made = Object.entries(summaries);
   const blocks = [
     [
-      `${PRODUCT_NAME}: расшифровка встречи`,
-      `Файл: ${session.name}`,
-      `Дата: ${new Date(session.createdAt).toLocaleString("ru-RU")}`,
-      `Длительность: ${humanDuration(analysis.duration_sec)}`,
+      `${t(PRODUCT_NAME)}: ${t("расшифровка встречи")}`,
+      `${t("Файл:")} ${session.name}`,
+      `${t("Дата:")} ${sessionDate(session.createdAt)}`,
+      `${t("Длительность:")} ${humanDuration(analysis.duration_sec)}`,
       ...(made.length
-        ? [`Модель: ${[...new Set(made.map(([, s]) => s.llm_model))].join(", ")}`]
+        ? [`${t("Модель:")} ${[...new Set(made.map(([, s]) => s.llm_model))].join(", ")}`]
         : []),
     ],
     ...(session.notes?.length
-      ? [["ПОМЕТКИ СО ЗВОНКА", ...session.notes.map((n) => `[${clock(n.timeSec)}] ${n.text}`)]]
+      ? [[t("ПОМЕТКИ СО ЗВОНКА"), ...session.notes.map((n) => `[${clock(n.timeSec)}] ${n.text}`)]]
       : []),
-    ...made.map(([mode, s]) => [`ВЫЖИМКА: ${labels[mode] ?? mode}`, s.reply_unmasked]),
-    ["ОРИГИНАЛ ВСТРЕЧИ", transcriptText(analysis)],
+    ...made.map(([mode, s]) => [`${t("ВЫЖИМКА:")} ${labels[mode] ?? mode}`, s.reply_unmasked]),
+    [t("ОРИГИНАЛ ВСТРЕЧИ"), transcriptText(analysis)],
     ...(Object.keys(analysis.entity_map).length
       ? [
           [
-            "ЧТО СКРЫТО",
+            t("ЧТО СКРЫТО"),
             ...Object.entries(analysis.entity_map).map(([token, value]) => `${token} → ${value}`),
           ],
         ]
@@ -133,11 +151,11 @@ export function buildMarkdownReport(session: Session, labels: Record<string, str
   const { analysis, summaries } = session;
   const made = Object.entries(summaries);
   const meta = [
-    `- **Файл:** ${session.name}`,
-    `- **Дата:** ${new Date(session.createdAt).toLocaleString("ru-RU")}`,
-    `- **Длительность:** ${humanDuration(analysis.duration_sec)}`,
+    `- **${t("Файл:")}** ${session.name}`,
+    `- **${t("Дата:")}** ${sessionDate(session.createdAt)}`,
+    `- **${t("Длительность:")}** ${humanDuration(analysis.duration_sec)}`,
     ...(made.length
-      ? [`- **Модель:** ${[...new Set(made.map(([, s]) => s.llm_model))].join(", ")}`]
+      ? [`- **${t("Модель:")}** ${[...new Set(made.map(([, s]) => s.llm_model))].join(", ")}`]
       : []),
   ];
   const blocks = [
@@ -145,18 +163,18 @@ export function buildMarkdownReport(session: Session, labels: Record<string, str
     ...(session.notes?.length
       ? [
           [
-            "## Пометки со звонка",
+            `## ${t("Пометки со звонка")}`,
             "",
             ...session.notes.map((n) => `- \`${clock(n.timeSec)}\` ${n.text}`),
           ].join("\n"),
         ]
       : []),
-    ...made.map(([mode, s]) => `## Выжимка: ${labels[mode] ?? mode}\n\n${s.reply_unmasked.trim()}`),
-    `## Оригинал встречи\n\n${transcriptText(analysis)}`,
+    ...made.map(([mode, s]) => `## ${t("Выжимка:")} ${labels[mode] ?? mode}\n\n${s.reply_unmasked.trim()}`),
+    `## ${t("Оригинал встречи")}\n\n${transcriptText(analysis)}`,
     ...(Object.keys(analysis.entity_map).length
       ? [
           [
-            "## Что скрыто",
+            `## ${t("Что скрыто")}`,
             "",
             ...Object.entries(analysis.entity_map).map(([token, value]) => `- \`${token}\` → ${value}`),
           ].join("\n"),
@@ -164,6 +182,12 @@ export function buildMarkdownReport(session: Session, labels: Record<string, str
       : []),
   ];
   return blocks.join("\n\n").trim() + "\n";
+}
+
+/** The date of a recording, in the language of the window and never in a format
+ *  that reads the second of a date as the day of a month. */
+export function sessionDate(iso: string): string {
+  return new Date(iso).toLocaleString(localeCode());
 }
 
 export function downloadText(filename: string, text: string): void {
@@ -183,14 +207,15 @@ export function formatMoney(amount: number | null, currency: string): string {
 }
 
 export function formatEstimateLine(estimate: EstimateResult | null): string {
-  if (!estimate) return "Считаем стоимость…";
+  if (!estimate) return t("Считаем стоимость…");
   const req =
     estimate.requests > 1
-      ? `${estimate.requests} ${pluralRu(estimate.requests, "запрос", "запроса", "запросов")}, `
+      ? `${estimate.requests} ${tn(estimate.requests, ["запрос", "запроса", "запросов"], ["request", "requests"])}, `
       : "";
   const cost =
-    estimate.total !== null ? `~${formatMoney(estimate.total, estimate.currency)}` : "цена неизвестна";
-  return `${req}~${formatCount(estimate.tokens_in)} токенов, ${cost}`;
+    estimate.total !== null ? `~${formatMoney(estimate.total, estimate.currency)}` : t("цена неизвестна");
+  const tokens = tn(estimate.tokens_in, ["токен", "токена", "токенов"], ["token", "tokens"]);
+  return `${req}~${formatCount(estimate.tokens_in)} ${tokens}, ${cost}`;
 }
 
 export function formatActualCost(
@@ -200,7 +225,8 @@ export function formatActualCost(
 ): string {
   const parts: string[] = [];
   if (tokensIn !== null || tokensOut !== null) {
-    parts.push(`${formatCount((tokensIn ?? 0) + (tokensOut ?? 0))} токенов`);
+    const count = (tokensIn ?? 0) + (tokensOut ?? 0);
+    parts.push(`${formatCount(count)} ${tn(count, ["токен", "токена", "токенов"], ["token", "tokens"])}`);
   }
   if (cost.total !== null) {
     parts.push(formatMoney(cost.total, "USD"));

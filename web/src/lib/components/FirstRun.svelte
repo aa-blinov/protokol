@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../i18n";
   import { Badge, Button, Card, Notice, Progress } from "@monos/ui";
   import { Download, Mic, ShieldCheck, SlidersHorizontal, Users } from "lucide-svelte";
   import {
@@ -21,16 +22,20 @@
 
   const BASE_META: Record<string, { title: string; desc: string; icon: "users" | "shield" }> = {
     diarization: {
-      title: "Разделение спикеров",
-      desc: "Определение реплик участников в одноканальных записях",
+      title: t('Разделение спикеров'),
+      desc: t('Определение реплик участников в одноканальных записях'),
       icon: "users",
     },
     pii: {
-      title: "Защита личных данных",
-      desc: "RuBERT PII — скрытие имён, телефонов, паспортов и карт",
+      title: t('Защита личных данных'),
+      desc: t('RuBERT PII — скрытие имён, телефонов, паспортов и карт'),
       icon: "shield",
     },
   };
+
+  /* One key for the notice: `{folder}` marks the spot where the path sits, so the code
+     element keeps its place in either language. */
+  const manual = t('Положите модели вручную в папку {folder}.').split('{folder}');
 
   $: sttModels = state.models.filter((m) => m.group === "stt");
   $: baseModels = state.models.filter((m) => m.group !== "stt");
@@ -44,15 +49,15 @@
 
   function formatSize(bytes: number): string {
     const mb = bytes / (1024 * 1024);
-    if (mb >= 1024) return `${(mb / 1024).toFixed(2)} ГБ`;
-    return `${Math.max(1, Math.round(mb))} МБ`;
+    if (mb >= 1024) return `${(mb / 1024).toFixed(2)} ${t('ГБ')}`;
+    return `${Math.max(1, Math.round(mb))} ${t('МБ')}`;
   }
 
   async function start() {
     busy = true;
     error = "";
     pct = 0;
-    statusLine = "Подготовка загрузки…";
+    statusLine = t('Подготовка загрузки…');
     try {
       if (toDownload.length > 0) {
         await downloadLocalModels(
@@ -62,10 +67,10 @@
               const total = event.total ?? 0;
               const done = event.done ?? 0;
               pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
-              statusLine = event.file ?? "Загрузка…";
+              statusLine = event.file ?? t('Загрузка…');
             } else if (event.stage === "done") {
               pct = 100;
-              statusLine = "Модели загружены";
+              statusLine = t('Модели загружены');
             }
           },
         );
@@ -86,14 +91,13 @@
   <header class="space-y-2">
     <div class="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-accent-text">
       <ShieldCheck class="h-4 w-4" />
-      <span>Первый запуск</span>
+      <span>{t('Первый запуск')}</span>
     </div>
     <h1 class="text-2xl font-bold tracking-tight text-ink">
-      Скачайте локальные модели для работы без облака
+      {t('Скачайте локальные модели для работы без облака')}
     </h1>
     <p class="text-sm leading-relaxed text-ink-soft">
-      Запись звонков, расшифровка речи и скрытие личных данных работают прямо на этом компьютере.
-      Модели загружаются один раз — после этого сервис работает даже без интернета.
+      {t('Запись звонков, расшифровка речи и скрытие личных данных работают прямо на этом компьютере. Модели загружаются один раз — после этого сервис работает даже без интернета.')}
     </p>
   </header>
 
@@ -101,9 +105,9 @@
     <div class="space-y-3">
       <div class="flex items-baseline justify-between gap-2">
         <h2 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">
-          Что будет загружено
+          {t('Что будет загружено')}
         </h2>
-        <span class="text-xs tabular-nums text-ink-soft">Всего {totalMb} МБ</span>
+        <span class="text-xs tabular-nums text-ink-soft">{t('Всего {size} МБ', { size: totalMb })}</span>
       </div>
 
       <ul class="divide-y divide-line">
@@ -115,7 +119,7 @@
               </div>
               <div class="min-w-0">
                 <div class="flex flex-wrap items-center gap-2">
-                  <span class="text-sm font-semibold text-ink">Распознавание речи</span>
+                  <span class="text-sm font-semibold text-ink">{t('Распознавание речи')}</span>
                   <button
                     type="button"
                     disabled={busy}
@@ -123,7 +127,7 @@
                     on:click={() => (catalogOpen = true)}
                   >
                     <SlidersHorizontal class="h-3 w-3" />
-                    <span>Выбрать модель</span>
+                    <span>{t('Выбрать модель')}</span>
                   </button>
                 </div>
                 <div class="text-xs text-ink-soft">
@@ -133,7 +137,7 @@
             </div>
             <div class="shrink-0">
               {#if activeSttModel.installed}
-                <Badge tone="success">Готово</Badge>
+                <Badge tone="success">{t('Готово')}</Badge>
               {:else}
                 <span class="text-xs tabular-nums text-ink-soft">
                   {formatSize(activeSttModel.missing || activeSttModel.size)}
@@ -161,7 +165,7 @@
             </div>
             <div class="shrink-0">
               {#if model.installed}
-                <Badge tone="success">Готово</Badge>
+                <Badge tone="success">{t('Готово')}</Badge>
               {:else}
                 <span class="text-xs tabular-nums text-ink-soft">
                   {formatSize(model.missing || model.size)}
@@ -174,30 +178,30 @@
     </div>
 
     {#if error}
-      <Notice tone="danger" title="Не удалось скачать">{error}</Notice>
+      <Notice tone="danger" title={t('Не удалось скачать')}>{error}</Notice>
     {/if}
 
     {#if !state.allowed}
-      <Notice tone="warning" title="Загрузка отключена политикой">
-        Положите модели вручную в папку <code class="text-xs">{state.folder}</code>.
+      <Notice tone="warning" title={t('Загрузка отключена политикой')}>
+        {manual[0]}<code class="text-xs">{state.folder}</code>{manual[1]}
       </Notice>
     {:else if busy}
       <div class="space-y-3 border-t border-line pt-4">
         <Progress value={pct} max={100} label={`${statusLine} (${pct}%)`} />
         <div class="flex justify-end">
           <Button variant="quiet" size="sm" on:click={() => void cancelLocalModels()}>
-            Остановить
+            {t('Остановить')}
           </Button>
         </div>
       </div>
     {:else}
       <div class="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
         <span class="text-xs text-ink-soft">
-          Выжимка через LLM подключается позже по желанию
+          {t('Выжимка через LLM подключается позже по желанию')}
         </span>
         <Button variant="primary" size="lg" on:click={() => void start()}>
           <Download class="h-4 w-4" />
-          <span>Скачать модели ({totalMb} МБ)</span>
+          <span>{t('Скачать модели ({size} МБ)', { size: totalMb })}</span>
         </Button>
       </div>
     {/if}

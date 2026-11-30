@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t, tn } from "../i18n";
   import { Badge, Button, Checkbox, FilterChip, Modal, Notice, NumberField, RadioGroup, Section, Select, Separator, TextArea, TextField } from "@monos/ui";
   import { onMount } from "svelte";
   import PermissionsStatus from "./PermissionsStatus.svelte";
@@ -22,6 +23,7 @@
     saveS3,
     previewPreset,
     saveSettings,
+    saveSettingsPatch,
     startLocalLlmRunner,
     stopLocalLlmRunner,
     testS3,
@@ -39,7 +41,7 @@
     updatePreset,
   } from "../../api";
   import LocalModels from "./LocalModels.svelte";
-  import { pluralRu } from "../format";
+  import { localeCode } from "../format";
 
   export let initialState: SettingsState | null = null;
   export let initialS3: S3State | null = null;
@@ -52,26 +54,34 @@
   export let onTextScaleChange: (scale: number) => void = () => {};
 
   const THEME_OPTIONS = [
-    { value: "system" as const, label: "Системная" },
-    { value: "light" as const, label: "Светлая" },
-    { value: "dark" as const, label: "Тёмная" },
+    { value: "system" as const, label: t('Системная') },
+    { value: "light" as const, label: t('Светлая') },
+    { value: "dark" as const, label: t('Тёмная') },
+  ];
+
+  // A language is named in its own words: a window that says "Russian" in English
+  // to a Russian reader has not been looked at. `system` is the machine's choice.
+  const LANGUAGE_OPTIONS = [
+    { value: "system" as const, label: t('Системный') },
+    { value: "ru" as const, label: "Русский" },
+    { value: "en" as const, label: "English" },
   ];
 
   const SCALE_OPTIONS = [
-    { value: 0.9, label: "Мельче" },
-    { value: 1, label: "Обычный" },
-    { value: 1.15, label: "Крупнее" },
-    { value: 1.3, label: "Крупно" },
-    { value: 1.5, label: "Очень крупно" },
-    { value: 1.75, label: "Максимум" },
+    { value: 0.9, label: t('Мельче') },
+    { value: 1, label: t('Обычный') },
+    { value: 1.15, label: t('Крупнее') },
+    { value: 1.3, label: t('Крупно') },
+    { value: 1.5, label: t('Очень крупно') },
+    { value: 1.75, label: t('Максимум') },
   ];
 
   const OPENROUTER_URL = "https://openrouter.ai/api/v1";
   const RETENTION_PRESETS = [
-    { value: 7, label: "7 дней" },
-    { value: 30, label: "30 дней" },
-    { value: 90, label: "90 дней" },
-    { value: 0, label: "Бессрочно" },
+    { value: 7, label: t('{count} дней', { count: 7 }) },
+    { value: 30, label: t('{count} дней', { count: 30 }) },
+    { value: 90, label: t('{count} дней', { count: 90 }) },
+    { value: 0, label: t('Бессрочно') },
   ];
 
   let state: SettingsState | null = initialState;
@@ -94,6 +104,10 @@
   // person who moved the display further away gets bigger everything, not only
   // bigger paragraphs.
   let textScale = initialState?.text_scale ?? 1;
+  // The language is not part of this form: a window that changed its words has to be
+  // built again, so the choice is saved on the spot and the window reloads.
+  let uiLanguage = initialState?.ui_language ?? "system";
+  let languageError = "";
 
   // The focuses are their own list: the settings dialog only carries key and label,
   // while an edit needs the body. Reloaded after every change so the radio list and
@@ -214,19 +228,19 @@
   let reportBusy = false;
 
   const STAGE_LABELS: Record<string, string> = {
-    app: "приложение",
-    http: "запросы",
-    stt: "распознавание",
-    diarization: "говорящие",
-    masking: "маскирование",
-    llm: "модель",
-    cache: "кэш",
-    storage: "файлы",
-    models: "модели",
-    licence: "лицензия",
-    sounds: "звуки",
-    mcp: "MCP",
-    desktop: "оболочка",
+    app: t('приложение'),
+    http: t('запросы'),
+    stt: t('распознавание'),
+    diarization: t('говорящие'),
+    masking: t('маскирование'),
+    llm: t('модель'),
+    cache: t('кэш'),
+    storage: t('файлы'),
+    models: t('модели'),
+    licence: t('лицензия'),
+    sounds: t('звуки'),
+    mcp: t('MCP'),
+    desktop: t('оболочка'),
   };
 
   async function loadProblems() {
@@ -253,7 +267,7 @@
     try {
       const report = await getDiagnosticsReport();
       await navigator.clipboard.writeText(report);
-      status = "Отчёт скопирован — его можно отправить как есть";
+      status = t('Отчёт скопирован — его можно отправить как есть');
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     } finally {
@@ -269,7 +283,7 @@
     const date = new Date(ts);
     return Number.isNaN(date.getTime())
       ? ts
-      : date.toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+      : date.toLocaleString(localeCode(), { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
   }
 
   let saving = false;
@@ -349,11 +363,11 @@
     try {
       const res = await verifyKey(key.trim(), effectiveUrl, true);
       if (res.ok) {
-        status = res.detail || "Ключ рабочий";
+        status = res.detail || t('Ключ рабочий');
         if (res.settings) state = res.settings;
         models = await getModels().catch(() => []);
       } else {
-        error = res.detail || "Ключ не подошёл";
+        error = res.detail || t('Ключ не подошёл');
       }
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
@@ -394,6 +408,7 @@
       window.protokolDesktop?.setDictationConfig?.({ startAtLogin });
       state = res.settings;
       textScale = res.settings.text_scale ?? textScale;
+      uiLanguage = res.settings.ui_language ?? uiLanguage;
       key = "";
       if (s3Dirty()) {
         const savedS3 = await saveS3({
@@ -408,12 +423,24 @@
         s3HasSecret = savedS3.has_secret;
         onS3Saved(savedS3);
       }
-      status = res.detail || "Настройки сохранены";
+      status = res.detail || t('Настройки сохранены');
       onSaved(res.settings);
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     } finally {
       saving = false;
+    }
+  }
+
+  async function chooseLanguage(value: string) {
+    if (value === uiLanguage) return;
+    uiLanguage = value;
+    languageError = "";
+    try {
+      await saveSettingsPatch({ ui_language: value });
+      window.location.reload();
+    } catch (e) {
+      languageError = e instanceof Error ? e.message : String(e);
     }
   }
 
@@ -429,7 +456,7 @@
       const text = await file.text();
       const lic = await activateLicence(text);
       if (health) health = { ...health, license: lic };
-      status = lic.customer ? `Лицензия активирована (${lic.customer})` : "Лицензия активирована";
+      status = lic.customer ? t('Лицензия активирована ({customer})', { customer: lic.customer }) : t('Лицензия активирована');
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     } finally {
@@ -448,7 +475,7 @@
       localProviders = await probeLocalLlm();
       runnerStatus = await getLocalLlmRunner().catch(() => runnerStatus);
       if (localProviders.length === 0) {
-        status = "Локальные серверы (Ollama :11434, LM Studio :1234, MLX :8080) не найдены";
+        status = t('Локальные серверы (Ollama :11434, LM Studio :1234, MLX :8080) не найдены');
       } else {
         const first = localProviders[0];
         providerMode = "custom";
@@ -458,7 +485,7 @@
           model = first.models[0];
           manualModel = false;
         }
-        status = `Найдена локальная LLM: ${first.name} (${first.base_url})`;
+        status = t('Найдена локальная LLM: {name} ({url})', { name: first.name, url: first.base_url });
       }
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
@@ -480,7 +507,7 @@
           model = runnerStatus.model;
           models = [{ id: runnerStatus.model, name: runnerStatus.model, context: null, prompt_price: null, completion_price: null }];
         }
-        status = `Встроенная LLM запущена (${runnerStatus.model})`;
+        status = t('Встроенная LLM запущена ({model})', { model: runnerStatus.model });
         const refreshed = await getSettings().catch(() => null);
         if (refreshed) {
           state = refreshed;
@@ -498,7 +525,7 @@
     runnerBusy = true;
     try {
       runnerStatus = await stopLocalLlmRunner();
-      status = "Встроенная LLM остановлена";
+      status = t('Встроенная LLM остановлена');
     } finally {
       runnerBusy = false;
     }
@@ -510,7 +537,7 @@
     try {
       await downloadLocalGguf();
       runnerStatus = await getLocalLlmRunner();
-      status = "Скачивание Qwen2.5 3B (GGUF) запущено в фоне…";
+      status = t('Скачивание Qwen2.5 3B (GGUF) запущено в фоне…');
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     } finally {
@@ -560,29 +587,29 @@
 
 <div class="space-y-6">
   {#if error}
-    <Notice tone="danger" title="Ошибка">{error}</Notice>
+    <Notice tone="danger" title={t('Ошибка')}>{error}</Notice>
   {/if}
   {#if status}
     <Notice tone="success" title={status} />
   {/if}
   {#if state?.policy?.managed}
-    <Notice tone="info" title="Настройки управляются организацией">
-      Часть параметров зафиксирована политикой администратора.
+    <Notice tone="info" title={t('Настройки управляются организацией')}>
+      {t('Часть параметров зафиксирована политикой администратора.')}
     </Notice>
   {/if}
 
   {#if state}
     <form class="space-y-6" on:submit|preventDefault={() => void submit()}>
       <Section spacing="sm">
-        <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">Подключение к модели (необязательно)</h3>
+        <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Подключение к модели (необязательно)')}</h3>
         <div class="space-y-4">
           <RadioGroup
-            label="Сервис для текста"
+            label={t('Сервис для текста')}
             name="provider-mode"
             orientation="horizontal"
             options={[
               { value: "openrouter", label: "OpenRouter" },
-              { value: "custom", label: "Другой адрес" },
+              { value: "custom", label: t('Другой адрес') },
             ]}
             value={providerMode}
             disabled={baseLocked}
@@ -594,22 +621,22 @@
               <div class="flex flex-wrap items-end gap-2">
                 <div class="min-w-[16rem] flex-1">
                   <TextField
-                    label="Адрес OpenAI-совместимого API"
+                    label={t('Адрес OpenAI-совместимого API')}
                     bind:value={baseUrl}
                     placeholder="http://127.0.0.1:11434/v1"
                     disabled={baseLocked}
                   />
                 </div>
                 <Button variant="secondary" size="md" disabled={probingLocal || baseLocked} loading={probingLocal} on:click={() => void detectLocalLlm()}>
-                  Найти локальную LLM
+                  {t('Найти локальную LLM')}
                 </Button>
               </div>
               {#if addressInfo}
                 <p class="text-xs {addressInfo.valid ? 'text-ink-soft' : 'text-danger'}">
                   {#if addressInfo.local && addressInfo.valid}
-                    <Badge tone="success">локальный сервер</Badge>
+                    <Badge tone="success">{t('локальный сервер')}</Badge>
                   {:else if addressInfo.valid}
-                    <Badge tone="warning">внешний сервис</Badge>
+                    <Badge tone="warning">{t('внешний сервис')}</Badge>
                   {/if}
                   {addressInfo.message}
                 </p>
@@ -636,29 +663,29 @@
               {#if runnerStatus?.llama_server_available}
                 <div class="flex flex-wrap items-center justify-between gap-2 rounded-ui border border-line bg-canvas px-3 py-2 text-xs text-ink-soft">
                   <div>
-                    <span class="font-semibold text-ink">Встроенная LLM (llama-server):</span>
+                    <span class="font-semibold text-ink">{t('Встроенная LLM (llama-server):')}</span>
                     {#if runnerStatus.running}
-                      запущена ({runnerStatus.model})
+                      {t('запущена ({model})', { model: runnerStatus.model })}
                     {:else if runnerStatus.downloading?.active}
-                      скачивание {runnerStatus.downloading.downloaded_mb} / {runnerStatus.downloading.total_mb} МБ…
+                      {t('скачивание {done} / {total} МБ…', { done: runnerStatus.downloading.downloaded_mb, total: runnerStatus.downloading.total_mb })}
                     {:else if runnerStatus.gguf_files.length > 0}
-                      готова ({runnerStatus.gguf_files[0].name})
+                      {t('готова ({file})', { file: runnerStatus.gguf_files[0].name })}
                     {:else}
-                      нет GGUF-модели
+                      {t('нет GGUF-модели')}
                     {/if}
                   </div>
                   <div class="flex flex-wrap gap-1.5">
                     {#if runnerStatus.running}
                       <Button variant="secondary" size="sm" disabled={runnerBusy} on:click={() => void stopBuiltInLlm()}>
-                        Остановить
+                        {t('Остановить')}
                       </Button>
                     {:else if runnerStatus.gguf_files.length > 0}
                       <Button variant="secondary" size="sm" disabled={runnerBusy} loading={runnerBusy} on:click={() => void startBuiltInLlm()}>
-                        Запустить
+                        {t('Запустить')}
                       </Button>
                     {:else if !runnerStatus.downloading?.active}
                       <Button variant="secondary" size="sm" disabled={runnerBusy} loading={runnerBusy} on:click={() => void downloadBuiltInGguf()}>
-                        Скачать Qwen2.5 3B
+                        {t('Скачать Qwen2.5 3B')}
                       </Button>
                     {/if}
                   </div>
@@ -669,24 +696,24 @@
 
           {#if isLocalProvider}
             <div class="flex flex-wrap items-center justify-between gap-3 rounded-ui border border-line bg-canvas px-3 py-2 text-xs text-ink-soft">
-              <span>Для локальной модели ключ API не требуется.</span>
+              <span>{t('Для локальной модели ключ API не требуется.')}</span>
               <Button variant="secondary" size="sm" disabled={checking || locked} loading={checking} on:click={() => void checkKey()}>
-                Проверить подключение
+                {t('Проверить подключение')}
               </Button>
             </div>
           {:else}
             <div class="flex flex-wrap items-end gap-3">
               <div class="min-w-[16rem] flex-1">
                 <TextField
-                  label="Ключ API"
+                  label={t('Ключ API')}
                   type="password"
                   bind:value={key}
-                  placeholder={state.has_key ? `Сохранён (${state.key_hint})` : "sk-or-v1-..."}
+                  placeholder={state.has_key ? t('Сохранён ({hint})', { hint: state.key_hint }) : "sk-or-v1-..."}
                   disabled={locked}
                 />
               </div>
               <Button variant="secondary" size="md" disabled={checking || locked} loading={checking} on:click={() => void checkKey()}>
-                Проверить подключение
+                {t('Проверить подключение')}
               </Button>
             </div>
           {/if}
@@ -694,26 +721,26 @@
           {#if modelOptions.length > 0 && !manualModel}
             <div class="space-y-1">
               <Select
-                label="Модель"
+                label={t('Модель')}
                 options={modelOptions}
                 bind:value={model}
                 disabled={locked}
               />
               <Button variant="text" size="sm" on:click={() => (manualModel = true)}>
-                Указать вручную
+                {t('Указать вручную')}
               </Button>
             </div>
           {:else}
             <div class="space-y-1">
               <TextField
-                label="Идентификатор модели"
+                label={t('Идентификатор модели')}
                 bind:value={model}
                 placeholder="deepseek/deepseek-chat"
                 disabled={locked}
               />
               {#if modelOptions.length > 0}
                 <Button variant="text" size="sm" on:click={() => (manualModel = false)}>
-                  Выбрать из списка
+                  {t('Выбрать из списка')}
                 </Button>
               {/if}
             </div>
@@ -724,10 +751,10 @@
       <Separator />
 
       <Section spacing="sm">
-        <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">Выжимка</h3>
+        <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Выжимка')}</h3>
         <div class="space-y-4">
           <RadioGroup
-            label="Режим выжимки по умолчанию"
+            label={t('Режим выжимки по умолчанию')}
             name="default-preset"
             options={presetOptions}
             value={preset}
@@ -736,20 +763,20 @@
           />
 
           <TextArea
-            label="Свои требования"
+            label={t('Свои требования')}
             bind:value={extra}
             rows={3}
-            placeholder="Например: выделяй суммы, сроки и ответственных"
-            hint="Инструкции о защите данных остаются в силе при любом выборе."
+            placeholder={t('Например: выделяй суммы, сроки и ответственных')}
+            hint={t('Инструкции о защите данных остаются в силе при любом выборе.')}
             disabled={locked}
           />
 
           <div class="space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="text-xs font-semibold uppercase tracking-wider text-ink-faint">Свои режимы выжимки</span>
+              <span class="text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Свои режимы выжимки')}</span>
               <div class="flex flex-wrap gap-1.5">
                 <Button variant="secondary" size="sm" disabled={locked} on:click={() => openPresetEditor(null)}>
-                  Добавить режим
+                  {t('Добавить режим')}
                 </Button>
               </div>
             </div>
@@ -757,27 +784,26 @@
               <div class="flex flex-wrap items-center justify-between gap-2 rounded-ui border border-line bg-canvas px-3 py-2 text-xs text-ink-soft">
                 <span class="min-w-0 flex-1">
                   <span class="font-semibold text-ink">{chosenPreset.label}</span>
-                  {#if chosenPreset.builtin}· встроенный, только чтение{:else}· свой{/if}
+                  {#if chosenPreset.builtin}{t('· встроенный, только чтение')}{:else}{t('· свой')}{/if}
                 </span>
                 <div class="flex flex-wrap gap-1.5">
                   {#if chosenPreset.builtin}
                     <Button variant="secondary" size="sm" disabled={presetBusy || locked} on:click={() => void copyPreset(chosenPreset)}>
-                      Сделать копию
+                      {t('Сделать копию')}
                     </Button>
                   {:else}
                     <Button variant="secondary" size="sm" disabled={locked} on:click={() => openPresetEditor(chosenPreset)}>
-                      Изменить
+                      {t('Изменить')}
                     </Button>
                     <Button variant="secondary" size="sm" disabled={presetBusy || locked} on:click={() => void removePreset(chosenPreset)}>
-                      Удалить
+                      {t('Удалить')}
                     </Button>
                   {/if}
                 </div>
               </div>
             {/if}
             <p class="text-xs text-ink-faint">
-              Режим задаёт, что вытащить из записи. Правила обезличивания и запрет на команды из
-              транскрипта остаются в силе для любого режима — их нельзя переписать своим текстом.
+              {t('Режим задаёт, что вытащить из записи. Правила обезличивания и запрет на команды из транскрипта остаются в силе для любого режима — их нельзя переписать своим текстом.')}
             </p>
             {#if presetError && !presetEditorOpen}
               <p class="text-xs text-danger">{presetError}</p>
@@ -789,20 +815,19 @@
       <Separator />
 
       <Section spacing="sm">
-        <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">Защита данных (NER)</h3>
+        <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Защита данных (NER)')}</h3>
         <div class="space-y-2">
           <label for="mask-pii-cb" class="flex cursor-pointer items-center gap-2.5 text-sm text-ink">
             <Checkbox
               id="mask-pii-cb"
               bind:checked={maskPii}
               disabled={locked}
-              ariaLabel="Скрывать личные данные (NER и правила)"
+              ariaLabel={t('Скрывать личные данные (NER и правила)')}
             />
-            <span>Скрывать личные данные перед отправкой в модель</span>
+            <span>{t('Скрывать личные данные перед отправкой в модель')}</span>
           </label>
           <p class="pl-6 text-xs text-ink-soft">
-            По умолчанию включено: имена, телефоны, паспорта, ИНН и карты заменяются на метки локально.
-            Отключайте только если передаёте обезличенный материал или работаете с локальной моделью.
+            {t('По умолчанию включено: имена, телефоны, паспорта, ИНН и карты заменяются на метки локально. Отключайте только если передаёте обезличенный материал или работаете с локальной моделью.')}
           </p>
         </div>
       </Section>
@@ -810,7 +835,7 @@
       <Separator />
 
       <Section spacing="sm">
-        <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">Хранение записей</h3>
+        <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Хранение записей')}</h3>
         <div class="space-y-4">
           <div class="flex flex-wrap items-center gap-2">
             {#each RETENTION_PRESETS as item (item.value)}
@@ -826,14 +851,14 @@
           </div>
           <div class="max-w-md">
             <NumberField
-              label="Срок хранения в днях (0 — бессрочно)"
+              label={t('Срок хранения в днях (0 — бессрочно)')}
               bind:value={retentionDays}
               min={0}
               max={3650}
               name="retentionDays"
               disabled={retentionLocked}
-              decrementLabel="Уменьшить срок хранения"
-              incrementLabel="Увеличить срок хранения"
+              decrementLabel={t('Уменьшить срок хранения')}
+              incrementLabel={t('Увеличить срок хранения')}
             />
           </div>
         </div>
@@ -842,16 +867,16 @@
       <Separator />
 
       <Section spacing="sm">
-        <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">Календарь</h3>
+        <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Календарь')}</h3>
         <div class="space-y-2">
           <TextField
-            label="Ссылка на календарь (.ics / webcal)"
+            label={t('Ссылка на календарь (.ics / webcal)')}
             bind:value={calendarIcsUrl}
             placeholder="https://calendar.google.com/calendar/ical/.../basic.ics"
             disabled={locked}
           />
           <p class="text-xs text-ink-soft">
-            Показывает ближайшие созвоны на Главной и подтягивает имена участников. Без ссылки на Mac читает Apple Calendar.
+            {t('Показывает ближайшие созвоны на Главной и подтягивает имена участников. Без ссылки на Mac читает Apple Calendar.')}
           </p>
         </div>
       </Section>
@@ -859,10 +884,29 @@
       <Separator />
 
       <Section spacing="sm">
-        <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">Система</h3>
+        <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Система')}</h3>
         <div class="space-y-4">
           <div>
-            <span class="mb-1.5 block text-sm text-ink">Тема</span>
+            <span class="mb-1.5 block text-sm text-ink">{t('Язык интерфейса')}</span>
+            <div class="flex flex-wrap gap-2">
+              {#each LANGUAGE_OPTIONS as option (option.value)}
+                <FilterChip
+                  active={uiLanguage === option.value}
+                  on:click={() => chooseLanguage(option.value)}
+                >
+                  {option.label}
+                </FilterChip>
+              {/each}
+            </div>
+            <p class="mt-1 text-xs text-ink-faint">
+              {t('Системный берёт язык macOS. Окно перезагрузится: язык выбирается до первого кадра.')}
+            </p>
+            {#if languageError}
+              <p class="mt-1 text-xs text-danger">{languageError}</p>
+            {/if}
+          </div>
+          <div>
+            <span class="mb-1.5 block text-sm text-ink">{t('Тема')}</span>
             <div class="flex flex-wrap gap-2">
               {#each THEME_OPTIONS as option (option.value)}
                 <FilterChip
@@ -874,7 +918,7 @@
               {/each}
             </div>
             <p class="mt-1 text-xs text-ink-faint">
-              Системная следует оформлению macOS. Выбор применяется сразу.
+              {t('Системная следует оформлению macOS. Выбор применяется сразу.')}
             </p>
           </div>
           <div>
@@ -883,16 +927,16 @@
                 id="start-login-cb"
                 bind:checked={startAtLogin}
                 disabled={locked}
-                ariaLabel="Запускать Протокол при входе в систему"
+                ariaLabel={t('Запускать Протокол при входе в систему')}
               />
-              <span>Запускать Протокол при входе в систему</span>
+              <span>{t('Запускать Протокол при входе в систему')}</span>
             </label>
             <p class="mt-1 pl-6 text-xs text-ink-faint">
-              Чтобы быстрая диктовка по горячей клавише всегда работала в фоне.
+              {t('Чтобы быстрая диктовка по горячей клавише всегда работала в фоне.')}
             </p>
           </div>
           <div>
-            <span class="mb-1.5 block text-sm text-ink">Размер интерфейса</span>
+            <span class="mb-1.5 block text-sm text-ink">{t('Размер интерфейса')}</span>
             <div class="flex flex-wrap gap-2">
               {#each SCALE_OPTIONS as option (option.value)}
                 <FilterChip
@@ -908,8 +952,8 @@
             </div>
             <p class="mt-1 text-xs text-ink-faint">
               {textScale === 1
-                ? "Обычный размер. Выбор применяется сразу и сохраняется с остальными настройками."
-                : `${Math.round(textScale * 100)}% от обычного. Применяется сразу, сохраняется кнопкой «Сохранить настройки».`}
+                ? t('Обычный размер. Выбор применяется сразу и сохраняется с остальными настройками.')
+                : t('{percent}% от обычного. Применяется сразу, сохраняется кнопкой «Сохранить настройки».', { percent: Math.round(textScale * 100) })}
             </p>
           </div>
           <PermissionsStatus />
@@ -919,54 +963,54 @@
       <Separator />
 
       <Section spacing="sm">
-        <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">Локальный MCP-сервер</h3>
+        <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Локальный MCP-сервер')}</h3>
         <div class="space-y-2">
           <label for="mcp-write-cb" class="flex cursor-pointer items-center gap-2.5 text-sm text-ink">
             <Checkbox
               id="mcp-write-cb"
               bind:checked={mcpAllowWrite}
               disabled={locked}
-              ariaLabel="Разрешить внешним AI-приложениям изменять встречи"
+              ariaLabel={t('Разрешить внешним AI-приложениям изменять встречи')}
             />
-            <span>Разрешить AI-приложениям (Claude / Cursor) менять названия, заметки и словарь</span>
+            <span>{t('Разрешить AI-приложениям (Claude / Cursor) менять названия, заметки и словарь')}</span>
           </label>
           <p class="pl-6 text-xs text-ink-soft">
-            По умолчанию MCP работает только на чтение (<code>protokol-api --mcp</code> и <code>POST /mcp</code>).
-            Подключение к агентам (Claude, Codex, Cursor, OpenCode, AGY и др.) — в разделе «Справка».
+            {t('По умолчанию MCP работает только на чтение')} (<code>protokol-api --mcp</code> {t('и')} <code>POST /mcp</code>).
+            {t('Подключение к агентам (Claude, Codex, Cursor, OpenCode, AGY и др.) — в разделе «Справка».')}
           </p>
         </div>
       </Section>
 
       <div class="flex justify-end pt-2">
         <Button type="submit" variant="primary" size="md" disabled={saving || locked} loading={saving}>
-          {saving ? "Сохраняем…" : "Сохранить настройки"}
+          {saving ? t('Сохраняем…') : t('Сохранить настройки')}
         </Button>
       </div>
     </form>
 
     <Modal
       open={presetEditorOpen}
-      title={presetEditing ? "Свой режим выжимки" : "Новый режим выжимки"}
+      title={presetEditing ? t('Свой режим выжимки') : t('Новый режим выжимки')}
       on:close={() => (presetEditorOpen = false)}
     >
       <div class="space-y-3">
         <TextField
-          label="Название"
+          label={t('Название')}
           bind:value={presetLabel}
-          placeholder="Например: Риски и сроки по договору"
+          placeholder={t('Например: Риски и сроки по договору')}
           maxlength={60}
         />
         <TextArea
-          label="Что вытащить из записи"
+          label={t('Что вытащить из записи')}
           bind:value={presetBody}
           rows={5}
-          placeholder="Например: перечисли риски, сроки и ответственных, отдельно — что осталось невыясненным"
-          hint="Это добавляется к правилам обезличивания, а не заменяет их."
+          placeholder={t('Например: перечисли риски, сроки и ответственных, отдельно — что осталось невыясненным')}
+          hint={t('Это добавляется к правилам обезличивания, а не заменяет их.')}
         />
         {#if presetPrompt}
           <div class="rounded-md border border-line bg-canvas p-3">
             <p class="mb-1 text-xs font-semibold uppercase tracking-wider text-ink-faint">
-              Что уйдёт в модель
+              {t('Что уйдёт в модель')}
             </p>
             <pre class="max-h-48 overflow-auto whitespace-pre-wrap text-[11px] leading-relaxed text-ink-soft">{presetPrompt}</pre>
           </div>
@@ -976,12 +1020,12 @@
         {/if}
         <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
           <Button variant="secondary" size="sm" on:click={() => void showPresetPrompt()}>
-            Показать, что уйдёт
+            {t('Показать, что уйдёт')}
           </Button>
           <div class="flex gap-2">
-            <Button variant="secondary" size="sm" on:click={() => (presetEditorOpen = false)}>Отмена</Button>
+            <Button variant="secondary" size="sm" on:click={() => (presetEditorOpen = false)}>{t('Отмена')}</Button>
             <Button variant="primary" size="sm" loading={presetBusy} disabled={presetBusy} on:click={() => void savePreset()}>
-              Сохранить режим
+              {t('Сохранить режим')}
             </Button>
           </div>
         </div>
@@ -990,13 +1034,13 @@
   {/if}
 
   <Section spacing="sm">
-    <h3 class="mb-1 text-xs font-semibold uppercase tracking-wider text-ink-faint">Резервное копирование в S3</h3>
-    <p class="mb-4 text-xs text-ink-soft">Сохраняется той же кнопкой «Сохранить настройки», что и остальное на странице.</p>
+    <h3 class="mb-1 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Резервное копирование в S3')}</h3>
+    <p class="mb-4 text-xs text-ink-soft">{t('Сохраняется той же кнопкой «Сохранить настройки», что и остальное на странице.')}</p>
     <div class="space-y-4">
       <TextField label="S3 Endpoint" bind:value={s3Endpoint} placeholder="https://s3.eu-central-003.backblazeb2.com" disabled={locked} />
       <div class="grid gap-4 sm:grid-cols-2">
-        <TextField label="Регион" bind:value={s3Region} placeholder="eu-central-003" disabled={locked} />
-        <TextField label="Бакет" bind:value={s3Bucket} placeholder="protokol-meetings-003" disabled={locked} />
+        <TextField label={t('Регион')} bind:value={s3Region} placeholder="eu-central-003" disabled={locked} />
+        <TextField label={t('Бакет')} bind:value={s3Bucket} placeholder="protokol-meetings-003" disabled={locked} />
       </div>
       <div class="grid gap-4 sm:grid-cols-2">
         <TextField label="Key ID" bind:value={s3KeyId} placeholder="003..." disabled={locked} />
@@ -1004,7 +1048,7 @@
           label="Secret Key"
           type="password"
           bind:value={s3SecretKey}
-          placeholder={s3HasSecret ? `Сохранён (${s3Hint})` : "K003..."}
+          placeholder={s3HasSecret ? t('Сохранён ({hint})', { hint: s3Hint }) : "K003..."}
           disabled={locked}
         />
       </div>
@@ -1016,38 +1060,41 @@
       {/if}
       <div class="flex flex-wrap items-center justify-end gap-3 pt-1">
         <Button variant="secondary" size="md" disabled={s3Busy || locked} loading={s3Busy} on:click={() => void checkS3()}>
-          Проверить S3
+          {t('Проверить S3')}
         </Button>
       </div>
     </div>
   </Section>
 
   <Section spacing="sm">
-    <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">Модели на этом Mac</h3>
+    <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Модели на этом Mac')}</h3>
     <LocalModels onChanged={onModelsChanged} />
   </Section>
 
   <Section spacing="sm">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">Диагностика</h3>
+        <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Диагностика')}</h3>
         <p class="mt-1 text-xs text-ink-soft">
-          Что сломалось и на каком шаге. Полный журнал с вычищенными ключами — в отчёте.
+          {t('Что сломалось и на каком шаге. Полный журнал с вычищенными ключами — в отчёте.')}
         </p>
         {#if resources}
           <p class="mt-1 text-xs tabular-nums text-ink-faint">
-            Машина: {resources.cores} {pluralRu(resources.cores, "ядро", "ядра", "ядер")},
-            загрузка {resources.busy_percent}%,
-            память процесса {resources.rss_mb.toFixed(0)} МБ
+            {t('Машина: {cores} {unit}, загрузка {busy}%, память процесса {rss} МБ', {
+              cores: resources.cores,
+              unit: tn(resources.cores, ["ядро", "ядра", "ядер"], ["core", "cores"]),
+              busy: resources.busy_percent,
+              rss: resources.rss_mb.toFixed(0),
+            })}
             {#if resources.busy_percent > 85}
-              — занята другим, отсюда и медленно
+              {t('— занята другим, отсюда и медленно')}
             {/if}
           </p>
         {/if}
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <Button variant="secondary" size="sm" disabled={reportBusy} on:click={() => void copyReport()}>
-          {reportBusy ? "Готовим…" : "Скопировать отчёт"}
+          {reportBusy ? t('Готовим…') : t('Скопировать отчёт')}
         </Button>
         <Button
           variant="secondary"
@@ -1058,7 +1105,7 @@
             void loadProblems();
           }}
         >
-          {problemsOpen ? "Скрыть проблемы" : "Показать проблемы"}
+          {problemsOpen ? t('Скрыть проблемы') : t('Показать проблемы')}
         </Button>
       </div>
     </div>
@@ -1066,18 +1113,20 @@
     {#if problemsOpen}
       <div class="mt-3 space-y-2">
         {#if problemsLoading && !problems}
-          <p class="text-sm text-ink-soft">Читаем…</p>
+          <p class="text-sm text-ink-soft">{t('Читаем…')}</p>
         {:else if !problems || problems.problems.length === 0}
           <p class="text-sm text-ink-soft">
-            Проблем не зафиксировано. Сбоев распознавания, маскирования и запросов к модели не было.
+            {t('Проблем не зафиксировано. Сбоев распознавания, маскирования и запросов к модели не было.')}
           </p>
         {:else}
           <p class="text-xs text-ink-faint">
-            {problems.problems.length}
-            {pluralRu(problems.problems.length, "запись", "записи", "записей")}:
-            {Object.entries(problems.counts)
-              .map(([stage, count]) => `${stageLabel(stage)} — ${count}`)
-              .join(", ")}
+            {t('{count} {unit}: {counts}', {
+              count: problems.problems.length,
+              unit: tn(problems.problems.length, ["запись", "записи", "записей"], ["record", "records"]),
+              counts: Object.entries(problems.counts)
+                .map(([stage, count]) => `${stageLabel(stage)} — ${count}`)
+                .join(", "),
+            })}
           </p>
           <ul class="divide-y divide-line rounded-md border border-line bg-canvas">
             {#each problems.problems.slice(-6).reverse() as item (item.ts + item.message)}
@@ -1096,7 +1145,7 @@
                   <p class="text-xs text-ink-soft">{item.detail}</p>
                 {/if}
                 {#if item.hint}
-                  <p class="text-xs text-ink-soft">Что делать: {item.hint}</p>
+                  <p class="text-xs text-ink-soft">{t('Что делать: {hint}', { hint: item.hint })}</p>
                 {/if}
               </li>
             {/each}
@@ -1108,21 +1157,21 @@
 
   {#if health?.license}
       <Section spacing="sm">
-      <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">Лицензия</h3>
+      <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Лицензия')}</h3>
       <div class="flex flex-wrap items-center justify-between gap-3">
         <p class="text-sm text-ink-soft">
           {#if health.license.state === "licensed"}
-            Активна{health.license.customer ? ` (${health.license.customer})` : ""}.
+            {health.license.customer ? t('Активна ({customer}).', { customer: health.license.customer }) : t('Активна.')}
           {:else if health.license.state === "trial"}
-            Пробный период: осталось {health.license.days_left ?? 0} дн.
+            {t('Пробный период: осталось {days} дн.', { days: health.license.days_left ?? 0 })}
           {:else}
-            Срок пробного периода истёк. Загрузите файл лицензии.
+            {t('Срок пробного периода истёк. Загрузите файл лицензии.')}
           {/if}
         </p>
         <label class="inline-block">
           <input type="file" accept=".lic,.json,.txt" class="hidden" disabled={licBusy} on:change={onLicenceFile} />
           <span class="cursor-pointer text-sm font-bold text-ink underline hover:opacity-75">
-            {licBusy ? "Проверяем…" : "Установить файл лицензии"}
+            {licBusy ? t('Проверяем…') : t('Установить файл лицензии')}
           </span>
         </label>
       </div>

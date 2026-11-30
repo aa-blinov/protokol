@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 import llm
+import messages
 import settings
 from storage import write_private
 
@@ -110,13 +111,28 @@ def _clean(label: str, body: str) -> tuple[str, str]:
 
 
 def list_items() -> list[dict[str, Any]]:
-    """Built-in focuses first, then the person's own, in the order they made them."""
+    """Built-in focuses first, then the person's own, in the order they made them.
+
+    The label is a word for the person, so it goes through the dictionary; the key and
+    the body are data and stay as they are. A focus someone wrote themselves is their
+    own text and is not in the dictionary, so it comes back unchanged.
+    """
     items = [
-        {"key": key, "label": label, "body": llm.PRESET_BODIES[key], "builtin": True}
+        {
+            "key": key,
+            "label": messages.translate(label),
+            "body": llm.PRESET_BODIES[key],
+            "builtin": True,
+        }
         for key, label in llm.PRESET_LABELS.items()
     ]
     items += [
-        {"key": item["key"], "label": item["label"], "body": item["body"], "builtin": False}
+        {
+            "key": item["key"],
+            "label": messages.translate(item["label"]),
+            "body": item["body"],
+            "builtin": False,
+        }
         for item in _read()
     ]
     return items

@@ -29,6 +29,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, Response, Uploa
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import config
 import analysis_cache
@@ -38,6 +39,7 @@ import calendar_ics
 import licensing
 import local_llm_runner
 import mcp_server
+import messages
 import model_store
 import llm
 import schemas
@@ -123,8 +125,32 @@ async def _record_failures(request: Request, call_next):
 async def _require_token(request: Request, call_next):
     if API_TOKEN and request.url.path.startswith("/api/") and request.url.path not in TOKEN_EXEMPT:
         if not hmac.compare_digest(request.headers.get(TOKEN_HEADER, ""), API_TOKEN):
-            return JSONResponse({"detail": "Нет доступа к локальному API."}, status_code=401)
+            return JSONResponse(
+                {"detail": messages.translate("Нет доступа к локальному API.")}, status_code=401
+            )
     return await call_next(request)
+
+
+# Registered last, so it wraps every other middleware: the language has to be known
+# before anything builds a word for the window, including the 401 above.
+@app.middleware("http")
+async def _speak_the_language_of_the_window(request: Request, call_next):
+    messages.set_language(
+        request.headers.get(messages.LANGUAGE_HEADER), settings.current_ui_language()
+    )
+    return await call_next(request)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def _explain_in_the_language_of_the_window(
+    request: Request, error: StarletteHTTPException
+) -> JSONResponse:
+    """The error text goes out in the language the window is speaking."""
+    return JSONResponse(
+        {"detail": messages.translate(str(error.detail))},
+        status_code=error.status_code,
+        headers=getattr(error, "headers", None),
+    )
 
 
 # A request whose Host is not this machine did not come from the interface: it came
@@ -363,6 +389,7 @@ def _settings_state() -> schemas.SettingsState:
         dictation_quiet_hours_end=settings.dictation_quiet_hours_end(),
         dictation_paste_delay_ms=settings.dictation_paste_delay_ms(),
         start_at_login=settings.start_at_login(),
+        ui_language=settings.current_ui_language(),
         text_scale=settings.current_text_scale(),
         dictation_max_seconds=settings.current_dictation_max_seconds(),
         policy=_policy_state(),
@@ -680,6 +707,8 @@ def update_settings(request: schemas.SettingsUpdate) -> schemas.SettingsResult:
         settings.save_dictation_paste_delay_ms(request.dictation_paste_delay_ms)
     if request.start_at_login is not None:
         settings.save_start_at_login(request.start_at_login)
+    if request.ui_language is not None:
+        settings.save_ui_language(request.ui_language)
     if request.text_scale is not None:
         settings.save_text_scale(request.text_scale)
     if request.dictation_max_seconds is not None:
@@ -1154,7 +1183,16 @@ def _model_line(stage: str, payload: dict) -> str:
 
 @app.get("/api/local-models")
 def local_models() -> dict:
-    items = model_store.status()
+    # The titles and the descriptions are words for the person; the ids, the
+    # folders and the file names are not, and stay as they are.
+    items = [
+        {
+            **item,
+            "title": messages.translate(item.get("title", "")),
+            "description": messages.translate(item.get("description", "")),
+        }
+        for item in model_store.status()
+    ]
     return {
         "ready": model_store.is_ready(items),
         "allowed": config.POLICY.allow_model_download,
@@ -1493,7 +1531,7 @@ def read_problems() -> dict:
     The file holds the chatter and is rotated; this holds the records a person can
     act on, with the stage they came from and the run they belong to.
     """
-    return diagnostics.snapshot()
+    return messages.translated(diagnostics.snapshot())
 
 
 @app.get("/api/diagnostics/resources")
@@ -1518,23 +1556,23 @@ def llm_privacy(url: str = "") -> dict:
     host = (parsed.hostname or "").lower()
     local = settings.is_local_llm(raw)
     if not raw:
-        return {"url": raw, "local": False, "valid": False, "message": "Адрес не задан"}
+        return {"url": raw, "local": False, "valid": False, "message": messages.translate("Адрес не задан")}
     if not host or (not parsed.port and "." not in host and not local):
-        return {"url": raw, "local": local, "valid": False, "message": "Это не похоже на адрес сервера"}
+        return {"url": raw, "local": local, "valid": False, "message": messages.translate("Это не похоже на адрес сервера")}
     if parsed.scheme and parsed.scheme not in ("http", "https"):
-        return {"url": raw, "local": local, "valid": False, "message": "Поддерживаются только http и https"}
+        return {"url": raw, "local": local, "valid": False, "message": messages.translate("Поддерживаются только http и https")}
     if local:
         return {
             "url": raw,
             "local": True,
             "valid": True,
-            "message": "Локальный сервер: запрос не уходит из машины",
+            "message": messages.translate("Локальный сервер: запрос не уходит из машины"),
         }
     return {
         "url": raw,
         "local": False,
         "valid": True,
-        "message": "Внешний сервис: уходит только маскированный текст",
+        "message": messages.translate("Внешний сервис: уходит только маскированный текст"),
     }
 
 
@@ -1584,7 +1622,7 @@ def install_license(request: schemas.LicenceActivate) -> dict:
 #: sets `PROTOKOL_VERSION` in the bundle and the file beside it is read in a checkout, so
 #: this is the last resort -- and a test keeps it equal to the packages, because a version
 #: that lags behind makes the update banner lie about what is installed.
-APP_VERSION_FALLBACK = "1.0.1"
+APP_VERSION_FALLBACK = "1.1.0"
 
 
 def app_version() -> str:

@@ -1,8 +1,9 @@
 <script lang="ts">
+  import { t, tn } from "../i18n";
   import { Button, Card, Notice, RadioGroup, Section } from "@monos/ui";
   import { onDestroy } from "svelte";
   import { estimateCost, type AnalysisResult, type EstimateResult, type SettingsState } from "../../api";
-  import { formatCount, formatEstimateLine, humanDuration, pluralRu } from "../format";
+  import { formatCount, formatEstimateLine, humanDuration } from "../format";
   import { canReachModel } from "../llm";
   import Highlight from "./Highlight.svelte";
 
@@ -63,43 +64,45 @@
     <p class="mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs tabular-nums text-ink-soft">
       <span>{humanDuration(analysis.duration_sec)}</span>
       {#if speakers > 1}
-        <span>{speakers} {pluralRu(speakers, "спикер", "спикера", "спикеров")}</span>
+        <span>{speakers} {tn(speakers, ["спикер", "спикера", "спикеров"], ["speaker", "speakers"])}</span>
       {/if}
     </p>
   </header>
 
-  <Notice tone={masked ? "success" : "warning"} title={masked ? "Ничего не отправлено" : "Отправка идёт без маскирования"}>
+  <Notice tone={masked ? "success" : "warning"} title={masked ? t('Ничего не отправлено') : t('Отправка идёт без маскирования')}>
     {#if hidden > 0}
       <p>
-        Скрыто {formatCount(hidden)} {pluralRu(hidden, "значение", "значения", "значений")}. Это весь текст, который увидит модель.
+        {t('Скрыто {count} {unit}. Это весь текст, который увидит модель.', {
+          count: formatCount(hidden),
+          unit: tn(hidden, ["значение", "значения", "значений"], ["value", "values"]),
+        })}
       </p>
       {#if hiddenSummary.length > 0}
         <p class="mt-1 text-xs opacity-90">
-          Типы: {hiddenSummary.map(([type, count]) => `${type} (${count})`).join(", ")}
+          {t('Типы: {types}', { types: hiddenSummary.map(([type, count]) => `${type} (${count})`).join(", ") })}
         </p>
       {/if}
     {:else}
       {#if masked}
-        Личных данных не найдено. Это весь текст, который увидит модель.
+        {t('Личных данных не найдено. Это весь текст, который увидит модель.')}
       {:else}
-        Маскирование выключено: модель получит запись целиком, вместе с именами и номерами.
-        Это весь текст, который она увидит.
+        {t('Маскирование выключено: модель получит запись целиком, вместе с именами и номерами. Это весь текст, который она увидит.')}
       {/if}
     {/if}
   </Notice>
 
   <Section spacing="md">
     <div class="mb-2 flex items-baseline justify-between gap-4">
-      <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">Что уйдёт в модель</h3>
+      <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Что уйдёт в модель')}</h3>
       {#if long && !full}
-        <Button variant="text" size="sm" on:click={() => (full = true)}>Показать целиком</Button>
+        <Button variant="text" size="sm" on:click={() => (full = true)}>{t('Показать целиком')}</Button>
       {/if}
     </div>
     <Card padding="md" class="max-h-[26rem] overflow-y-auto text-sm leading-relaxed">
       <Highlight text={previewText} mode="masked" entityMap={analysis.entity_map} />
       {#if long && !full}
         <p class="mt-2 text-xs text-ink-faint">
-          …и ещё {formatCount(analysis.masked_text.length - PREVIEW_LIMIT)} знаков
+          {t('…и ещё {count} знаков', { count: formatCount(analysis.masked_text.length - PREVIEW_LIMIT) })}
         </p>
       {/if}
     </Card>
@@ -108,7 +111,7 @@
   <Section spacing="md">
     <div class="max-w-xl space-y-3">
       <RadioGroup
-        label="Что выделить в выжимке"
+        label={t('Что выделить в выжимке')}
         name="review-preset"
         options={radioOptions}
         value={preset}
@@ -117,7 +120,7 @@
       />
       {#if settings.extra}
         <p class="border-l-2 border-line pl-3 text-xs text-ink-soft">
-          Плюс ваше требование: «{settings.extra}»
+          {t('Плюс ваше требование: «{extra}»', { extra: settings.extra })}
         </p>
       {/if}
     </div>
@@ -129,19 +132,19 @@
         {#if canReachModel(settings)}
           <span class="font-semibold text-ink">{focusLabel}</span>
           {", "}
-          {busy ? "Считаем…" : formatEstimateLine(estimate)}
+          {busy ? t('Считаем…') : formatEstimateLine(estimate)}
         {:else}
-          Без ключа модель не ответит. Расшифровка от этого не пострадает.
+          {t('Без ключа модель не ответит. Расшифровка от этого не пострадает.')}
         {/if}
       </p>
       <div class="flex flex-wrap items-center gap-3">
-        <Button variant="quiet" on:click={onSkip} disabled={busy}>Только оригинал</Button>
+        <Button variant="quiet" on:click={onSkip} disabled={busy}>{t('Только оригинал')}</Button>
         {#if canReachModel(settings)}
           <Button variant="primary" size="lg" on:click={onSend} disabled={!canSend} loading={busy}>
-            {busy ? "Составляем…" : "Составить выжимку"}
+            {busy ? t('Составляем…') : t('Составить выжимку')}
           </Button>
         {:else}
-          <Button variant="primary" size="lg" on:click={onOpenSettings}>Открыть настройки</Button>
+          <Button variant="primary" size="lg" on:click={onOpenSettings}>{t('Открыть настройки')}</Button>
         {/if}
       </div>
     </div>

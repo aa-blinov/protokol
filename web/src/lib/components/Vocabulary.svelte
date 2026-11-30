@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../i18n";
   import { Button, Card, TextField } from "@monos/ui";
   import { Plus, X } from "lucide-svelte";
   import { onMount } from "svelte";
@@ -46,7 +47,7 @@
       state = res.settings;
       terms = [...(res.settings.jargon ?? nextTerms)];
       onSaved(res.settings);
-      status = "Словарь сохранён";
+      status = t('Словарь сохранён');
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     } finally {
@@ -86,21 +87,20 @@
     >
       <div class="min-w-0 flex-1">
         <TextField
-          label="Добавить термин или имя"
+          label={t('Добавить термин или имя')}
           bind:value={draft}
-          placeholder="Протокол, GigaAM, Иван Петров, СБП"
+          placeholder={t('Протокол, GigaAM, Иван Петров, СБП')}
           disabled={locked || saving}
         />
       </div>
       <Button type="submit" variant="primary" size="md" disabled={locked || saving || !draft.trim()} loading={saving}>
         <Plus class="mr-1 inline h-4 w-4" />
-        Добавить
+        {t('Добавить')}
       </Button>
     </form>
 
     <p class="text-xs text-ink-soft">
-      Можно ввести несколько значений через запятую или с новой строки. Словарь помогает модели писать названия
-      продуктов, аббревиатуры и имена коллег без искажений.
+      {t('Можно ввести несколько значений через запятую или с новой строки. Словарь помогает модели писать названия продуктов, аббревиатуры и имена коллег без искажений.')}
     </p>
 
     {#if error}
@@ -112,13 +112,13 @@
 
   <Card padding="lg">
     <div class="mb-3 flex items-center justify-between">
-      <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">Сохранённые термины</h3>
+      <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Сохранённые термины')}</h3>
       <span class="text-xs tabular-nums text-ink-faint">{terms.length}</span>
     </div>
 
     {#if terms.length === 0}
       <p class="text-sm text-ink-soft">
-        Словарь пока пуст. Добавьте специфические термины или имена участников, чтобы выжимки были точнее.
+        {t('Словарь пока пуст. Добавьте специфические термины или имена участников, чтобы выжимки были точнее.')}
       </p>
     {:else}
       <div class="flex flex-wrap gap-2">
@@ -131,7 +131,7 @@
               <button
                 type="button"
                 class="rounded-full p-0.5 text-ink-faint transition-colors hover:bg-surface-2 hover:text-ink"
-                aria-label={`Удалить ${term}`}
+                aria-label={t('Удалить {term}', { term })}
                 disabled={saving}
                 on:click={() => void removeTerm(i)}
               >

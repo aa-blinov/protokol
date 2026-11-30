@@ -1,9 +1,10 @@
 <script lang="ts">
+  import { t } from "../i18n";
   import { IconButton, SearchField } from "@monos/ui";
   import { ChevronDown, ChevronUp } from "lucide-svelte";
   import { afterUpdate } from "svelte";
   import type { AnalysisResult } from "../../api";
-  import { clock } from "../format";
+  import { clock, speakerIdentity, speakerLabel } from "../format";
   import { MAX_HITS, type Hit } from "../highlight";
   import Highlight from "./Highlight.svelte";
 
@@ -73,22 +74,22 @@
        кнопки «Предыдущее/Следующее совпадение» рядом работали. keydown
        всплывает от input к этой строке. -->
   <!-- svelte-ignore a11y-no-noninteractive-element-interactions -->
-  <div class="flex flex-wrap items-center gap-2" role="search" aria-label="Поиск по расшифровке" on:keydown={onSearchKeydown}>
+  <div class="flex flex-wrap items-center gap-2" role="search" aria-label={t('Поиск по расшифровке')} on:keydown={onSearchKeydown}>
     <div class="min-w-[12rem] flex-1">
       <SearchField
         bind:value={query}
-        placeholder="Поиск по расшифровке"
-        label="Поиск по расшифровке"
-        clearLabel="Очистить поиск"
+        placeholder={t('Поиск по расшифровке')}
+        label={t('Поиск по расшифровке')}
+        clearLabel={t('Очистить поиск')}
       />
     </div>
     {#if query}
       <div class="flex items-center gap-1">
         <span class="tabular-nums text-xs text-ink-soft">
-          {hits.length ? `${cursor + 1} из ${hits.length}` : "не найдено"}
+          {hits.length ? t('{current} из {total}', { current: cursor + 1, total: hits.length }) : t('не найдено')}
         </span>
         <IconButton
-          label="Предыдущее совпадение"
+          label={t('Предыдущее совпадение')}
           size="sm"
           disabled={!hits.length}
           on:click={() => onStep(-1)}
@@ -96,7 +97,7 @@
           <ChevronUp class="h-4 w-4" />
         </IconButton>
         <IconButton
-          label="Следующее совпадение"
+          label={t('Следующее совпадение')}
           size="sm"
           disabled={!hits.length}
           on:click={() => onStep(1)}
@@ -110,7 +111,7 @@
   <div bind:this={root}>
     {#if query && hits.length >= MAX_HITS}
       <p class="mb-3 text-xs text-ink-soft">
-        Показаны первые {MAX_HITS} совпадений. Дополните запрос, чтобы сузить поиск.
+        {t('Показаны первые {count} совпадений. Дополните запрос, чтобы сузить поиск.', { count: MAX_HITS })}
       </p>
     {/if}
     {#if analysis.segments.length === 0}
@@ -132,15 +133,15 @@
           {@const isActive = currentTime >= 0 && currentTime >= segment.start && currentTime <= segment.end}
           <li class={`grid grid-cols-[96px_1fr] gap-3 rounded-md px-1.5 py-0.5 transition-colors ${isActive ? "bg-surface/70" : ""}`}>
             <div class="pt-0.5 leading-tight">
-              {#if onRenameSpeaker && editingSpeaker === (segment.label || `Спикер ${segment.speaker + 1}`)}
+              {#if onRenameSpeaker && editingSpeaker === speakerIdentity(segment)}
                 <div class="space-y-1">
                   <input
                     type="text"
                     class="w-full rounded border border-line bg-canvas px-1 py-0.5 text-xs font-semibold text-ink focus:outline-none"
                     bind:value={speakerDraft}
-                    on:blur={() => commitSpeakerEdit(segment.label || `Спикер ${segment.speaker + 1}`)}
+                    on:blur={() => commitSpeakerEdit(speakerIdentity(segment))}
                     on:keydown={(e) => {
-                      if (e.key === "Enter") commitSpeakerEdit(segment.label || `Спикер ${segment.speaker + 1}`);
+                      if (e.key === "Enter") commitSpeakerEdit(speakerIdentity(segment));
                       if (e.key === "Escape") editingSpeaker = null;
                     }}
                   />
@@ -152,7 +153,7 @@
                           class="rounded border border-line bg-surface px-1 py-0.5 text-[10px] text-ink-soft hover:text-ink"
                           on:mousedown|preventDefault={() => {
                             speakerDraft = name;
-                            commitSpeakerEdit(segment.label || `Спикер ${segment.speaker + 1}`);
+                            commitSpeakerEdit(speakerIdentity(segment));
                           }}
                         >
                           {name}
@@ -164,22 +165,25 @@
               {:else if onRenameSpeaker}
                 <button
                   type="button"
-                  title="Переименовать спикера"
+                  title={t('Переименовать спикера')}
                   class={`inline-flex min-h-7 items-center text-left text-xs font-semibold hover:underline ${segment.label === "Вы" ? "text-accent-text" : "text-ink-soft"}`}
-                  on:click={() => startSpeakerEdit(segment.label || `Спикер ${segment.speaker + 1}`)}
+                  on:click={() => startSpeakerEdit(speakerIdentity(segment))}
                 >
-                  {segment.label || `Спикер ${segment.speaker + 1}`}
+                  {speakerLabel(segment.label, segment.speaker)}
                 </button>
               {:else}
                 <div class={`text-xs font-semibold ${segment.label === "Вы" ? "text-accent-text" : "text-ink-soft"}`}>
-                  {segment.label || `Спикер ${segment.speaker + 1}`}
+                  {speakerLabel(segment.label, segment.speaker)}
                 </div>
               {/if}
               {#if onSeek}
                 <button
                   type="button"
-                  title="Перемотать к этой реплике"
-                  aria-label={`Перемотать к ${clock(segment.start)}, ${segment.label || `Спикер ${segment.speaker + 1}`}`}
+                  title={t('Перемотать к этой реплике')}
+                  aria-label={t('Перемотать к {time}, {speaker}', {
+                    time: clock(segment.start),
+                    speaker: speakerLabel(segment.label, segment.speaker),
+                  })}
                   class={`mt-0.5 inline-flex min-h-7 items-center text-xs tabular-nums transition-colors hover:text-accent-text hover:underline ${isActive ? "font-semibold text-accent-text" : "text-ink-faint"}`}
                   on:click={() => onSeek?.(segment.start)}
                 >
@@ -209,12 +213,12 @@
                       class="rounded border border-line bg-surface px-2 py-0.5 text-ink hover:border-accent/50"
                       on:click={() => commitTurnEdit(index, segment.text)}
                     >
-                      Сохранить правку
+                      {t('Сохранить правку')}
                     </button>
                     <button type="button" class="hover:text-ink" on:click={() => (editingTurn = null)}>
-                      Отмена
+                      {t('Отмена')}
                     </button>
-                    <span>⌘↵ — сохранить, Esc — отмена. Текст заново обезличивается.</span>
+                    <span>{t('⌘↵ — сохранить, Esc — отмена. Текст заново обезличивается.')}</span>
                   </div>
                 </div>
               {:else}
@@ -225,12 +229,12 @@
                   {#if onEditTurn}
                     <button
                       type="button"
-                      title="Поправить реплику"
-                      aria-label="Поправить реплику"
+                      title={t('Поправить реплику')}
+                      aria-label={t('Поправить реплику')}
                       class="mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[11px] text-ink-faint hover:text-ink"
                       on:click={() => startTurnEdit(index, segment.text)}
                     >
-                      править
+                      {t('править')}
                     </button>
                   {/if}
                 </div>

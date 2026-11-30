@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../i18n";
   import { IconButton } from "@monos/ui";
   import { Pause, Play, Volume2, VolumeX } from "lucide-svelte";
   import { clock } from "../format";
@@ -87,7 +88,7 @@
   />
 
   <IconButton
-    label={playing ? "Пауза" : "Воспроизвести"}
+    label={playing ? t('Пауза') : t('Воспроизвести')}
     size="sm"
     on:click={togglePlay}
   >
@@ -104,7 +105,7 @@
 
   <input
     type="range"
-    aria-label="Позиция воспроизведения"
+    aria-label={t('Позиция воспроизведения')}
     min={0}
     max={Math.max(0.1, effectiveDuration)}
     step={0.1}
@@ -116,8 +117,8 @@
 
   <button
     type="button"
-    title="Скорость воспроизведения"
-    aria-label={`Скорость воспроизведения ${RATES[rateIndex]}×, нажмите, чтобы сменить`}
+    title={t('Скорость воспроизведения')}
+    aria-label={t('Скорость воспроизведения {rate}×, нажмите, чтобы сменить', { rate: RATES[rateIndex] })}
     class="inline-flex min-h-7 shrink-0 items-center rounded-ui px-1.5 tabular-nums text-xs font-medium text-ink-soft transition-colors hover:bg-canvas hover:text-ink"
     on:click={cycleRate}
   >
@@ -125,7 +126,7 @@
   </button>
 
   <IconButton
-    label={muted ? "Включить звук" : "Выключить звук"}
+    label={muted ? t('Включить звук') : t('Выключить звук')}
     size="sm"
     bare
     class="!h-7 !w-7"

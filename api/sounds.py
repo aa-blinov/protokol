@@ -29,6 +29,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import Optional
 
+import messages
 import settings
 import storage
 
@@ -235,17 +236,44 @@ def name_of(value: str, slot: str) -> str:
     return _name_of(value)
 
 
+def _cue_name(value: str, slot: str) -> str:
+    """The cue's name for the interface: the words are ours, the choice is the person's.
+
+    `name_of` writes the pair as «Тёплый сигнал — старт»; the set's name and the slot
+    word are two separate words in the dictionary, so each part is translated on its
+    own rather than leaving half a label in Russian.
+    """
+    name = name_of(value, slot)
+    if " — " in name:
+        label, _, slot_word = name.partition(" — ")
+        return f"{messages.translate(label)} — {messages.translate(slot_word)}"
+    return messages.translate(name)
+
+
 def state_out() -> dict:
     pair = read_state()
     return {
         "sets": [
-            {"id": s.id, "label": s.label, "start_url": s.start_url, "stop_url": s.stop_url}
+            {
+                "id": s.id,
+                "label": messages.translate(s.label),
+                "start_url": s.start_url,
+                "stop_url": s.stop_url,
+            }
             for s in SOUND_SETS
         ],
         "custom": custom_files(),
         "theme": theme_of(pair),
-        "start": {"value": pair["start"], "name": name_of(pair["start"], "start"), "url": url_of(pair["start"], "start")},
-        "stop": {"value": pair["stop"], "name": name_of(pair["stop"], "stop"), "url": url_of(pair["stop"], "stop")},
+        "start": {
+            "value": pair["start"],
+            "name": _cue_name(pair["start"], "start"),
+            "url": url_of(pair["start"], "start"),
+        },
+        "stop": {
+            "value": pair["stop"],
+            "name": _cue_name(pair["stop"], "stop"),
+            "url": url_of(pair["stop"], "stop"),
+        },
         "cancel_url": CANCEL_URL,
     }
 

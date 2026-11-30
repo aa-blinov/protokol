@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t, tn } from "./lib/i18n";
   import {
     Badge,
     Button,
@@ -111,7 +112,7 @@
     formatActualCost,
     formatCount,
     humanDuration,
-    pluralRu,
+    localeCode,
     transcriptText,
   } from "./lib/format";
   import { chipClass, findHits } from "./lib/highlight";
@@ -135,8 +136,8 @@
 
   function formatDictationHotkey(accel: string | undefined): string {
     const raw = (accel || "RightCmd").trim();
-    if (raw === "RightCmd") return "Правый ⌘";
-    if (raw === "RightOption") return "Правый ⌥";
+    if (raw === "RightCmd") return t('Правый ⌘');
+    if (raw === "RightOption") return t('Правый ⌥');
     return raw
       .replace(/CommandOrControl\+/g, "⌘")
       .replace(/Shift\+/g, "⇧")
@@ -171,7 +172,7 @@
     if (undoDictationTimer) clearTimeout(undoDictationTimer);
     await restoreDictation(item);
     await refreshDictations();
-    toast({ title: "Диктовка восстановлена", tone: "success" });
+    toast({ title: t('Диктовка восстановлена'), tone: "success" });
   }
 
   /** Every meeting in one file: the archive someone keeps, not one card at a time. */
@@ -200,7 +201,7 @@
       format === "json"
         ? JSON.stringify(dictations, null, 2)
         : dictations
-            .map((d) => `[${new Date(d.created_at).toLocaleString("ru-RU")}] (${humanDuration(d.duration)})\n${d.text}`)
+            .map((d) => `[${new Date(d.created_at).toLocaleString(localeCode())}] (${humanDuration(d.duration)})\n${d.text}`)
             .join("\n\n---\n\n");
     const blob = new Blob([content], {
       type: format === "json" ? "application/json;charset=utf-8" : "text/plain;charset=utf-8",
@@ -379,8 +380,8 @@
   }
 
   function themeLabel(mode: ThemeMode): string {
-    if (mode === "system") return "Тема: системная";
-    return mode === "dark" ? "Тема: тёмная" : "Тема: светлая";
+    if (mode === "system") return t('Тема: системная');
+    return mode === "dark" ? t('Тема: тёмная') : t('Тема: светлая');
   }
 
   $: window.protokolDesktop?.setRecording(recording);
@@ -499,7 +500,7 @@
           if (!savePending) return;
           savePending = false;
           await saveSessions(sessions).catch((caught) => {
-            fail(caught instanceof Error ? caught.message : "История не сохранилась.");
+            fail(caught instanceof Error ? caught.message : t('История не сохранилась.'));
           });
         })
         .catch(() => undefined);
@@ -559,7 +560,7 @@
     workingOn = file.name;
     busy = "analysing";
     view = "empty";
-    progress = { stage: "transcribe", pct: 0, message: "Загрузка файла" };
+    progress = { stage: "transcribe", pct: 0, message: t('Загрузка файла') };
     try {
       const count = participants !== null && participants > 0 ? participants : null;
       const result: AnalysisResult = await analyseAudio(
@@ -693,8 +694,8 @@
           toast({
             title:
               source === "mic"
-                ? "Микрофон отключился во время записи."
-                : "Захват звука компьютера прервался.",
+                ? t('Микрофон отключился во время записи.')
+                : t('Захват звука компьютера прервался.'),
             tone: "danger",
             duration: 0,
           });
@@ -836,10 +837,10 @@
       // The summary was made from the text before the correction, and it stays as it
       // is: silently rewriting it would put words in the model's mouth.
       toast({
-        title: "Реплика исправлена",
+        title: t('Реплика исправлена'),
         description: Object.keys(current.summaries).length
-          ? "Выжимка не переписана — её можно сделать заново."
-          : "Текст заново обезличен.",
+          ? t('Выжимка не переписана — её можно сделать заново.')
+          : t('Текст заново обезличен.'),
         tone: "success",
       });
     } catch (e) {
@@ -868,9 +869,9 @@
   // выделенной строке. Папка и переименование раньше жили только в трёх иконках,
   // которые видны всегда, а правый клик не делал ничего.
   $: rowMenuItems = [
-    { value: "open", label: "Открыть", shortcut: "↵" },
-    { value: "rename", label: "Переименовать", shortcut: "F2" },
-    { value: "trash", label: "В корзину", shortcut: "⌫", danger: true },
+    { value: "open", label: t('Открыть'), shortcut: "↵" },
+    { value: "rename", label: t('Переименовать'), shortcut: "F2" },
+    { value: "trash", label: t('В корзину'), shortcut: "⌫", danger: true },
   ];
 
   function onRowMenu(event: CustomEvent, session: Session) {
@@ -900,10 +901,10 @@
     }
     confirmDeleteId = null;
     toast({
-      title: "Запись перемещена в корзину",
+      title: t('Запись перемещена в корзину'),
       tone: "info",
       duration: 6000,
-      action: { label: "Отменить", onClick: () => restoreSession(id) },
+      action: { label: t('Отменить'), onClick: () => restoreSession(id) },
     });
   }
 
@@ -1054,7 +1055,11 @@
       return;
     }
     if (event.key === "/" && !inField && showDocument && !settingsOpen) {
-      const el = document.querySelector<HTMLInputElement>('input[aria-label="Поиск по расшифровке"]');
+      // Built from the dictionary, not written out: in an English window the label
+      // is "Search the transcript", and a literal selector stopped finding it.
+      const el = document.querySelector<HTMLInputElement>(
+        `input[aria-label="${t('Поиск по расшифровке')}"]`,
+      );
       if (el) {
         event.preventDefault();
         el.focus();
@@ -1214,7 +1219,7 @@
     // No reply means no shell to ask: say so rather than spin forever.
     if (!window.protokolDesktop?.restartSidecar) {
       engineRestarting = false;
-      engineDown = { message: "Перезапуск доступен только в приложении", detail: "" };
+      engineDown = { message: t('Перезапуск доступен только в приложении'), detail: "" };
     }
   }
 
@@ -1228,7 +1233,7 @@
       );
       const name = `${current.name.replace(/\.[^.]+$/, "")}.md`;
       const res = await uploadToS3(name, md);
-      toast({ title: `Сохранено в S3: ${res.uri}`, tone: "success" });
+      toast({ title: t('Сохранено в S3: {uri}', { uri: res.uri }), tone: "success" });
     } catch (e) {
       toast({ title: e instanceof Error ? e.message : String(e), tone: "danger", duration: 0 });
     } finally {
@@ -1250,27 +1255,27 @@
         class="flex shrink-0 items-center gap-2.5 rounded-ui text-left transition-opacity hover:opacity-80"
         on:click={goHome}
       >
-        <svg viewBox="0 0 32 32" class="h-6 w-6 shrink-0" role="img" aria-label={PRODUCT_NAME}>
+        <svg viewBox="0 0 32 32" class="h-6 w-6 shrink-0" role="img" aria-label={t(PRODUCT_NAME)}>
           <rect width="32" height="32" rx="7" fill="#141414" />
           <rect x="8" y="6" width="16" height="20" rx="2.5" fill="#ebdbb2" />
           <rect x="11" y="11" width="10" height="2" rx="1" fill="#7c6f64" />
           <rect x="11" y="15" width="7" height="2" rx="1" fill="#7c6f64" />
           <rect x="11" y="19" width="10" height="3" rx="0.75" fill="#141414" />
         </svg>
-        <span class="whitespace-nowrap text-sm font-bold tracking-tight text-ink">{PRODUCT_NAME}</span>
+        <span class="whitespace-nowrap text-sm font-bold tracking-tight text-ink">{t(PRODUCT_NAME)}</span>
       </button>
       {#if settingsOpen}
         <span class="hidden text-xs text-ink-faint sm:inline">/</span>
-        <span class="hidden truncate text-xs text-ink-soft sm:inline">Настройки</span>
+        <span class="hidden truncate text-xs text-ink-soft sm:inline">{t('Настройки')}</span>
       {:else if view === "history"}
         <span class="hidden text-xs text-ink-faint sm:inline">/</span>
-        <span class="hidden truncate text-xs text-ink-soft sm:inline">История</span>
+        <span class="hidden truncate text-xs text-ink-soft sm:inline">{t('История')}</span>
       {:else if showDocument && current}
         <span class="hidden text-xs text-ink-faint sm:inline">/</span>
         <span class="hidden max-w-[16rem] truncate text-xs text-ink-soft sm:inline">{current.name}</span>
       {:else if showReview && current}
         <span class="hidden text-xs text-ink-faint sm:inline">/</span>
-        <span class="hidden max-w-[16rem] truncate text-xs text-ink-soft sm:inline">Проверка перед отправкой</span>
+        <span class="hidden max-w-[16rem] truncate text-xs text-ink-soft sm:inline">{t('Проверка перед отправкой')}</span>
       {/if}
     </div>
     <svelte:fragment slot="actions">
@@ -1283,12 +1288,12 @@
             on:click={goHome}
           >
             <Plus class="mr-1 inline h-3.5 w-3.5" />
-            <span class="hidden sm:inline">Новая встреча</span>
+            <span class="hidden sm:inline">{t('Новая встреча')}</span>
           </Button>
         {/if}
         <IconButton
-          label="{themeLabel(themeMode)}. Переключить"
-          title="{themeLabel(themeMode)}. Переключить: тёмная, светлая, системная"
+          label={t('{theme}. Переключить', { theme: themeLabel(themeMode) })}
+          title={t('{theme}. Переключить: тёмная, светлая, системная', { theme: themeLabel(themeMode) })}
           size="sm"
           on:click={cycleTheme}
         >
@@ -1312,24 +1317,24 @@
   >
     {#if !((modelsMissing || showOnboarding) && !settingsOpen)}
     <div class="rail no-print order-2 border-t border-line bg-surface min-[900px]:order-1 min-[900px]:border-r min-[900px]:border-t-0">
-      <Sidebar label="Навигация" width="100%" bordered={false} scroll={false} class="!bg-surface">
+      <Sidebar label={t('Навигация')} width="100%" bordered={false} scroll={false} class="!bg-surface">
         <div class="px-2 py-3">
-          <nav aria-label="Разделы" class="space-y-1">
+          <nav aria-label={t('Разделы')} class="space-y-1">
             <SidebarItem
               active={!settingsOpen && view === "empty"}
-              label="Главная"
+              label={t('Главная')}
               on:click={goHome}
             >
               <div class="flex items-center gap-2.5 text-sm font-medium">
                 <Home class="h-4 w-4 shrink-0" />
-                <span>Главная</span>
+                <span>{t('Главная')}</span>
               </div>
             </SidebarItem>
             <SidebarItem
               active={!settingsOpen && view === "ask"}
               disabled={!llmConfigured}
-              title={!llmConfigured ? "Настройте ключ API или локальную LLM в Настройках" : undefined}
-              label="Спросить"
+              title={!llmConfigured ? t('Настройте ключ API или локальную LLM в Настройках') : undefined}
+              label={t('Спросить')}
               on:click={() => {
                 if (!llmConfigured) return;
                 settingsOpen = false;
@@ -1339,18 +1344,18 @@
             >
               <div class="flex items-center gap-2.5 text-sm font-medium">
                 <MessageSquare class="h-4 w-4 shrink-0" />
-                <span>Спросить</span>
+                <span>{t('Спросить')}</span>
               </div>
             </SidebarItem>
             <SidebarItem
               active={!settingsOpen && (view === "history" || showDocument || showReview)}
-              label="История"
+              label={t('История')}
               on:click={goHistory}
             >
               <div class="flex items-center justify-between gap-2 text-sm font-medium">
                 <span class="flex items-center gap-2.5">
                   <History class="h-4 w-4 shrink-0" />
-                  <span>История</span>
+                  <span>{t('История')}</span>
                 </span>
                 {#if activeSessions.length > 0}
                   <span class="text-xs tabular-nums text-ink-faint">{activeSessions.length}</span>
@@ -1359,7 +1364,7 @@
             </SidebarItem>
             <SidebarItem
               active={!settingsOpen && view === "dictation"}
-              label="Диктовка"
+              label={t('Диктовка')}
               on:click={() => {
                 settingsOpen = false;
                 view = "dictation";
@@ -1368,12 +1373,12 @@
             >
               <div class="flex items-center gap-2.5 text-sm font-medium">
                 <Mic class="h-4 w-4 shrink-0" />
-                <span>Диктовка</span>
+                <span>{t('Диктовка')}</span>
               </div>
             </SidebarItem>
             <SidebarItem
               active={!settingsOpen && view === "vocabulary"}
-              label="Словарь"
+              label={t('Словарь')}
               on:click={() => {
                 settingsOpen = false;
                 view = "vocabulary";
@@ -1383,7 +1388,7 @@
               <div class="flex items-center justify-between gap-2 text-sm font-medium">
                 <span class="flex items-center gap-2.5">
                   <BookOpen class="h-4 w-4 shrink-0" />
-                  <span>Словарь</span>
+                  <span>{t('Словарь')}</span>
                 </span>
                 {#if (settings?.jargon?.length ?? 0) > 0}
                   <span class="text-xs tabular-nums text-ink-faint">{settings?.jargon?.length}</span>
@@ -1392,17 +1397,17 @@
             </SidebarItem>
             <SidebarItem
               active={settingsOpen}
-              label="Настройки"
+              label={t('Настройки')}
               on:click={openSettings}
             >
               <div class="flex items-center gap-2.5 text-sm font-medium">
                 <SettingsIcon class="h-4 w-4 shrink-0" />
-                <span>Настройки</span>
+                <span>{t('Настройки')}</span>
               </div>
             </SidebarItem>
             <SidebarItem
               active={!settingsOpen && view === "help"}
-              label="Справка"
+              label={t('Справка')}
               on:click={() => {
                 settingsOpen = false;
                 view = "help";
@@ -1411,7 +1416,7 @@
             >
               <div class="flex items-center gap-2.5 text-sm font-medium">
                 <HelpCircle class="h-4 w-4 shrink-0" />
-                <span>Справка</span>
+                <span>{t('Справка')}</span>
               </div>
             </SidebarItem>
           </nav>
@@ -1448,11 +1453,11 @@
       <div class="mx-auto max-w-4xl">
 
       {#if settingsOpen}
-        <section id="settings-panel" aria-label="Настройки" class="space-y-4">
+        <section id="settings-panel" aria-label={t('Настройки')} class="space-y-4">
           <div>
-            <h2 class="text-xl font-bold text-ink">Настройки</h2>
+            <h2 class="text-xl font-bold text-ink">{t('Настройки')}</h2>
             <p class="mt-1 text-sm text-ink-soft">
-              Сервис выжимки, ключ и локальные модели. Всё хранится на этом компьютере.
+              {t('Сервис выжимки, ключ и локальные модели. Всё хранится на этом компьютере.')}
             </p>
           </div>
           <SettingsPanel
@@ -1488,8 +1493,8 @@
       {:else}
         {#if !recording && draftRecording && busy === "none"}
           <div class="no-print mb-6">
-            <Notice tone="warning" title={`Найдена незавершённая запись (${humanDuration(draftRecording.durationSec)})`}>
-              <p class="mb-2 text-xs">Осталась в локальном хранилище после прошлого закрытия.</p>
+            <Notice tone="warning" title={t('Найдена незавершённая запись ({duration})', { duration: humanDuration(draftRecording.durationSec) })}>
+              <p class="mb-2 text-xs">{t('Осталась в локальном хранилище после прошлого закрытия.')}</p>
               <div class="flex flex-wrap items-center justify-end gap-2">
                 <Button
                   variant="quiet"
@@ -1499,7 +1504,7 @@
                     void clearDraft();
                   }}
                 >
-                  Удалить
+                  {t('Удалить')}
                 </Button>
                 <Button
                   variant="primary"
@@ -1511,7 +1516,7 @@
                     void analyse(file, dualChannel);
                   }}
                 >
-                  Восстановить и расшифровать
+                  {t('Восстановить и расшифровать')}
                 </Button>
               </div>
             </Notice>
@@ -1522,12 +1527,12 @@
           <div class="no-print mb-4">
             <Notice
               tone="info"
-              title={`Доступна новая версия Протокола (${appUpdate.latest_version})`}
+              title={t('Доступна новая версия Протокола ({version})', { version: appUpdate.latest_version ?? '' })}
               dismissible
               on:dismiss={() => (updateDismissed = true)}
             >
               <div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span>Текущая версия: {appUpdate.current_version}</span>
+                <span>{t('Текущая версия: {version}', { version: appUpdate.current_version })}</span>
                 {#if appUpdate.download_url}
                   <a
                     href={appUpdate.download_url}
@@ -1535,7 +1540,7 @@
                     rel="noreferrer"
                     class="font-semibold underline hover:text-ink"
                   >
-                    Скачать обновление
+                    {t('Скачать обновление')}
                   </a>
                 {/if}
               </div>
@@ -1545,13 +1550,13 @@
 
         {#if !recording && detectedCallApp && busy === "none"}
           <div class="no-print mb-6">
-            <Notice tone="info" title={`Обнаружен звонок (${detectedCallApp})`}>
+            <Notice tone="info" title={t('Обнаружен звонок ({app})', { app: detectedCallApp })}>
               <div class="mt-2 flex flex-wrap items-center justify-end gap-2">
                 <Button variant="quiet" size="sm" on:click={() => (detectedCallApp = "")}>
-                  Скрыть
+                  {t('Скрыть')}
                 </Button>
                 <Button variant="primary" size="sm" on:click={() => void startRecording()}>
-                  Начать запись
+                  {t('Начать запись')}
                 </Button>
               </div>
             </Notice>
@@ -1560,13 +1565,13 @@
 
         {#if recording && callEndedApp}
           <div class="no-print mb-4">
-            <Notice tone="info" title={`Звонок (${callEndedApp}) завершился`}>
+            <Notice tone="info" title={t('Звонок ({app}) завершился', { app: callEndedApp })}>
               <div class="mt-2 flex flex-wrap items-center justify-end gap-2">
                 <Button variant="quiet" size="sm" on:click={() => (callEndedApp = "")}>
-                  Продолжить запись
+                  {t('Продолжить запись')}
                 </Button>
                 <Button variant="primary" size="sm" on:click={stopRecording}>
-                  Стоп и расшифровать
+                  {t('Стоп и расшифровать')}
                 </Button>
               </div>
             </Notice>
@@ -1592,7 +1597,7 @@
 
         {#if busy === "analysing" && progress}
           <Card padding="lg" class="no-print mb-6 space-y-3">
-            <h2 class="text-base font-bold text-ink">Обрабатываем запись</h2>
+            <h2 class="text-base font-bold text-ink">{t('Обрабатываем запись')}</h2>
             <Progress value={progress.pct} max={100} label={progress.message} />
             {#if workingOn}
               <p class="truncate text-xs text-ink-soft">{workingOn}</p>
@@ -1600,7 +1605,7 @@
           </Card>
         {:else if busy === "summarising"}
           <div class="mb-6 space-y-1">
-            <Progress value={70} max={100} indeterminate label="Модель читает текст и пишет выжимку" />
+            <Progress value={70} max={100} indeterminate label={t('Модель читает текст и пишет выжимку')} />
             {#if workingOn}
               <p class="truncate text-xs text-ink-soft">{workingOn}</p>
             {/if}
@@ -1609,7 +1614,7 @@
 
         {#if error}
           <div class="mb-6">
-            <Notice tone="danger" title="Не получилось" dismissible on:dismiss={() => (error = "")}>
+            <Notice tone="danger" title={t('Не получилось')} dismissible on:dismiss={() => (error = "")}>
               {error}
             </Notice>
           </div>
@@ -1619,23 +1624,23 @@
           <div class="no-print space-y-6">
             <div class="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
               <div>
-                <h2 class="text-xl font-bold tracking-tight text-ink">Новая встреча</h2>
+                <h2 class="text-xl font-bold tracking-tight text-ink">{t('Новая встреча')}</h2>
                 <p class="mt-1 text-sm text-ink-soft">
-                  Запишите звонок или загрузите файл — расшифровка и маскирование работают локально.
+                  {t('Запишите звонок или загрузите файл — расшифровка и маскирование работают локально.')}
                 </p>
               </div>
               <Badge tone="accent">
                 <ShieldCheck class="mr-1 inline h-3.5 w-3.5" />
-                ПДн не покидают устройство
+                {t('ПДн не покидают устройство')}
               </Badge>
             </div>
 
             <div class="grid gap-5 md:grid-cols-2">
               <Card padding="lg" class="flex flex-col justify-between gap-5">
                 <div class="space-y-2">
-                  <h3 class="text-base font-bold text-ink">Записать звонок</h3>
+                  <h3 class="text-base font-bold text-ink">{t('Записать звонок')}</h3>
                   <p class="text-xs leading-relaxed text-ink-soft">
-                    Пишет ваш микрофон и звук компьютера в два отдельных канала: реплики разделятся на «Вы» и «Собеседник».
+                    {t('Пишет ваш микрофон и звук компьютера в два отдельных канала: реплики разделятся на «Вы» и «Собеседник».')}
                   </p>
                 </div>
 
@@ -1655,7 +1660,7 @@
               <Card padding="lg" class="flex flex-col justify-between gap-4">
                 <div class="space-y-3">
                   <div class="flex items-center justify-between gap-2">
-                    <h3 class="text-base font-bold text-ink">Готовая запись</h3>
+                    <h3 class="text-base font-bold text-ink">{t('Готовая запись')}</h3>
                     <FileAudio class="h-4 w-4 text-ink-faint" />
                   </div>
                   <button
@@ -1664,16 +1669,16 @@
                     on:click={() => fileInput?.click()}
                     class="flex w-full flex-col items-center justify-center gap-1.5 rounded-md border border-dashed border-line-strong bg-canvas/50 px-4 py-6 text-center transition-colors hover:border-ink-soft hover:bg-canvas disabled:opacity-50"
                   >
-                    <span class="text-sm font-bold text-ink">Выбрать аудиофайлы</span>
+                    <span class="text-sm font-bold text-ink">{t('Выбрать аудиофайлы')}</span>
                     <span class="text-xs text-ink-soft">
-                      или перетащите {audioFormats.join(", ")} сюда — можно несколько сразу
+                      {t('или перетащите {formats} сюда — можно несколько сразу', { formats: audioFormats.join(", ") })}
                     </span>
                   </button>
 
                   {#if fileQueue.length > 0}
                     <div class="rounded-md border border-line bg-canvas px-3 py-2">
                       <p class="text-xs font-semibold uppercase tracking-wider text-ink-faint">
-                        В очереди: {fileQueue.length}
+                        {t('В очереди: {count}', { count: fileQueue.length })}
                       </p>
                       <ul class="mt-1 space-y-1">
                         {#each fileQueue as item, index (item.file.name + index)}
@@ -1681,27 +1686,27 @@
                             <span class="min-w-0 flex-1 truncate">{item.file.name}</span>
                             <button
                               type="button"
-                              aria-label="Убрать из очереди: {item.file.name}"
+                              aria-label={t('Убрать из очереди: {name}', { name: item.file.name })}
                               class="text-ink-faint transition-colors hover:text-ink"
                               on:click={() => cancelQueued(index)}
                             >
-                              Убрать
+                              {t('Убрать')}
                             </button>
                           </li>
                         {/each}
                       </ul>
                       <p class="mt-1 text-[11px] text-ink-faint">
-                        Разбор идёт по одному файлу; следующие начнутся сами.
+                        {t('Разбор идёт по одному файлу; следующие начнутся сами.')}
                       </p>
                     </div>
                   {/if}
                   <div class="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs text-ink-soft">
                     <label for="diarize-cb" class="flex cursor-pointer items-center gap-2">
-                      <Checkbox id="diarize-cb" bind:checked={separate} disabled={!speakersReady} ariaLabel="Разделять говорящих" />
-                      <span>Спикеры</span>
+                      <Checkbox id="diarize-cb" bind:checked={separate} disabled={!speakersReady} ariaLabel={t('Разделять говорящих')} />
+                      <span>{t('Спикеры')}</span>
                     </label>
                     <div class="flex items-center gap-2">
-                      <span>Участников:</span>
+                      <span>{t('Участников:')}</span>
                       <div class="w-28">
                         <NumberField
                           bind:value={participants}
@@ -1709,10 +1714,10 @@
                           max={50}
                           size="sm"
                           name="participants"
-                          placeholder="авто"
+                          placeholder={t('авто')}
                           disabled={!separating}
-                          decrementLabel="Убрать участника"
-                          incrementLabel="Добавить участника"
+                          decrementLabel={t('Убрать участника')}
+                          incrementLabel={t('Добавить участника')}
                         />
                       </div>
                     </div>
@@ -1726,9 +1731,9 @@
                 <div class="flex items-center justify-between gap-2">
                   <div class="flex items-center gap-2">
                     <Calendar class="h-4 w-4 text-ink-faint" />
-                    <h3 class="text-sm font-bold text-ink">Ближайшие встречи</h3>
+                    <h3 class="text-sm font-bold text-ink">{t('Ближайшие встречи')}</h3>
                   </div>
-                  <span class="text-xs text-ink-faint">из календаря</span>
+                  <span class="text-xs text-ink-faint">{t('из календаря')}</span>
                 </div>
                 <ul class="divide-y divide-line">
                   {#each upcomingEvents.slice(0, 3) as ev (ev.uid || ev.start + ev.title)}
@@ -1737,7 +1742,7 @@
                         <div class="truncate text-sm font-semibold text-ink">{ev.title}</div>
                         <div class="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
                           <span class="tabular-nums">
-                            {new Date(ev.start).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+                            {new Date(ev.start).toLocaleString(localeCode(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
                           </span>
                           {#if ev.attendees?.length}
                             <span class="truncate">
@@ -1753,7 +1758,7 @@
                         on:click={() => void startRecording(ev)}
                       >
                         <Mic class="mr-1 inline h-3.5 w-3.5" />
-                        Записать
+                        {t('Записать')}
                       </Button>
                     </li>
                   {/each}
@@ -1762,11 +1767,11 @@
             {/if}
           </div>
         {:else if view === "dictation"}
-          <section aria-label="Диктовка" class="space-y-5">
+          <section aria-label={t('Диктовка')} class="space-y-5">
             <header class="border-b border-line pb-4">
-              <h2 class="text-xl font-bold tracking-tight text-ink">Диктовка</h2>
+              <h2 class="text-xl font-bold tracking-tight text-ink">{t('Диктовка')}</h2>
               <p class="mt-1 text-sm text-ink-soft">
-                Голосовой ввод по горячей клавише поверх любых приложений.
+                {t('Голосовой ввод по горячей клавише поверх любых приложений.')}
               </p>
             </header>
             <DictationScreen
@@ -1784,11 +1789,11 @@
             />
           </section>
         {:else if view === "vocabulary"}
-          <section aria-label="Словарь" class="space-y-5">
+          <section aria-label={t('Словарь')} class="space-y-5">
             <header class="border-b border-line pb-4">
-              <h2 class="text-xl font-bold tracking-tight text-ink">Словарь</h2>
+              <h2 class="text-xl font-bold tracking-tight text-ink">{t('Словарь')}</h2>
               <p class="mt-1 text-sm text-ink-soft">
-                Термины, названия продуктов и имена, которые модель должна писать точно.
+                {t('Термины, названия продуктов и имена, которые модель должна писать точно.')}
               </p>
             </header>
             <VocabularyPanel
@@ -1799,11 +1804,11 @@
             />
           </section>
         {:else if view === "help"}
-          <section aria-label="Справка" class="space-y-5">
+          <section aria-label={t('Справка')} class="space-y-5">
             <header class="border-b border-line pb-4">
-              <h2 class="text-xl font-bold tracking-tight text-ink">Справка</h2>
+              <h2 class="text-xl font-bold tracking-tight text-ink">{t('Справка')}</h2>
               <p class="mt-1 text-sm text-ink-soft">
-                Как работают приватность, запись звонков, календарь, локальные LLM и MCP-сервер.
+                {t('Как работают приватность, запись звонков, календарь, локальные LLM и MCP-сервер.')}
               </p>
             </header>
             <HelpPanel
@@ -1815,12 +1820,12 @@
             />
           </section>
         {:else if view === "ask"}
-          <section aria-label="Спросить по встречам" class="space-y-5">
+          <section aria-label={t('Спросить по встречам')} class="space-y-5">
             <header class="flex flex-wrap items-baseline justify-between gap-2 border-b border-line pb-4">
               <div>
-                <h2 class="text-xl font-bold tracking-tight text-ink">Спросить по встречам</h2>
+                <h2 class="text-xl font-bold tracking-tight text-ink">{t('Спросить по встречам')}</h2>
                 <p class="mt-1 text-sm text-ink-soft">
-                  Ответы по вашим расшифровкам, заметкам и выжимкам со ссылками на источники.
+                  {t('Ответы по вашим расшифровкам, заметкам и выжимкам со ссылками на источники.')}
                 </p>
               </div>
               {#if folders.length > 0}
@@ -1829,10 +1834,10 @@
                     size="sm"
                     bind:value={askFolder}
                     options={[
-                      { value: "__all__", label: `Все встречи (${activeSessions.length})` },
+                      { value: "__all__", label: t('Все встречи ({count})', { count: activeSessions.length }) },
                       ...folders.map((f) => ({
                         value: f,
-                        label: `${f} (${activeSessions.filter((s) => s.folder === f).length})`,
+                        label: t('{folder} ({count})', { folder: f, count: activeSessions.filter((s) => s.folder === f).length }),
                       })),
                     ]}
                   />
@@ -1842,10 +1847,10 @@
 
             {#if activeSessions.length === 0}
               <EmptyState
-                title="Пока нет записей"
-                description="Запишите звонок или загрузите аудиофайл, чтобы задавать вопросы по встречам."
+                title={t('Пока нет записей')}
+                description={t('Запишите звонок или загрузите аудиофайл, чтобы задавать вопросы по встречам.')}
               >
-                <Button variant="primary" size="md" on:click={goHome}>Перейти к записи</Button>
+                <Button variant="primary" size="md" on:click={goHome}>{t('Перейти к записи')}</Button>
               </EmptyState>
             {:else}
               <Card padding="lg" class="space-y-3">
@@ -1855,16 +1860,16 @@
                       bind:value={askQuestion}
                       variant="boxed"
                       size="md"
-                      placeholder="Например: что решили по срокам и кто отвечает?"
+                      placeholder={t('Например: что решили по срокам и кто отвечает?')}
                       disabled={askBusy}
                     />
                   </div>
                   <Button type="submit" variant="primary" size="md" loading={askBusy} disabled={askBusy || !askQuestion.trim()}>
-                    {askBusy ? "Ищу…" : "Спросить"}
+                    {askBusy ? t('Ищу…') : t('Спросить')}
                   </Button>
                 </form>
                 {#if askError}
-                  <Notice tone="danger" title="Не удалось ответить" dismissible on:dismiss={() => (askError = "")}>
+                  <Notice tone="danger" title={t('Не удалось ответить')} dismissible on:dismiss={() => (askError = "")}>
                     {askError}
                   </Notice>
                 {/if}
@@ -1873,14 +1878,14 @@
               {#each askHistory as entry, idx (idx)}
                 <Card padding="lg" class="space-y-3">
                   <div class="text-xs font-semibold uppercase tracking-wider text-ink-faint">
-                    Вопрос: <span class="normal-case text-ink">{entry.question}</span>
+                    <span class="normal-case text-ink">{t('Вопрос: {question}', { question: entry.question })}</span>
                   </div>
                   <div class="text-sm leading-relaxed text-ink">
                     <Markdown text={entry.result.answer} />
                   </div>
                   {#if entry.result.sources.length > 0}
                     <div class="space-y-1.5 border-t border-line pt-3">
-                      <div class="text-xs font-semibold uppercase tracking-wider text-ink-faint">Источники</div>
+                      <div class="text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Источники')}</div>
                       <ul class="space-y-1.5">
                         {#each entry.result.sources as src (src.session_id)}
                           <li class="rounded-md border border-line bg-canvas px-3 py-2 text-xs">
@@ -1914,39 +1919,40 @@
             {/if}
           </section>
         {:else if view === "history"}
-          <section aria-label="История" class="space-y-5">
+          <section aria-label={t('История')} class="space-y-5">
             <header class="flex flex-wrap items-baseline justify-between gap-2">
               <div>
                 <h2 class="text-xl font-bold tracking-tight text-ink">
-                  {selectedFolder === "__trash__" ? "Корзина" : "История"}
+                  {selectedFolder === "__trash__" ? t('Корзина') : t('История')}
                 </h2>
                 <p class="mt-1 text-sm text-ink-soft">
                   {selectedFolder === "__trash__"
-                    ? "Удалённые записи можно восстановить или стереть с диска навсегда."
-                    : "Все обработанные встречи и записи с локальным аудио и расшифровкой."}
+                    ? t('Удалённые записи можно восстановить или стереть с диска навсегда.')
+                    : t('Все обработанные встречи и записи с локальным аудио и расшифровкой.')}
                 </p>
               </div>
               <div class="flex items-center gap-3">
                 {#if selectedFolder === "__trash__" && trashedSessions.length > 0}
                   <Button variant="danger" size="sm" on:click={askEmptyTrash}>
-                    {confirmEmptyTrash ? "Стереть навсегда?" : "Очистить корзину"}
+                    {confirmEmptyTrash ? t('Стереть навсегда?') : t('Очистить корзину')}
                   </Button>
                 {:else if historyTab === "dictations" && dictations.length > 0}
                   <Button variant="secondary" size="sm" on:click={() => exportDictations("txt")}>
-                    Экспорт .txt
+                    {t('Экспорт .txt')}
                   </Button>
                   <Button variant="secondary" size="sm" on:click={() => exportDictations("json")}>
                     JSON
                   </Button>
                   <Button variant="danger" size="sm" on:click={askClearDictations}>
-                    {confirmClearDictations ? "Стереть навсегда?" : "Очистить диктовки"}
+                    {confirmClearDictations ? t('Стереть навсегда?') : t('Очистить диктовки')}
                   </Button>
                 {:else if visibleSessions.length > 0}
                   <span class="text-xs tabular-nums text-ink-faint">
-                    {visibleSessions.length} {pluralRu(visibleSessions.length, "запись", "записи", "записей")}
+                    {visibleSessions.length}
+                    {tn(visibleSessions.length, ["запись", "записи", "записей"], ["record", "records"])}
                   </span>
                   <Button variant="secondary" size="sm" on:click={() => exportSessions("md")}>
-                    Экспорт всех .md
+                    {t('Экспорт всех .md')}
                   </Button>
                   <Button variant="secondary" size="sm" on:click={() => exportSessions("json")}>
                     JSON
@@ -1962,7 +1968,7 @@
                   active={historyTab === "meetings"}
                   on:click={() => (historyTab = "meetings")}
                 >
-                  Встречи ({activeSessions.length})
+                  {t('Встречи ({count})', { count: activeSessions.length })}
                 </FilterChip>
                 <FilterChip
                   class="!text-xs py-1"
@@ -1972,7 +1978,7 @@
                     void refreshDictations();
                   }}
                 >
-                  Диктовки ({dictations.length})
+                  {t('Диктовки ({count})', { count: dictations.length })}
                 </FilterChip>
               </div>
             {/if}
@@ -1980,33 +1986,33 @@
             {#if historyTab === "dictations" && selectedFolder !== "__trash__"}
               {#if undoDictation}
                 <div class="flex items-center justify-between gap-3 rounded-md border border-accent/40 bg-accent/10 px-4 py-2.5 text-sm">
-                  <span class="text-ink">Диктовка удалена</span>
-                  <Button variant="secondary" size="sm" on:click={handleUndoDictation}>Отменить</Button>
+                  <span class="text-ink">{t('Диктовка удалена')}</span>
+                  <Button variant="secondary" size="sm" on:click={handleUndoDictation}>{t('Отменить')}</Button>
                 </div>
               {/if}
 
               {#if dictations.length === 0}
                 <EmptyState
-                  title="Диктовок пока нет"
-                  description="Нажмите {formatDictationHotkey(settings?.dictation_hotkey)} в любом приложении, чтобы продиктовать текст."
+                  title={t('Диктовок пока нет')}
+                  description={t('Нажмите {hotkey} в любом приложении, чтобы продиктовать текст.', { hotkey: formatDictationHotkey(settings?.dictation_hotkey) })}
                 />
               {:else}
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <input
                     type="search"
                     bind:value={dictationQuery}
-                    placeholder="Поиск по диктовкам…"
+                    placeholder={t('Поиск по диктовкам…')}
                     class="w-full max-w-sm rounded-md border border-line bg-surface px-3 py-1.5 text-sm text-ink placeholder:text-ink-faint focus:border-accent focus:outline-none"
                   />
                   <span class="text-xs tabular-nums text-ink-faint">
-                    Показано {filteredDictations.length} из {dictations.length}
+                    {t('Показано {shown} из {total}', { shown: filteredDictations.length, total: dictations.length })}
                   </span>
                 </div>
 
                 {#if filteredDictations.length === 0}
                   <EmptyState
-                    title="Ничего не найдено"
-                    description="Попробуйте другой запрос для поиска по диктовкам."
+                    title={t('Ничего не найдено')}
+                    description={t('Попробуйте другой запрос для поиска по диктовкам.')}
                   />
                 {:else}
                   <ul class="divide-y divide-line rounded-md border border-line bg-surface">
@@ -2016,7 +2022,7 @@
                       <li class="flex items-start justify-between gap-4 p-4">
                         <div class="min-w-0 flex-1 space-y-1.5">
                           <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-faint">
-                            <span>{new Date(item.created_at).toLocaleString("ru-RU")}</span>
+                            <span>{new Date(item.created_at).toLocaleString(localeCode())}</span>
                             <span class="text-line" aria-hidden="true">/</span>
                             <span class="tabular-nums">{humanDuration(item.duration)}</span>
                             {#if item.preset && item.preset !== "none"}
@@ -2030,7 +2036,7 @@
                                   showRawIds = { ...showRawIds, [item.id]: !showingRaw };
                                 }}
                               >
-                                {showingRaw ? "Показать итог" : "Как сказано"}
+                                {showingRaw ? t('Показать итог') : t('Как сказано')}
                               </button>
                             {/if}
                           </div>
@@ -2044,13 +2050,13 @@
                             size="sm"
                             on:click={async () => {
                               await navigator.clipboard.writeText(showingRaw ? item.raw_text || item.text : item.text);
-                              toast({ title: "Скопировано", tone: "success" });
+                              toast({ title: t('Скопировано'), tone: "success" });
                             }}
                           >
-                            Копировать
+                            {t('Копировать')}
                           </Button>
                           <IconButton
-                            label="Удалить диктовку"
+                            label={t('Удалить диктовку')}
                             size="sm"
                             on:click={() => removeDictationWithUndo(item)}
                           >
@@ -2069,25 +2075,25 @@
                 {#if folders.length > 0 && selectedFolder !== "__trash__"}
                   <div class="w-48">
                     <Select
-                      placeholder="Все папки"
+                      placeholder={t('Все папки')}
                       size="sm"
                       bind:value={selectedFolder}
                       options={[
-                        { value: "__all__", label: `Все папки (${activeSessions.length})` },
+                        { value: "__all__", label: t('Все папки ({count})', { count: activeSessions.length }) },
                         ...folders.map((f) => ({
                           value: f,
-                          label: `${f} (${activeSessions.filter((s) => s.folder === f).length})`,
+                          label: t('{folder} ({count})', { folder: f, count: activeSessions.filter((s) => s.folder === f).length }),
                         })),
                         {
                           value: "__none__",
-                          label: `Без папки (${activeSessions.filter((s) => !s.folder).length})`,
+                          label: t('Без папки ({count})', { count: activeSessions.filter((s) => !s.folder).length }),
                         },
                       ]}
                     />
                   </div>
                   {#if selectedFolder !== "__all__" && selectedFolder !== "__none__"}
                     <IconButton
-                      label={`Удалить папку ${selectedFolder}`}
+                      label={t('Удалить папку {name}', { name: selectedFolder })}
                       size="sm"
                       on:click={() => deleteFolder(selectedFolder)}
                     >
@@ -2096,7 +2102,7 @@
                   {/if}
                 {:else if selectedFolder === "__trash__"}
                   <Button variant="secondary" size="sm" on:click={() => (selectedFolder = "__all__")}>
-                    Ко всем записям
+                    {t('Ко всем записям')}
                   </Button>
                 {/if}
                 {#if selectedFolder !== "__trash__"}
@@ -2109,14 +2115,14 @@
                         <TextField
                           bind:value={newFolderName}
                           size="sm"
-                          placeholder="Имя папки"
+                          placeholder={t('Имя папки')}
                         />
                       </div>
-                      <IconButton label="Создать папку" size="sm" type="submit">
+                      <IconButton label={t('Создать папку')} size="sm" type="submit">
                         <Check class="h-3.5 w-3.5" />
                       </IconButton>
                       <IconButton
-                        label="Отмена"
+                        label={t('Отмена')}
                         size="sm"
                         on:click={() => {
                           newFolderOpen = false;
@@ -2133,7 +2139,7 @@
                       on:click={() => (newFolderOpen = true)}
                     >
                       <FolderPlus class="mr-1 inline h-3.5 w-3.5" />
-                      Новая папка
+                      {t('Новая папка')}
                     </Button>
                   {/if}
                 {/if}
@@ -2146,7 +2152,7 @@
                   (selectedFolder = selectedFolder === "__trash__" ? "__all__" : "__trash__")}
               >
                 <Trash2 class="h-3 w-3" />
-                <span>Корзина ({trashedSessions.length})</span>
+                <span>{t('Корзина ({count})', { count: trashedSessions.length })}</span>
               </FilterChip>
             </div>
 
@@ -2155,33 +2161,33 @@
                 <div class="min-w-[14rem] flex-1">
                   <SearchField
                     bind:value={query}
-                    placeholder="Поиск по названию и тексту"
-                    label="Поиск по истории"
-                    clearLabel="Очистить"
+                    placeholder={t('Поиск по названию и тексту')}
+                    label={t('Поиск по истории')}
+                    clearLabel={t('Очистить')}
                   />
                 </div>
                 <div class="w-36">
                   <Select
-                    placeholder="Фильтр"
+                    placeholder={t('Фильтр')}
                     size="sm"
                     bind:value={historyFilter}
                     options={[
-                      { value: "all", label: "Все" },
-                      { value: "summary", label: "С выжимкой" },
-                      { value: "transcript", label: "Оригинал" },
+                      { value: "all", label: t('Все') },
+                      { value: "summary", label: t('С выжимкой') },
+                      { value: "transcript", label: t('Оригинал') },
                     ]}
                   />
                 </div>
                 <div class="w-36">
                   <Select
-                    placeholder="Сортировка"
+                    placeholder={t('Сортировка')}
                     size="sm"
                     bind:value={historySort}
                     options={[
-                      { value: "newest", label: "Сначала новые" },
-                      { value: "oldest", label: "Сначала старые" },
-                      { value: "duration", label: "По длительности" },
-                      { value: "name", label: "По названию" },
+                      { value: "newest", label: t('Сначала новые') },
+                      { value: "oldest", label: t('Сначала старые') },
+                      { value: "duration", label: t('По длительности') },
+                      { value: "name", label: t('По названию') },
                     ]}
                   />
                 </div>
@@ -2189,27 +2195,27 @@
             {/if}
 
             {#if selectedFolder === "__trash__" && trashedSessions.length === 0}
-              <EmptyState title="Корзина пуста" description="Удалённые записи появятся здесь." />
+              <EmptyState title={t('Корзина пуста')} description={t('Удалённые записи появятся здесь.')} />
             {:else if activeSessions.length === 0 && selectedFolder !== "__trash__"}
               <EmptyState
-                title="Записей пока нет"
-                description="Здесь появятся обработанные встречи и расшифровки."
+                title={t('Записей пока нет')}
+                description={t('Здесь появятся обработанные встречи и расшифровки.')}
               >
-                <Button variant="primary" size="md" on:click={goHome}>Перейти к записи</Button>
+                <Button variant="primary" size="md" on:click={goHome}>{t('Перейти к записи')}</Button>
               </EmptyState>
             {:else if visibleSessions.length === 0}
-              <EmptyState title="Ничего не найдено" description="Попробуйте изменить запрос или фильтр." />
+              <EmptyState title={t('Ничего не найдено')} description={t('Попробуйте изменить запрос или фильтр.')} />
             {:else}
               <!-- svelte-ignore a11y-no-noninteractive-element-interactions -->
               <ul
                 bind:this={listEl}
-                aria-label="Обработанные записи"
+                aria-label={t('Обработанные записи')}
                 class="divide-y divide-line border-y border-line"
                 on:keydown={onHistoryKey}
               >
                 {#each visibleSessions as session (session.id)}
                   {@const hasSummary = Object.keys(session.summaries).length > 0}
-                  {@const dateLabel = new Date(session.createdAt).toLocaleString("ru-RU", {
+                  {@const dateLabel = new Date(session.createdAt).toLocaleString(localeCode(), {
                     dateStyle: "short",
                     timeStyle: "short",
                   })}
@@ -2226,7 +2232,7 @@
                     <ContextMenu
                       class="flex items-center justify-between gap-3"
                       items={rowMenuItems}
-                      label={`Действия с записью ${session.name}`}
+                      label={t('Действия с записью {name}', { name: session.name })}
                       on:select={(event) => onRowMenu(event, session)}
                     >
                     {#if editingId === session.id}
@@ -2244,19 +2250,19 @@
                                 renameSession(session.id, draftName);
                               }
                             }}
-                            placeholder="Название записи"
+                            placeholder={t('Название записи')}
                             on:keydown={(e) => onRenameKey(session.id, e)}
                           />
                         </div>
                         <IconButton
-                          label="Сохранить название"
+                          label={t('Сохранить название')}
                           size="sm"
                           on:click={() => renameSession(session.id, draftName)}
                         >
                           <Check class="h-4 w-4" />
                         </IconButton>
                         <IconButton
-                          label="Отмена"
+                          label={t('Отмена')}
                           size="sm"
                           on:click={() => (editingId = null)}
                         >
@@ -2284,7 +2290,7 @@
                           <span>{humanDuration(session.analysis.duration_sec)}</span>
                           <span class="text-line" aria-hidden="true">/</span>
                           <span class={hasSummary ? "font-medium text-accent-text" : "text-ink-faint"}>
-                            {hasSummary ? "С выжимкой" : "Оригинал"}
+                            {hasSummary ? t('С выжимкой') : t('Оригинал')}
                           </span>
                           {#if session.folder}
                             <span class="text-line" aria-hidden="true">/</span>
@@ -2299,18 +2305,18 @@
                         {#if selectedFolder === "__trash__"}
                           <Button variant="secondary" size="sm" on:click={() => restoreSession(session.id)}>
                             <RotateCcw class="mr-1 inline h-3.5 w-3.5" />
-                            Восстановить
+                            {t('Восстановить')}
                           </Button>
                           {#if confirmDeleteId === session.id}
                             <Button variant="danger" size="sm" on:click={() => deleteForever(session.id)}>
-                              Стереть
+                              {t('Стереть')}
                             </Button>
                             <Button variant="quiet" size="sm" on:click={() => (confirmDeleteId = null)}>
-                              Нет
+                              {t('Нет')}
                             </Button>
                           {:else}
                             <IconButton
-                              label={`Удалить навсегда ${session.name}`}
+                              label={t('Удалить навсегда {name}', { name: session.name })}
                               size="sm"
                               on:click={() => (confirmDeleteId = session.id)}
                             >
@@ -2321,11 +2327,11 @@
                           {#if folders.length > 0}
                             <div class="w-32">
                               <Select
-                                placeholder="Без папки"
+                                placeholder={t('Без папки')}
                                 size="sm"
                                 value={session.folder ?? ""}
                                 options={[
-                                  { value: "", label: "Без папки" },
+                                  { value: "", label: t('Без папки') },
                                   ...folders.map((f) => ({ value: f, label: f })),
                                 ]}
                                 on:change={(e) => setSessionFolder(session.id, e.detail.value)}
@@ -2333,14 +2339,14 @@
                             </div>
                           {/if}
                           <IconButton
-                            label={`Переименовать ${session.name}`}
+                            label={t('Переименовать {name}', { name: session.name })}
                             size="sm"
                             on:click={() => startRename(session.id, session.name)}
                           >
                             <Pencil class="h-3.5 w-3.5" />
                           </IconButton>
                           <IconButton
-                            label={`В корзину: ${session.name}`}
+                            label={t('В корзину: {name}', { name: session.name })}
                             size="sm"
                             on:click={() => removeSession(session.id)}
                           >
@@ -2377,12 +2383,12 @@
                   on:submit|preventDefault={() => current && renameSession(current.id, docRenameDraft)}
                 >
                   <div class="min-w-0 flex-1">
-                    <TextField bind:value={docRenameDraft} placeholder="Название встречи" />
+                    <TextField bind:value={docRenameDraft} placeholder={t('Название встречи')} />
                   </div>
-                  <IconButton label="Сохранить название" size="sm" type="submit">
+                  <IconButton label={t('Сохранить название')} size="sm" type="submit">
                     <Check class="h-4 w-4" />
                   </IconButton>
-                  <IconButton label="Отмена" size="sm" on:click={() => (docRenaming = false)}>
+                  <IconButton label={t('Отмена')} size="sm" on:click={() => (docRenaming = false)}>
                     <X class="h-4 w-4" />
                   </IconButton>
                 </form>
@@ -2393,12 +2399,12 @@
                   on:click={() => backToHistory()}
                 >
                   <ChevronLeft class="h-3.5 w-3.5" />
-                  История
+                  {t('История')}
                 </button>
                 <div class="flex items-start justify-between gap-3">
                   <h2 class="min-w-0 break-words text-xl font-bold tracking-tight text-ink">{current.name}</h2>
                   <IconButton
-                    label="Переименовать встречу"
+                    label={t('Переименовать встречу')}
                     size="sm"
                     on:click={() => {
                       if (!current) return;
@@ -2415,13 +2421,13 @@
                 <span class={activeSummary ? "font-semibold text-accent-text" : ""}>
                   {madeModes.length
                     ? activeSummary
-                      ? "С выжимкой"
-                      : "Выжимка в другом режиме"
-                    : "Оригинал встречи"}
+                      ? t('С выжимкой')
+                      : t('Выжимка в другом режиме')
+                    : t('Оригинал встречи')}
                 </span>
                 <span class="text-line" aria-hidden="true">/</span>
                 <time datetime={current.createdAt}>
-                  {new Date(current.createdAt).toLocaleString("ru-RU", {
+                  {new Date(current.createdAt).toLocaleString(localeCode(), {
                     dateStyle: "short",
                     timeStyle: "short",
                   })}
@@ -2431,26 +2437,25 @@
                 <span class="text-line" aria-hidden="true">/</span>
                 <span>
                   {currentAnalysis.entities.length}{" "}
-                  {pluralRu(
+                  {tn(
                     currentAnalysis.entities.length,
-                    "скрытое значение",
-                    "скрытых значения",
-                    "скрытых значений",
+                    ["скрытое значение", "скрытых значения", "скрытых значений"],
+                    ["masked value", "masked values"],
                   )}
                 </span>
                 {#if docSpeakers > 1}
                   <span class="text-line" aria-hidden="true">/</span>
-                  <span>{docSpeakers} {pluralRu(docSpeakers, "спикер", "спикера", "спикеров")}</span>
+                  <span>{docSpeakers} {tn(docSpeakers, ["спикер", "спикера", "спикеров"], ["speaker", "speakers"])}</span>
                 {/if}
               </p>
               {#if folders.length > 0}
                 <div class="no-print w-36">
                   <Select
-                    placeholder="Без папки"
+                    placeholder={t('Без папки')}
                     size="sm"
                     value={current.folder ?? ""}
                     options={[
-                      { value: "", label: "Без папки" },
+                      { value: "", label: t('Без папки') },
                       ...folders.map((f) => ({ value: f, label: f })),
                     ]}
                     on:change={(e) => current && setSessionFolder(current.id, e.detail.value)}
@@ -2501,7 +2506,7 @@
                       ),
                     )}
                 >
-                  Скачать .txt
+                  {t('Скачать .txt')}
                 </Button>
                 <Button
                   variant="secondary"
@@ -2517,14 +2522,14 @@
                       ),
                     )}
                 >
-                  Скачать .md
+                  {t('Скачать .md')}
                 </Button>
                 <Button variant="secondary" size="sm" on:click={() => window.print()}>
-                  Печать / PDF
+                  {t('Печать / PDF')}
                 </Button>
                 {#if s3State?.configured}
                   <Button variant="secondary" size="sm" disabled={s3Uploading} loading={s3Uploading} on:click={() => void pushToS3()}>
-                    В S3
+                    {t('В S3')}
                   </Button>
                 {/if}
               {/if}
@@ -2534,7 +2539,7 @@
                 on:click={() =>
                   (folded = anyFolded ? {} : { summary: true, transcript: true, masked: true })}
               >
-                {anyFolded ? "Развернуть всё" : "Свернуть всё"}
+                {anyFolded ? t('Развернуть всё') : t('Свернуть всё')}
               </Button>
             </div>
 
@@ -2548,7 +2553,7 @@
                     on:click={() => (folded = { ...folded, summary: !folded.summary })}
                   >
                     <ChevronDown class={`h-3.5 w-3.5 transition-transform ${folded.summary ? "-rotate-90" : ""}`} />
-                    Выжимка
+                    {t('Выжимка')}
                   </button>
                   {#if activeSummary && settings.policy?.allow_export !== false}
                     <Button
@@ -2556,7 +2561,7 @@
                       size="sm"
                       on:click={() => activeSummary && copyText("summary", activeSummary.reply_unmasked)}
                     >
-                      {copiedKey === "summary" ? "Скопировано" : "Скопировать"}
+                      {copiedKey === "summary" ? t('Скопировано') : t('Скопировать')}
                     </Button>
                   {/if}
                 </div>
@@ -2564,7 +2569,7 @@
                 {#if !folded.summary}
                   {#if settings.presets.length > 0}
                     <div class="no-print mb-4 flex flex-wrap items-center gap-2">
-                      <span class="text-xs text-ink-soft">Режимы:</span>
+                      <span class="text-xs text-ink-soft">{t('Режимы:')}</span>
                       {#each settings.presets as item (item.key)}
                         <FilterChip
                           active={item.key === shown}
@@ -2586,7 +2591,7 @@
                   {#if activeSummary}
                     {#if activeSummary.warnings?.length}
                       <div class="mb-4">
-                        <Notice tone="warning" title="Проверьте метки">
+                        <Notice tone="warning" title={t('Проверьте метки')}>
                           {#each activeSummary.warnings as w (w)}
                             <p class="text-xs">{w}</p>
                           {/each}
@@ -2597,7 +2602,7 @@
                     <div class="no-print mt-4 flex flex-wrap items-center gap-4 border-t border-line pt-3">
                       <Button variant="text" size="sm" on:click={() => (redoOpen = !redoOpen)}>
                         <RefreshCw class="mr-1.5 inline h-3.5 w-3.5" />
-                        Изменить выжимку
+                        {t('Изменить выжимку')}
                       </Button>
                       <span class="text-xs text-ink-faint">
                         {formatActualCost(activeSummary.cost, activeSummary.tokens_in, activeSummary.tokens_out)}
@@ -2638,7 +2643,7 @@
                   <ChevronDown
                     class={`h-3.5 w-3.5 transition-transform ${folded.transcript && !docQuery.trim() ? "-rotate-90" : ""}`}
                   />
-                  Оригинал встречи
+                  {t('Оригинал встречи')}
                 </button>
                 {#if settings.policy?.allow_export !== false}
                   <Button
@@ -2646,7 +2651,7 @@
                     size="sm"
                     on:click={() => currentAnalysis && copyText("transcript", transcriptText(currentAnalysis))}
                   >
-                    {copiedKey === "transcript" ? "Скопировано" : "Скопировать"}
+                    {copiedKey === "transcript" ? t('Скопировано') : t('Скопировать')}
                   </Button>
                 {/if}
               </div>
@@ -2671,7 +2676,7 @@
               <Separator />
               <Section spacing="sm">
                 <h3 class="mb-3 text-xs font-semibold uppercase tracking-wider text-ink-faint">
-                  Пометки со звонка
+                  {t('Пометки со звонка')}
                 </h3>
                 <ul class="space-y-2">
                   {#each current.notes as note, idx (idx)}
@@ -2679,7 +2684,7 @@
                       {#if hasAudio}
                         <button
                           type="button"
-                          title="Перемотать к пометке"
+                          title={t('Перемотать к пометке')}
                           class="w-12 shrink-0 text-left tabular-nums text-xs text-ink-faint hover:text-accent-text hover:underline"
                           on:click={() => seekTo(note.timeSec)}
                         >
@@ -2706,7 +2711,7 @@
                     on:click={() => (folded = { ...folded, summary: !folded.summary })}
                   >
                     <ChevronDown class={`h-3.5 w-3.5 transition-transform ${folded.summary ? "-rotate-90" : ""}`} />
-                    Выжимка (необязательно)
+                    {t('Выжимка (необязательно)')}
                   </button>
                 </div>
 
@@ -2714,7 +2719,7 @@
                   {#if settings.has_key}
                     {#if settings.presets.length > 0}
                       <div class="mb-4 flex flex-wrap items-center gap-2">
-                        <span class="text-xs text-ink-soft">Режимы:</span>
+                        <span class="text-xs text-ink-soft">{t('Режимы:')}</span>
                         {#each settings.presets as item (item.key)}
                           <FilterChip
                             active={item.key === preset}
@@ -2735,7 +2740,7 @@
                         {estimate}
                         busy={busy === "summarising"}
                         canRun={canResummarise}
-                        closeLabel="Оставить только оригинал"
+                        closeLabel={t('Оставить только оригинал')}
                         onPreset={(p) => (preset = p)}
                         onRun={async () => {
                           if (current && (await runSummary(current))) redoOpen = false;
@@ -2746,20 +2751,20 @@
                     {:else}
                       <div class="flex flex-wrap items-center justify-between gap-3">
                         <p class="text-sm text-ink-soft">
-                          При желании можно сделать краткую выжимку по расшифровке.
+                          {t('При желании можно сделать краткую выжимку по расшифровке.')}
                         </p>
                         <Button variant="primary" size="md" on:click={() => (redoOpen = true)}>
-                          Составить выжимку
+                          {t('Составить выжимку')}
                         </Button>
                       </div>
                     {/if}
                   {:else}
                     <div class="flex flex-wrap items-center justify-between gap-3">
                       <p class="text-sm text-ink-soft">
-                        Модель не подключена — выжимку можно добавить позже, указав ключ в настройках.
+                        {t('Модель не подключена — выжимку можно добавить позже, указав ключ в настройках.')}
                       </p>
                       <Button variant="secondary" size="sm" on:click={openSettings}>
-                        Настроить модель
+                        {t('Настроить модель')}
                       </Button>
                     </div>
                   {/if}
@@ -2778,7 +2783,11 @@
                     on:click={() => (folded = { ...folded, masked: !folded.masked })}
                 >
                   <ChevronDown class={`h-3.5 w-3.5 transition-transform ${folded.masked ? "-rotate-90" : ""}`} />
-                  {settings.has_key ? "Что уходит в модель" : "Обезличенный текст"} ({docTokens} {pluralRu(docTokens, "подстановка", "подстановки", "подстановок")})
+                  {t('{title} ({count} {placeholders})', {
+                    title: settings.has_key ? t('Что уходит в модель') : t('Обезличенный текст'),
+                    count: docTokens,
+                    placeholders: tn(docTokens, ["подстановка", "подстановки", "подстановок"], ["substitution", "substitutions"]),
+                  })}
                 </button>
               </div>
               {#if !folded.masked}
@@ -2810,26 +2819,25 @@
   <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
     <Card padding="lg" class="w-full max-w-lg space-y-4">
       <div class="space-y-1">
-        <h2 class="text-lg font-bold text-ink">Движок обработки остановился</h2>
+        <h2 class="text-lg font-bold text-ink">{t('Движок обработки остановился')}</h2>
         <p class="text-sm text-ink-soft">
           {engineDown.message}
         </p>
         <p class="text-sm text-ink-soft">
-          Записи и расшифровки на диске целы. Перезапуск поднимает обработку снова — на том же
-          месте, с теми же настройками.
+          {t('Записи и расшифровки на диске целы. Перезапуск поднимает обработку снова — на том же месте, с теми же настройками.')}
         </p>
       </div>
       {#if engineDown.detail}
         <details class="rounded-md border border-line bg-canvas px-3 py-2">
           <summary class="cursor-pointer text-xs font-semibold uppercase tracking-wider text-ink-faint">
-            Что сказал движок
+            {t('Что сказал движок')}
           </summary>
           <pre class="mt-2 max-h-40 overflow-auto whitespace-pre-wrap text-[11px] leading-relaxed text-ink-soft">{engineDown.detail}</pre>
         </details>
       {/if}
       <div class="flex flex-wrap justify-end gap-2">
         <Button variant="secondary" size="md" on:click={() => (engineDown = null)}>
-          Позже
+          {t('Позже')}
         </Button>
         <Button
           variant="primary"
@@ -2838,7 +2846,7 @@
           disabled={engineRestarting}
           on:click={restartEngine}
         >
-          {engineRestarting ? "Перезапускаем…" : "Перезапустить"}
+          {engineRestarting ? t('Перезапускаем…') : t('Перезапустить')}
         </Button>
       </div>
     </Card>

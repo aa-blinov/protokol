@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../i18n";
   import { Badge, Button, Modal } from "@monos/ui";
   import type { LocalModel } from "../../api";
 
@@ -31,17 +32,17 @@
 
   function formatSize(bytes: number): string {
     const mb = bytes / (1024 * 1024);
-    if (mb >= 1024) return `${(mb / 1024).toFixed(2)} ГБ`;
-    return `${Math.max(1, Math.round(mb))} МБ`;
+    if (mb >= 1024) return `${(mb / 1024).toFixed(2)} ${t('ГБ')}`;
+    return `${Math.max(1, Math.round(mb))} ${t('МБ')}`;
   }
 </script>
 
 <Modal
   bind:open
-  title="Модель распознавания речи"
-  description="Выберите подходящую модель: все они работают локально на вашем устройстве."
+  title={t('Модель распознавания речи')}
+  description={t('Выберите подходящую модель: все они работают локально на вашем устройстве.')}
   size="lg"
-  closeLabel="Закрыть"
+  closeLabel={t('Закрыть')}
 >
   <ul class="divide-y divide-line">
     {#each models as option (option.id)}
@@ -62,14 +63,12 @@
               <div class="flex flex-wrap items-center gap-2">
                 <span class="text-sm font-semibold text-ink">{option.title}</span>
                 {#if option.digits_safe === false}
-                  <Badge tone="warning">числа словами</Badge>
+                  <Badge tone="warning">{t('числа словами')}</Badge>
                 {/if}
               </div>
               {#if option.digits_safe === false}
                 <p class="mt-1 text-xs text-warning-text">
-                  Эта модель пишет числа словами. Телефоны, счета и паспорта в расшифровке
-                  перестанут распознаваться как числа, и часть личных данных уйдёт провайдеру
-                  открытой.{#if confirming === option.id} Нажмите ещё раз, если это приемлемо.{/if}
+                  {t('Эта модель пишет числа словами. Телефоны, счета и паспорта в расшифровке перестанут распознаваться как числа, и часть личных данных уйдёт провайдеру открытой.')}{#if confirming === option.id} {t('Нажмите ещё раз, если это приемлемо.')}{/if}
                 </p>
               {/if}
               {#if option.description}
@@ -78,7 +77,7 @@
             </div>
             <div class="flex shrink-0 items-center gap-2 pt-0.5">
               {#if option.installed}
-                <Badge tone="success">Готово</Badge>
+                <Badge tone="success">{t('Готово')}</Badge>
               {:else}
                 <span class="text-xs tabular-nums text-ink-soft">
                   {formatSize(option.missing || option.size)}
@@ -91,10 +90,10 @@
             <div class="flex flex-wrap items-center gap-2">
               <span class="text-sm font-semibold text-ink">{option.title}</span>
               {#if isSelected}
-                <Badge tone="success">Активна</Badge>
+                <Badge tone="success">{t('Активна')}</Badge>
               {/if}
               {#if option.digits_safe === false}
-                <Badge tone="warning">числа словами</Badge>
+                <Badge tone="warning">{t('числа словами')}</Badge>
               {/if}
             </div>
             <p class="mt-0.5 text-xs text-ink-soft">
@@ -104,14 +103,14 @@
           <div class="flex shrink-0 items-center gap-2">
             {#if !option.installed && allowed}
               <Button variant="primary" size="sm" disabled={busy} on:click={() => onDownload(option.id)}>
-                Скачать
+                {t('Скачать')}
               </Button>
             {:else if option.installed && !isSelected}
               <Button variant="secondary" size="sm" disabled={busy} on:click={() => pick(option.id, option.digits_safe)}>
-                {confirming === option.id ? "Всё равно выбрать" : "Выбрать"}
+                {confirming === option.id ? t('Всё равно выбрать') : t('Выбрать')}
               </Button>
               <Button variant="danger" size="sm" disabled={busy} on:click={() => onDelete(option.id)}>
-                Удалить
+                {t('Удалить')}
               </Button>
             {/if}
           </div>
@@ -121,6 +120,6 @@
   </ul>
 
   <div slot="footer" class="flex justify-end">
-    <Button variant="secondary" size="sm" on:click={() => (open = false)}>Готово</Button>
+    <Button variant="secondary" size="sm" on:click={() => (open = false)}>{t('Готово')}</Button>
   </div>
 </Modal>

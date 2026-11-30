@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../i18n";
   import { Mic, Square, X } from "lucide-svelte";
   import { onDestroy, onMount } from "svelte";
   import { dictateAudio, getSettings } from "../../api";
@@ -150,7 +151,7 @@
       rec.start(200);
       phase = "recording";
       starting = false;
-      statusText = "Идёт диктовка…";
+      statusText = t('Идёт диктовка…');
       playCue("start");
       window.protokolDesktop?.setDictationState?.(true);
       if (stopRequested) {
@@ -163,7 +164,7 @@
         // The limit ends the dictation the same way the key would, so the text
         // already spoken is still transcribed instead of being thrown away.
         if (maxSeconds > 0 && seconds >= maxSeconds) {
-          statusText = "Предел длительности — останавливаем";
+          statusText = t('Предел длительности — останавливаем');
           stopRecording();
         }
       }, 1000);
@@ -215,7 +216,7 @@
       starting = false;
       releaseMic();
       phase = "error";
-      statusText = e instanceof Error ? e.message : "Нет доступа к микрофону";
+      statusText = e instanceof Error ? e.message : t('Нет доступа к микрофону');
       window.protokolDesktop?.setDictationState?.(false);
       scheduleHide(2800);
     }
@@ -227,7 +228,7 @@
     if (recorder && recorder.state !== "inactive") {
       playCue("stop");
       phase = "transcribing";
-      statusText = "Расшифровка…";
+      statusText = t('Расшифровка…');
       recorder.stop();
     }
   }
@@ -260,17 +261,17 @@
       const text = (res.text || "").trim();
       if (!text) {
         phase = "done";
-        statusText = "Речь не распознана";
+        statusText = t('Речь не распознана');
         scheduleHide(1800);
         return;
       }
       const delivery = await window.protokolDesktop?.deliverDictation?.(text);
       phase = "done";
-      statusText = delivery?.pasted ? "Вставлено" : "Скопировано в буфер";
+      statusText = delivery?.pasted ? t('Вставлено') : t('Скопировано в буфер');
       scheduleHide(2000);
     } catch (e) {
       phase = "error";
-      statusText = e instanceof Error ? e.message : "Ошибка распознавания";
+      statusText = e instanceof Error ? e.message : t('Ошибка распознавания');
       scheduleHide(2800);
     }
   }
@@ -370,7 +371,7 @@
 
     <div class="min-w-0">
       <div class="flex items-center gap-2 text-xs font-semibold">
-        <span>{statusText || "Протокол"}</span>
+        <span>{statusText || t('Протокол')}</span>
         {#if phase === "recording"}
           <span class="tabular-nums text-ink-soft">{fmt(seconds)}</span>
         {/if}
@@ -381,7 +382,7 @@
       <button
         type="button"
         class="rounded-full bg-surface-2 p-1.5 text-ink hover:bg-line"
-        title="Остановить и вставить"
+        title={t('Остановить и вставить')}
         on:click={stopRecording}
       >
         <Square class="h-3 w-3 fill-current" />
@@ -389,7 +390,7 @@
       <button
         type="button"
         class="rounded-full p-1 text-ink-faint hover:bg-surface-2 hover:text-ink"
-        title="Отменить"
+        title={t('Отменить')}
         on:click={cancelRecording}
       >
         <X class="h-3.5 w-3.5" />

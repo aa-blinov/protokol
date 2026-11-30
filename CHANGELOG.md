@@ -11,6 +11,46 @@ All notable changes to protokol. Versions are ordered newest first.
   works on the code next.
 -->
 
+## [1.1.0] - 2026-11-30
+
+### Added
+
+- **The interface speaks English as well as Russian.** The language follows the system
+  and can be pinned in Settings, next to the theme; the choice is saved at once and
+  reloads the window, because the language is read before the first frame. The Russian
+  string is the key and `web/src/lib/i18n/en.ts` is the map beside it, so a line nobody
+  has translated shows Russian instead of a blank, and a new language is one more map.
+- **The sidecar speaks the same language as the window.** The error text, the problem
+  hints, the model titles, the sound-set names and the summary-mode labels are written by
+  the API, so it is the API that translates them (`api/messages.py`, `api/messages_en.py`).
+  The window names its language in `X-UI-Language`: `system` is `navigator.language`'s
+  answer to give, and a sidecar guessing from the machine's locale would answer a Russian
+  window in English.
+- **The exported files follow the interface.** `.txt` and `.md` carry their headings, the
+  speaker labels and the dates in the language on screen, and the dates are formatted for
+  it: `en-GB`, because `en-US` reads the third of April as the fourth of March.
+- **Every screenshot on the site opens whole.** The app is dense, and a card 360 px wide
+  hides the turn labels the caption talks about; a click opens the picture over the page,
+  Escape or the ground closes it, and the link is the file itself when the script does not
+  run. The pictures themselves are now taken from the English interface
+  (`SHOTS_LANGUAGE=en npm run shots`), since the page is in English.
+
+### Fixed
+
+- **`/` stopped reaching the search field.** The shortcut found the field by its
+  `aria-label`, which is a translated string now; the selector is built from the
+  dictionary.
+- **A renamed speaker kept the words of the interface, not of the API.** The identity a
+  rename compares against stays as the API wrote it; only what reaches the screen is
+  translated.
+- **Numbers, durations and the cost estimate were Russian in an English window.**
+  `format.ts` groups digits, pluralises and names the units for the language on screen.
+
+### Changed
+
+- The prompts sent to the model stay Russian: they read Russian transcripts, and the
+  safety prefix is not editable.
+
 ## [1.0.1] - 2026-11-30
 
 ### Fixed

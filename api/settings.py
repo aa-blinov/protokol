@@ -265,6 +265,12 @@ DICTATION_QUIET_HOURS_END_ENV = "DICTATION_QUIET_HOURS_END"
 DICTATION_PASTE_DELAY_MS_ENV = "DICTATION_PASTE_DELAY_MS"
 START_AT_LOGIN_ENV = "START_AT_LOGIN"
 TEXT_SCALE_ENV = "UI_TEXT_SCALE"
+UI_LANGUAGE_ENV = "UI_LANGUAGE"
+
+#: `system` follows the machine, the other two pin it. The interface has two
+#: languages; anything else stored in the file is read as `system` rather than
+#: leaving the app in a language nobody chose.
+UI_LANGUAGES = ("system", "ru", "en")
 DICTATION_MAX_SECONDS_ENV = "DICTATION_MAX_SECONDS"
 
 #: The interface scale. 1.0 is the design baseline: below it the small labels
@@ -343,6 +349,17 @@ def current_dictation_sound() -> str:
 def save_dictation_sound(sound: str) -> None:
     clean = sound if sound in SOUND_VALUES else "warm"
     _save_env_value(DICTATION_SOUND_ENV, clean)
+
+
+def current_ui_language() -> str:
+    """Which language the interface speaks: `system`, `ru` or `en`."""
+    raw = (os.getenv(UI_LANGUAGE_ENV, "system") or "system").strip().lower()
+    return raw if raw in UI_LANGUAGES else "system"
+
+
+def save_ui_language(value: str) -> None:
+    clean = (value or "system").strip().lower()
+    _save_env_value(UI_LANGUAGE_ENV, clean if clean in UI_LANGUAGES else "system")
 
 
 def current_text_scale() -> float:

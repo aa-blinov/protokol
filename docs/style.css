@@ -696,3 +696,76 @@ table,
 .num {
   font-variant-numeric: tabular-nums;
 }
+
+/* -- a screenshot, opened whole ------------------------------------------ */
+
+/* The app is dense: a card 360 px wide cannot show the turn labels or the
+   token in the text that the caption is talking about. Every screenshot is a
+   link to itself, and the script turns that link into a full-screen view. */
+.shot-open {
+  display: block;
+  cursor: zoom-in;
+}
+
+.shot-open:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+/* The page behind the picture neither scrolls nor competes with it. */
+html.is-zoomed,
+html.is-zoomed body {
+  overflow: hidden;
+}
+
+/* The whole picture, on the page's own ground, with the caption under it. */
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap-sm);
+  padding: var(--gap-lg);
+  background: var(--bg);
+}
+
+.lightbox[hidden] {
+  display: none;
+}
+
+.lightbox img {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: calc(100vh - 160px);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.lightbox p {
+  max-width: 70ch;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+.lightbox .lightbox-close {
+  position: absolute;
+  top: var(--gap-md);
+  right: var(--gap-md);
+}
+
+@media (max-width: 620px) {
+  .lightbox {
+    padding: var(--gap-sm);
+  }
+
+  .lightbox img {
+    max-height: calc(100vh - 120px);
+  }
+}
