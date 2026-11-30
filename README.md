@@ -6,13 +6,18 @@ Transcribe a meeting recording on your own machine, mask the personal data in th
 
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
+**Download:** the macOS build is on the [releases page](https://github.com/aa-blinov/protokol/releases/latest) — `protokol-<version>-arm64.dmg`. The app runs without a licence for 14 days from the first launch.
+
 Product documentation: [docs/PRODUCT.md](docs/PRODUCT.md). For administrators: [docs/ADMIN.md](docs/ADMIN.md). Issuing licences: [docs/LICENSING.md](docs/LICENSING.md).
 
 ---
 
 ## Quick start
 
-The desktop app carries the models inside the bundle, so nothing is downloaded at run time.
+The DMG carries the interface and the sidecar; the models are downloaded on the first
+launch from sources pinned by commit, 696 MiB once, into the app's own folder — every file
+checked against its size and its SHA-256 before it is used. A build from source can fetch
+them before the first run instead:
 
 ```bash
 ./download_models.sh      # the ONNX models, about 0.7 GB, once
@@ -22,7 +27,7 @@ The desktop app carries the models inside the bundle, so nothing is downloaded a
 
 | Platform | Command | Artefact |
 | --- | --- | --- |
-| macOS 13 or newer, Apple Silicon | `./desktop/build.sh --mac` | `.dmg` and `.zip`, arm64 |
+| macOS 13 or newer, Apple Silicon | `./desktop/build.sh --mac` | `protokol-<version>-arm64.dmg` and `.zip` |
 | Linux | `./desktop/build.sh --linux` | `AppImage` and `.deb` |
 
 Nothing is cross-compiled. A macOS bundle is built on a Mac and the Linux targets on Linux, because PyInstaller and `onnxruntime` produce a binary only for the machine that builds them.
@@ -40,16 +45,30 @@ The app runs without a licence for 14 days from the first launch. After that it 
 
 ## What it does
 
-- **Transcribe on the CPU, locally.** The audio is decoded in process and recognised by GigaAM v3 (ONNX, int8). There is no limit on the length of a recording: a 75-minute file, 137 MB, was recognised in 1 minute 25 seconds.
+- **Transcribe on the CPU, locally.** The audio is decoded in process and recognised by GigaAM v3 (ONNX, int8). There is no limit on the length of a recording: a 75-minute file, 137 MB, was recognised in 1 minute 25 seconds. Nineteen speech models can be swapped in from the on-device catalogue — GigaAM, Whisper, NeMo, Vosk — and a model that writes dictated digits as words is marked as such, because a spoken phone number would then reach the provider unmasked.
 - **Mask personal data before anything is sent.** Names, phones, passports, tax and insurance numbers, cards, addresses and access tokens become tokens such as `[PERSON_1]` and `[PHONE_1]`.
 - **Split a recording by speaker.** Turns carry a speaker label and a timecode. The labels are relative: the app never tells you who spoke.
 - **Read what the model will get, and what it costs.** The whole masked text and a cost estimate are on screen before the request, and a transcript with no summary is a legitimate outcome.
-- **Summarise in three modes, or with your own requirements.** Decisions and tasks, a short retelling, agreements between the parties. The requirements field is added to the mode, and personal data named there is masked as well.
+- **Summarise in six built-in modes, in a mode of your own, or with your own requirements.** Decisions and tasks, a short retelling, agreements, a formal protocol, a follow-up letter, an interview breakdown. Your own mode is a name and a description of what to pull out; «Показать, что уйдёт» shows every word that will be sent, the uneditable safety rules included. Personal data named in a requirement is masked as well, and a requirement that names data this recording does not hold is refused instead of guessed at.
 - **Run the summary again without listening again.** A second mode costs one model call and no transcription: 0.025 s against 1.29 s on the same file.
-- **Keep a history on this machine.** Up to 50 recordings in a file next to the settings, with search by name, rename and delete.
-- **Export the result.** Copy the transcript or the reply, download a `.txt`, or print to PDF.
+- **Correct the transcript.** Recognition gets names and numbers wrong; every turn has «править», and the corrected text is masked again by the same rules, so a name typed by hand still reaches the provider as a token. A summary made earlier is never rewritten behind your back.
+- **Keep a history on this machine.** Up to 50 recordings in a file next to the settings, with search by name, rename, delete, and a whole-archive export as one `.md` or `.json`.
+- **Queue several files.** Drop them all; they wait their turn and are processed one at a time, with a progress line and a cancel.
+- **Dictate into any application.** Hold a hotkey, speak, let go: the text is pasted at the cursor. Seven sound sets or your own WAV for the start and stop cues, quiet hours when they stay silent, a chosen microphone, and a limit — five minutes by default, because a key held under a palm records the room. If another application owns the hotkey, the dictation screen says so instead of showing a key that does nothing.
+- **Ask across meetings.** «Спросить» answers over the whole history with numbered sources; the context is masked like everything else.
+- **Run a model on this machine.** Ollama, LM Studio and llama.cpp are found on their usual ports, and a built-in `llama-server` can be started from Settings with a downloaded GGUF. No key, and nothing leaves the computer.
+- **Connect an agent.** The bundle carries an MCP server (`protokol-api --mcp`): read-only tools over the same history, for Claude Desktop, Cursor and the like.
+- **Calendar and upcoming calls.** An `.ics` feed puts the next meetings on the home screen and suggests attendee names.
+- **Record the meeting.** The microphone and the system audio are captured together, so a
+  call is recorded without a bot joining it; a call detected starting or ending offers to
+  begin or stop. Captions appear while it runs, split into sentences, and the recording is
+  analysed when it stops.
+- **Export the result.** Copy the transcript or the reply, download `.txt` or `.md`, or print to PDF.
 - **Search inside a transcript.** Matches are highlighted and Enter steps through them.
-- **Light and dark themes.**
+- **Light and dark themes, and an interface scale** from 85% to 175% for a display further away.
+- **Diagnostics that name the cause.** «Показать проблемы» lists what failed, in which stage, and what to do about it; «Скопировать отчёт» gives support a text with keys and URLs redacted. A raw log tail is deliberately not shown.
+- **The window survives the engine.** If the sidecar stops, the history and the open transcript stay on screen with a restart button.
+- **An update checker** that reads this repository's releases.
 
 ## Screenshots
 
@@ -80,7 +99,7 @@ recording -> decode -> transcript -> speakers -> mask -> provider -> restore
 
 The desktop app is one process tree. An Electron window loads a page from a Python sidecar that listens on `127.0.0.1`; the sidecar serves the built web interface and the API from the same origin, so there is no proxy and no CORS. Under Docker the same sidecar sits behind nginx, with the interface in a container of its own.
 
-The recording is decoded to 16 kHz mono by PyAV, whose wheel carries the FFmpeg libraries, so the app needs no `ffmpeg` on the machine. GigaAM v3 recognises the speech in chunks of at most 20 seconds, each cut at the quietest frame near the limit so a cut rarely lands inside a word. Speaker turns come from pyannote segmentation plus a CAM++ voice embedding, grouped by cosine clustering. Both diarization models are optional: without them the app still transcribes, it just cannot name the turns.
+The recording is decoded to 16 kHz mono by PyAV, whose wheel carries the FFmpeg libraries, so the app needs no `ffmpeg` on the machine. GigaAM v3 recognises the speech in chunks of at most 20 seconds, each cut at the quietest frame near the limit so a cut rarely lands inside a word. Speaker turns come from pyannote segmentation plus a CAM++ voice embedding, grouped by cosine clustering. Both diarization models are optional: without them the app still transcribes, it just cannot name the turns. The recognising model itself can be swapped from the catalogue, in which case the chosen one is loaded and chunked the same way; the default stays GigaAM v3 because its `e2e` head writes a dictated number as digits, which is what makes the masking rules able to see it.
 
 Masking has two layers. A ruBERT PII model finds the entities that depend on meaning, in windows of 512 tokens that overlap by 128, with a confidence threshold of 0.3. A rule layer covers the identifiers whose format can be checked mechanically: the tax id, the social insurance number, a card number by the Luhn algorithm, the passport, the phone, the insurance policy number, one-time codes and access tokens. The rule layer only fills the gaps the model left, because a rule that argues with the model costs accuracy on the cases the model already gets right.
 
@@ -92,7 +111,7 @@ The pipeline is split in two on purpose. Transcription takes about 30 s for a 20
 
 ## Configuration
 
-Everything the app needs at run time lives in one file next to the settings, `.env` by default, or the file the desktop shell points at with `STTSHKA_ENV_FILE`. The settings panel in the interface writes the same file, so a key typed there works on the next request without a restart.
+Everything the app needs at run time lives in one file next to the settings, `.env` by default, or the file `PROTOKOL_ENV_FILE` points at (`STTSHKA_ENV_FILE` is still read as the old name). The settings panel in the interface writes the same file, so a key typed there works on the next request without a restart.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
@@ -112,6 +131,11 @@ Everything the app needs at run time lives in one file next to the settings, `.e
 | `RETENTION_DAYS` | `0` | How many days of history to keep. `0` keeps everything. |
 | `PROTOKOL_POLICY_FILE` | `/Library/Application Support/Protokol/policy.json` | The organisation's policy file. |
 | `HOST`, `PORT` | `127.0.0.1`, `8000` | The address the sidecar listens on. |
+| `PROTOKOL_API_TOKEN` | none | When set, every `/api` call must carry it in `X-Protokol-Token`. The desktop shell generates one per launch and hands it to the window. |
+| `PROTOKOL_NICE` | `0` | `1` runs the sidecar at a lower priority, so the window keeps its turn while a long file pins a core. The shell sets it. |
+| `UI_TEXT_SCALE` | `1` | The interface scale, 0.85 to 1.75. Written by the settings panel. |
+| `DICTATION_HOTKEY` | `RightCmd` | The dictation key. |
+| `DICTATION_MAX_SECONDS` | `300` | A dictation stops itself after this long. `0` is no limit. |
 
 An administrator can fix the rules of the machine with one JSON file, read at start and applied after a restart. A key that is left out is not enforced, and a bad value is reported in the interface and skipped rather than stopping the app.
 
@@ -133,10 +157,11 @@ The example file is [docs/policy.example.json](docs/policy.example.json), and th
 cd api && python3.12 -m venv .venv         # not bare python3: on macOS that is Xcode's 3.9 or 3.10
 .venv/bin/pip install -r requirements.txt
 .venv/bin/pip install pytest               # for the tests; requirements.txt does not carry it
-.venv/bin/python -m pytest tests -q        # 491 tests
+.venv/bin/python -m pytest tests -q        # 559 tests, no network and no model files
 cd ../web && npm install && npm run dev    # the interface on :3000, /api is proxied
 cd ../web && npm run build                 # the interface the desktop app ships
 cd ../desktop && STTSHKA_PYTHON=python3 npx electron .
+./desktop/build.sh && ./desktop/verify.sh  # the bundle, then the check that runs on it
 ```
 
 Python 3.11 or newer, Node 18 or newer. The browser checks need Google Chrome and a recording:
@@ -165,7 +190,14 @@ api/.venv/bin/python benchmarks/run_pii_bench_ru.py <folder with the parquet fil
 | `api/settings.py` | The key, the model and the address. |
 | `api/policy.py` | The organisation's policy file. |
 | `api/licensing.py`, `api/ed25519.py` | The trial and the licence signature. |
-| `api/analysis_cache.py` | The eight cached analyses. |
+| `api/analysis_cache.py` | The eight cached analyses and the digest that keys them. |
+| `api/diagnostics.py` | Problems with a stage and a hint, the redacted log file, the report, the machine figures. |
+| `api/presets.py` | The person's own summary modes, in `presets.json` beside the settings. |
+| `api/dialogue.py` | Speaker turns joined into the labelled transcript the model reads. |
+| `api/model_store.py` | The on-device models: pinned sources, the verified download, delete. |
+| `api/ask.py`, `api/mcp_server.py` | Questions across the history, and the MCP server over the same data. |
+| `api/local_llm_runner.py` | The built-in `llama-server`: detect, download a GGUF, start and stop. |
+| `api/sounds.py`, `api/s3_store.py` | The dictation cues, and the optional S3 copy. |
 | `api/storage.py` | The files written 0600, and the FileVault check. |
 | `desktop/main.js` | The shell: a free port, the sidecar, the window. |
 | `desktop/build.sh`, `desktop/verify.sh` | The bundle for this platform, and its check. |
