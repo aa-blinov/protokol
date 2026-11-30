@@ -208,12 +208,26 @@
 
   // The service the stored address belongs to, so a Mac already set up opens on its
   // own name instead of «Другой адрес».
+  function SERVICE_BY_KEY(key: string): SttService {
+    return STT_SERVICES.find((service) => service.key === key) ?? STT_SERVICES[0];
+  }
+
   function serviceOf(url: string): SttService | null {
     const trimmed = url.trim().replace(/\/$/, "");
     return STT_SERVICES.find((service) => service.url === trimmed) ?? null;
   }
 
   let sttService = serviceOf(sttUrl)?.key ?? "other";
+
+  // Nothing stored yet: the section opens on OpenAI with its address in the fields.
+  // A select that says «Другой адрес» beside an OpenAI placeholder contradicts
+  // itself, and an empty address cannot be saved.
+  if (!sttUrl.trim() && !sttModel.trim()) {
+    sttService = "openai";
+    sttProvider = SERVICE_BY_KEY("openai").provider;
+    sttUrl = SERVICE_BY_KEY("openai").url;
+    sttModel = SERVICE_BY_KEY("openai").model;
+  }
 
   function onServiceChange(event: CustomEvent<{ value: string }>) {
     chooseService(event.detail.value);
