@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t } from "../i18n";
   import { Button, Card, Checkbox, Progress, Select, TextField } from "@monos/ui";
-  import { BookmarkPlus, Mic, Pause, Play, Square, X } from "lucide-svelte";
+  import { BookmarkPlus, Mic, Pause, Play, Square, X } from "@lucide/svelte";
   import { onDestroy, onMount, afterUpdate } from "svelte";
   import type { MeetingNote } from "../../api";
   import { captionLines } from "../format";
@@ -106,9 +106,9 @@
         <span
           aria-hidden="true"
           class={`inline-block h-3 w-3 rounded-full ${paused ? "bg-ink-muted" : "animate-pulse bg-danger"}`}
-        />
+        ></span>
         <div>
-          <div class="text-xs uppercase tracking-wider text-ink-faint">
+          <div class="text-xs font-medium text-ink-soft">
             {paused ? t('Запись на паузе') : t('Идёт запись встречи')}
           </div>
           <div class="text-2xl font-bold tabular-nums leading-tight text-ink">
@@ -203,7 +203,8 @@
         <div class="flex items-center justify-between gap-2">
           <button
             type="button"
-            class="text-xs font-semibold uppercase tracking-wider text-ink-faint hover:text-ink"
+            class="inline-flex min-h-7 items-center text-xs font-semibold text-ink-soft hover:text-ink"
+            aria-expanded={liveOpen}
             on:click={() => (liveOpen = !liveOpen)}
           >
             {liveOpen ? "▾" : "▸"} {t('Живая расшифровка ({count})', { count: liveTurns.length })}
@@ -234,10 +235,11 @@
 {:else}
   <div class="flex flex-col gap-4">
     <div class="flex flex-col gap-2.5 text-xs text-ink-soft">
-      <label for="rec-mic" class="flex cursor-pointer items-center gap-2">
-        <Checkbox id="rec-mic" bind:checked={mic} {disabled} ariaLabel={t('Микрофон (ваш голос)')} />
-        <span>{t('Микрофон (ваш голос)')}</span>
-      </label>
+      <!-- The kit's Checkbox is its own label: wrapping it in another <label> nested
+           two labels around one input, which some readers announced twice. -->
+      <Checkbox id="rec-mic" bind:checked={mic} {disabled}>
+        <span class="text-xs text-ink-soft">{t('Микрофон (ваш голос)')}</span>
+      </Checkbox>
       {#if mic}
         <div class="pl-6 space-y-2">
           <Select
@@ -249,33 +251,20 @@
           />
           {#if speakersReady}
             {#if system}
-              <label for="rec-diarize-mic" class="flex cursor-pointer items-center gap-2 text-ink-soft">
-                <Checkbox
-                  id="rec-diarize-mic"
-                  bind:checked={diarizeMic}
-                  {disabled}
-                  ariaLabel={t('Несколько человек у микрофона')}
-                />
-                <span>{t('Несколько человек у микрофона')}</span>
-              </label>
+              <Checkbox id="rec-diarize-mic" bind:checked={diarizeMic} {disabled}>
+                <span class="text-xs text-ink-soft">{t('Несколько человек у микрофона')}</span>
+              </Checkbox>
             {:else}
-              <label for="rec-diarize-local" class="flex cursor-pointer items-center gap-2 text-ink-soft">
-                <Checkbox
-                  id="rec-diarize-local"
-                  bind:checked={separate}
-                  {disabled}
-                  ariaLabel={t('Разделять говорящих')}
-                />
-                <span>{t('Разделять говорящих')}</span>
-              </label>
+              <Checkbox id="rec-diarize-local" bind:checked={separate} {disabled}>
+                <span class="text-xs text-ink-soft">{t('Разделять говорящих')}</span>
+              </Checkbox>
             {/if}
           {/if}
         </div>
       {/if}
-      <label for="rec-system" class="flex cursor-pointer items-center gap-2">
-        <Checkbox id="rec-system" bind:checked={system} {disabled} ariaLabel={t('Звук компьютера (собеседники)')} />
-        <span>{t('Звук компьютера (собеседники)')}</span>
-      </label>
+      <Checkbox id="rec-system" bind:checked={system} {disabled}>
+        <span class="text-xs text-ink-soft">{t('Звук компьютера (собеседники)')}</span>
+      </Checkbox>
     </div>
     <div class="flex justify-end pt-1">
       <Button variant="primary" size="md" disabled={disabled || (!mic && !system)} on:click={onStart}>

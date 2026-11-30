@@ -132,6 +132,11 @@ def main() -> int:
     if top["barBg"] != top["pageBg"]:
         failures.append(f"панель закрашена иначе, чем страница: {top['barBg']} против {top['pageBg']}")
 
+    tab.js(
+        "(() => { const spacer = document.createElement('div');"
+        "spacer.id = 'verify-toolbar-spacer'; spacer.style.height = '2400px';"
+        "document.querySelector('article')?.appendChild(spacer); })()"
+    )
     tab.js("window.scrollTo(0, document.documentElement.scrollHeight / 2)")
     time.sleep(1.0)
     mid = tab.js(GEOMETRY)

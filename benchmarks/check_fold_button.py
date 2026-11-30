@@ -64,7 +64,11 @@ STATE_JS = """
   // (the folder picker, for one), and a dropdown left open is not a section.
   document.querySelectorAll('section button[aria-expanded]').forEach((button) => {
     const name = (button.textContent || '').replace(/[^\\p{L}\\p{N}]/gu, '').toLowerCase();
-    if (name) out[name] = button.getAttribute('aria-expanded') === 'true';
+    // The reverse map holds raw values and deliberately stays folded when the
+    // document sections are expanded. It is not part of the reading-flow toggle.
+    if (name && !name.includes('таблицазаментольконаэтомкомпьютере')) {
+      out[name] = button.getAttribute('aria-expanded') === 'true';
+    }
   });
   return out;
 })()

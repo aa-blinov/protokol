@@ -2,11 +2,16 @@
   import { t } from "../i18n";
   import { withToken } from "../token";
   import { Button, Card, FilterChip, Section, Separator } from "@monos/ui";
-  import { Check, Copy } from "lucide-svelte";
+  import { Check, Copy } from "@lucide/svelte";
   import { onMount } from "svelte";
   import McpClientIcon from "./McpClientIcon.svelte";
+  import PrivacySummary from "./PrivacySummary.svelte";
+  import type { SettingsState } from "../../api";
 
   export let onStartOnboarding: () => void = () => {};
+  export let onOpenSettings: () => void = () => {};
+  /** The settings as they are, so the privacy section describes this machine. */
+  export let settings: SettingsState | null = null;
 
   type McpTarget =
     | "claude-code"
@@ -24,7 +29,7 @@
   const DEFAULT_CMD = "/Applications/Протокол.app/Contents/Resources/sidecar/protokol-api/protokol-api";
 
   let copiedMcp = false;
-  let topic: HelpTopic = "all";
+  export let topic: HelpTopic = "all";
   let activeTab: ConfigTab = "standard";
   let claudeCli = `claude mcp add --scope user protokol -- "${DEFAULT_CMD}" --mcp`;
   let codexCli = `codex mcp add protokol -- "${DEFAULT_CMD}" --mcp`;
@@ -181,7 +186,7 @@
 
   {#if topic === "all" || topic === "dictation"}
     <Card padding="lg" class="space-y-3 text-sm leading-relaxed text-ink-soft">
-      <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">
+      <h3 class="text-[15px] font-semibold text-ink">
         {t('Быстрая диктовка (поверх любых приложений)')}
       </h3>
       <ul class="list-disc space-y-1.5 pl-5">
@@ -206,19 +211,32 @@
   {#if topic === "all" || topic === "meetings"}
     <Card padding="lg" class="space-y-4 text-sm leading-relaxed text-ink-soft">
       <Section spacing="sm">
-        <h3 class="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-faint">
-          {t('Приватность и защита данных')}
-        </h3>
-        <p>
-          {t('Распознавание речи (GigaAM v3), разделение по говорящим и поиск персональных данных (ruBERT + правила для ФИО, телефонов, паспортов, ИНН, СНИЛС, карт и счетов) работают локально на вашем Mac. Во внешнюю модель отправляется только обезличенный текст с метками вида')}
-          <code>[PERSON_1]</code>{t(', а реальные имена возвращаются обратно на вашем устройстве.')}
+        <div id="help-privacy" class="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-[15px] font-semibold text-ink">
+            {t('Приватность и защита данных')}
+          </h3>
+          <div class="flex flex-wrap items-center gap-2">
+            <Button variant="secondary" size="sm" on:click={onOpenSettings}>{t('Открыть настройки')}</Button>
+            <a
+              href="/api/privacy"
+              target="_blank"
+              rel="noreferrer"
+              class="inline-flex min-h-7 items-center rounded-ui px-1 text-sm text-ink-soft underline decoration-ink-faint underline-offset-2 hover:text-ink"
+            >
+              {t('Политика конфиденциальности')}
+            </a>
+          </div>
+        </div>
+        <p class="mb-3">
+          {t('По умолчанию распознавание речи (GigaAM v3), разделение по говорящим и поиск персональных данных (ruBERT + правила для ФИО, телефонов, паспортов, ИНН, СНИЛС, карт и счетов) работают локально на вашем Mac. Ниже — как это устроено при ваших текущих настройках.')}
         </p>
+        <PrivacySummary {settings} />
       </Section>
 
       <Separator />
 
       <Section spacing="sm">
-        <h3 class="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-faint">
+        <h3 class="mb-2 text-[15px] font-semibold text-ink">
           {t('Запись встреч и работа с расшифровкой')}
         </h3>
         <ul class="list-disc space-y-1.5 pl-5">
@@ -229,7 +247,7 @@
             <strong class="text-ink">{t('Авто-детект звонка:')}</strong> {t('при старте или завершении Zoom, Teams, FaceTime, Webex, Discord и Telegram появляется уведомление с быстрым стартом или остановкой записи.')}
           </li>
           <li>
-            <strong class="text-ink">{t('Навигация в документе:')}</strong> {t('клик по таймкоду перематывает плеер; клик по имени спикера переименовывает его по всей встрече; клавиша {key} открывает поиск по расшифровке.', { key: '/' })}
+            <strong class="text-ink">{t('Навигация в документе:')}</strong> {t('клик по таймкоду перематывает плеер; клик по имени спикера переименовывает его по всей встрече; клавиша {key} открывает поиск по расшифровке, {next} и {prev} переходят к следующему и предыдущему совпадению.', { key: '/', next: '⌘G', prev: '⇧⌘G' })}
           </li>
         </ul>
       </Section>
@@ -239,7 +257,7 @@
   {#if topic === "all" || topic === "ai"}
     <Card padding="lg" class="space-y-4 text-sm leading-relaxed text-ink-soft">
       <Section spacing="sm">
-        <h3 class="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-faint">
+        <h3 class="mb-2 text-[15px] font-semibold text-ink">
           {t('Выжимки, «Спросить», Словарь и локальные LLM')}
         </h3>
         <ul class="list-disc space-y-1.5 pl-5">
@@ -258,7 +276,7 @@
       <Separator />
 
       <Section spacing="sm">
-        <h3 class="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-faint">
+        <h3 class="mb-2 text-[15px] font-semibold text-ink">
           {t('Календарь и автозапуск')}
         </h3>
         <p>
@@ -272,7 +290,7 @@
     <Card padding="lg" class="space-y-4 text-sm leading-relaxed text-ink-soft">
       <Section spacing="sm">
         <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">
+          <h3 class="text-[15px] font-semibold text-ink">
             {t('MCP-сервер для AI-агентов')}
           </h3>
           <Button variant="secondary" size="sm" on:click={() => void copyMcp()}>
@@ -286,7 +304,7 @@
           </Button>
         </div>
         <p class="mb-3">
-          {t('Подключите Claude Code, Claude Desktop, Codex, Cursor, OpenCode, Antigravity (agy), Windsurf, Gemini CLI или VS Code в один клик (без системного Python) — при установке из DMG Claude Code подключается автоматически.')}
+          {t('Подключите Claude Code, Claude Desktop, Codex, Cursor, OpenCode, Antigravity (agy), Windsurf, Gemini CLI или VS Code кнопкой ниже (без системного Python). Сам Протокол ничего не подключает: конфиг клиента меняется только по вашему нажатию.')}
         </p>
         <div class="mb-3 flex flex-wrap gap-2">
           {#each MCP_CLIENTS as client (client.id)}

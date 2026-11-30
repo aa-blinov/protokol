@@ -5,13 +5,14 @@
  * from 127.0.0.1, so the window is a plain local page — no CORS, no proxy, and
  * nothing listens outside the machine.
  */
-const { app, BrowserWindow, Menu, Notification, Tray, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, nativeImage, screen, session, shell, systemPreferences } = require("electron");
+const { app, BrowserWindow, Menu, Notification, Tray, clipboard, dialog, globalShortcut, ipcMain, nativeImage, screen, session, shell, systemPreferences } = require("electron");
 const crypto = require("node:crypto");
 const { execFile, spawn } = require("node:child_process");
 const fs = require("node:fs");
 const http = require("node:http");
 const net = require("node:net");
 const path = require("node:path");
+const { sameOrigin: allowedOrigin } = require("./origin");
 
 const STARTUP_TIMEOUT_MS = 120_000; // first run compiles/loads ONNX models
 
@@ -30,6 +31,8 @@ let currentSidecar = null;
 let restarting = false;
 let quitting = false;
 let mainWindow = null;
+let settingsWindow = null;
+let uiLanguage = "ru";
 let dictationOverlay = null;
 let tray = null;
 let isRecording = false;
@@ -102,74 +105,96 @@ function buildApplicationMenu() {
     mainWindow?.webContents.send("tray-action", action);
   };
   const isMac = process.platform === "darwin";
+  const en = uiLanguage === "en";
+  const label = (ru, english) => en ? english : ru;
   const template = [
     ...(isMac
       ? [
           {
             label: "Протокол",
             submenu: [
-              { role: "about", label: "О Протоколе" },
+              { role: "about", label: label("О Протоколе", "About Protokol") },
               { type: "separator" },
-              { label: "Настройки…", accelerator: "CmdOrCtrl+,", click: () => send("settings") },
+              { label: label("Настройки…", "Settings…"), accelerator: "CmdOrCtrl+,", click: openSettingsWindow },
               { type: "separator" },
-              { role: "services", label: "Службы" },
+              { role: "services", label: label("Службы", "Services") },
               { type: "separator" },
-              { role: "hide", label: "Скрыть Протокол" },
-              { role: "hideOthers", label: "Скрыть остальные" },
-              { role: "unhide", label: "Показать все" },
+              { role: "hide", label: label("Скрыть Протокол", "Hide Protokol") },
+              { role: "hideOthers", label: label("Скрыть остальные", "Hide Others") },
+              { role: "unhide", label: label("Показать все", "Show All") },
               { type: "separator" },
-              { role: "quit", label: "Завершить Протокол" },
+              { role: "quit", label: label("Завершить Протокол", "Quit Protokol") },
             ],
           },
         ]
       : []),
     {
-      label: "Файл",
+      label: label("Файл", "File"),
       submenu: [
-        { label: "Новая встреча", accelerator: "CmdOrCtrl+N", click: () => send("home") },
-        { label: "Открыть аудио…", accelerator: "CmdOrCtrl+O", click: () => send("open-file") },
-        { label: "История", accelerator: "CmdOrCtrl+1", click: () => send("history") },
+        { label: label("Новая встреча", "New meeting"), accelerator: "CmdOrCtrl+N", click: () => send("home") },
+        { label: label("Открыть аудио…", "Open audio…"), accelerator: "CmdOrCtrl+O", click: () => send("open-file") },
+        { label: label("Печать…", "Print…"), accelerator: "CmdOrCtrl+P", click: () => send("print") },
+        { label: label("Найти…", "Find…"), accelerator: "CmdOrCtrl+F", click: () => send("find") },
+        { label: label("Экспорт TXT…", "Export TXT…"), click: () => send("export-txt") },
+        { label: label("Экспорт Markdown…", "Export Markdown…"), click: () => send("export-md") },
+        { label: label("История", "History"), accelerator: "CmdOrCtrl+1", click: () => send("history") },
         ...(isMac ? [] : [{ type: "separator" }, { role: "quit", label: "Выход" }]),
       ],
     },
     {
-      label: "Правка",
+      label: label("Правка", "Edit"),
       submenu: [
-        { role: "undo", label: "Отменить" },
-        { role: "redo", label: "Повторить" },
+        { role: "undo", label: label("Отменить", "Undo") },
+        { role: "redo", label: label("Повторить", "Redo") },
         { type: "separator" },
-        { role: "cut", label: "Вырезать" },
-        { role: "copy", label: "Скопировать" },
-        { role: "paste", label: "Вставить" },
-        { role: "selectAll", label: "Выбрать всё" },
+        { role: "cut", label: label("Вырезать", "Cut") },
+        { role: "copy", label: label("Скопировать", "Copy") },
+        { role: "paste", label: label("Вставить", "Paste") },
+        { role: "selectAll", label: label("Выбрать всё", "Select All") },
       ],
     },
     {
-      label: "Вид",
+      label: label("Вид", "View"),
       submenu: [
-        { label: "Записать встречу", click: () => send("start") },
-        { label: "Стоп и расшифровать", click: () => send("stop") },
+        { label: label("Записать встречу", "Record meeting"), click: () => send("start") },
+        { label: label("Стоп и расшифровать", "Stop and transcribe"), click: () => send("stop") },
         { type: "separator" },
-        { role: "reload", label: "Перезагрузить" },
-        { role: "togglefullscreen", label: "Полный экран" },
+        { label: label("Показать/скрыть боковую панель", "Toggle sidebar"), click: () => send("toggle-sidebar") },
+        { role: "reload", label: label("Перезагрузить", "Reload") },
+        { role: "togglefullscreen", label: label("Полный экран", "Toggle Full Screen") },
       ],
     },
     {
       role: "window",
-      label: "Окно",
+      label: label("Окно", "Window"),
       submenu: [
-        { role: "minimize", label: "Свернуть" },
-        { role: "zoom", label: "Изменить масштаб" },
-        ...(isMac ? [{ type: "separator" }, { role: "front", label: "Все окна на передний план" }] : []),
+        { role: "minimize", label: label("Свернуть", "Minimize") },
+        { role: "zoom", label: label("Изменить масштаб", "Zoom") },
+        ...(isMac ? [{ type: "separator" }, { role: "front", label: label("Все окна на передний план", "Bring All to Front") }] : []),
       ],
     },
     {
       role: "help",
-      label: "Справка",
-      submenu: [{ label: "Открыть справку", click: () => send("help") }],
+      label: label("Справка", "Help"),
+      submenu: [{ label: label("Открыть справку", "Open Help"), click: () => send("help") }],
     },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+async function openSettingsWindow() {
+  if (!sidecarPort) return;
+  if (settingsWindow && !settingsWindow.isDestroyed()) {
+    if (settingsWindow.isMinimized()) settingsWindow.restore();
+    settingsWindow.show(); settingsWindow.focus(); return;
+  }
+  const origin = `http://127.0.0.1:${sidecarPort}`;
+  settingsWindow = new BrowserWindow({ width: 900, height: 760, title: uiLanguage === "en" ? "Settings" : "Настройки", resizable: true, minimizable: false, maximizable: false, webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+  settingsWindow.setMenuBarVisibility(false);
+  settingsWindow.on("closed", () => { settingsWindow = null; });
+  settingsWindow.webContents.setWindowOpenHandler(({ url }) => { if (!allowedOrigin(url, origin)) { try { if (["https:", "http:"].includes(new URL(url).protocol)) void shell.openExternal(url); } catch {} } return { action: "deny" }; });
+  settingsWindow.webContents.on("will-navigate", (event, url) => { if (!allowedOrigin(url, origin)) { event.preventDefault(); try { if (["https:", "http:"].includes(new URL(url).protocol)) void shell.openExternal(url); } catch {} } });
+  await settingsWindow.loadURL(`${origin}/?settings=1&token=${encodeURIComponent(apiToken)}`);
 }
 
 function focusMainWindow() {
@@ -729,18 +754,17 @@ async function openMainWindow(port, { reload = false } = {}) {
       sandbox: true,
     },
   });
+  mainWindow.webContents.on("render-process-gone", (_event, details) => recoverMainWindow(`render-process-gone:${details.reason}`));
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (!url.startsWith(origin) && (url.startsWith("https://") || url.startsWith("http://"))) {
-      void shell.openExternal(url);
-    }
+    if (!allowedOrigin(url, origin) && ["https:", "http:"].includes((() => { try { return new URL(url).protocol; } catch { return ""; } })())) void shell.openExternal(url);
     return { action: "deny" };
   });
 
   mainWindow.webContents.on("will-navigate", (event, url) => {
-    if (!url.startsWith(origin)) {
+    if (!allowedOrigin(url, origin)) {
       event.preventDefault();
-      if (url.startsWith("https://") || url.startsWith("http://")) {
+      if (["https:", "http:"].includes((() => { try { return new URL(url).protocol; } catch { return ""; } })())) {
         void shell.openExternal(url);
       }
     }
@@ -751,6 +775,12 @@ async function openMainWindow(port, { reload = false } = {}) {
   });
 
   await mainWindow.loadURL(startUrl);
+  // Load persisted language before rebuilding native labels.
+  fetch(`${origin}/api/settings`, { headers: { "x-protokol-token": apiToken } }).then(r => r.json()).then(s => {
+    const preference = s.ui_language || s.language || "system";
+    uiLanguage = preference === "en" || (preference === "system" && app.getLocale().toLowerCase().startsWith("en")) ? "en" : "ru";
+    buildApplicationMenu();
+  }).catch(() => {});
   syncDictationFromSidecar(port);
   void ensureDictationOverlay();
   for (const arg of process.argv.slice(app.isPackaged ? 1 : 2)) {
@@ -778,39 +808,39 @@ app.on("activate", () => {
 
 app.on("before-quit", () => {
   quitting = true;
+  if (settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.destroy();
   stopKeymon();
   globalShortcut.unregisterAll();
   stopSidecar();
 });
 
+function recoverMainWindow(reason) {
+  if (quitting) return;
+  // Keep crash diagnostics free of renderer content, which may hold transcripts.
+  console.error(`[protokol] renderer recovery: ${reason}`);
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    const win = mainWindow;
+    setTimeout(() => { if (!quitting && !win.isDestroyed()) win.reload(); }, 300);
+  } else if (sidecarPort) void openMainWindow(sidecarPort);
+}
+
+app.on("child-process-gone", (_event, details) => recoverMainWindow(`child-process-gone:${details.type}:${details.reason}`));
+process.on("uncaughtException", () => recoverMainWindow("uncaughtException"));
+
 app.whenReady().then(() => {
   // Capture system audio on macOS 14.2+ (CoreAudio Taps / ScreenCaptureKit) without virtual drivers.
   session.defaultSession.setDisplayMediaRequestHandler(
-    (request, callback) => {
-      let answered = false;
-      const reply = (arg) => {
-        if (answered) return;
-        answered = true;
-        try {
-          callback(arg);
-        } catch {
-          /* ignore cancelled or timed-out display media requests */
-        }
-      };
-      desktopCapturer
-        .getSources({ types: ["screen"] })
-        .then((sources) => {
-          if (!sources.length) return reply({});
-          reply({ video: sources[0], audio: "loopback" });
-        })
-        .catch(() => reply({}));
+    (_request, callback) => {
+      // Let macOS present its system picker. Never choose a screen or enable
+      // loopback audio without the person's explicit selection.
+      try { callback(process.platform === "darwin" ? {} : { audio: "loopback" }); } catch { /* request was cancelled */ }
     },
-    { useSystemPicker: false },
+    { useSystemPicker: process.platform === "darwin" },
   );
 
   session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
     const url = webContents.getURL();
-    const isLocal = url.startsWith("http://127.0.0.1:") || url.startsWith("http://localhost:");
+    const isLocal = allowedOrigin(url, `http://127.0.0.1:${sidecarPort}`) || allowedOrigin(url, `http://localhost:${sidecarPort}`);
     const allowed = permission === "media" || permission === "display-capture";
     callback(isLocal && allowed);
   });
@@ -834,6 +864,9 @@ app.whenReady().then(() => {
 
   ipcMain.on("dictation-hide", () => {
     if (dictationOverlay && !dictationOverlay.isDestroyed()) dictationOverlay.hide();
+  });
+  ipcMain.on("close-settings", (event) => {
+    if (settingsWindow && !settingsWindow.isDestroyed() && event.sender === settingsWindow.webContents) settingsWindow.close();
   });
 
   ipcMain.on("dictation-config", (_event, cfg) => {
@@ -876,9 +909,16 @@ app.whenReady().then(() => {
     }
   });
 
+  ipcMain.on("open-screen-recording-settings", () => {
+    if (process.platform === "darwin") {
+      void shell.openExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture");
+    }
+  });
+
   ipcMain.handle("get-permissions-status", () => ({
     microphone: process.platform === "darwin" ? systemPreferences.getMediaAccessStatus("microphone") : "granted",
     accessibility: process.platform === "darwin" ? systemPreferences.isTrustedAccessibilityClient(false) : true,
+    screen: process.platform === "darwin" ? systemPreferences.getMediaAccessStatus("screen") : "granted",
   }));
 
   ipcMain.handle("request-microphone-permission", async () => {
@@ -887,6 +927,17 @@ app.whenReady().then(() => {
       return await systemPreferences.askForMediaAccess("microphone");
     } catch {
       return false;
+    }
+  });
+
+  ipcMain.handle("request-accessibility-permission", () => {
+    if (process.platform !== "darwin") return true;
+    return systemPreferences.isTrustedAccessibilityClient(true);
+  });
+
+  ipcMain.on("set-window-title", (event, title) => {
+    if (mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents) {
+      mainWindow.setTitle(String(title || "").slice(0, 80));
     }
   });
 

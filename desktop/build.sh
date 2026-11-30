@@ -169,6 +169,10 @@ if [ "$TARGET" = mac ]; then
   [ -n "$ELECTRON_ZIP" ] || fail "нет zip Electron $ELECTRON_VERSION в кэше: тексты его лицензий не скопированы"
   unzip -p "$ELECTRON_ZIP" LICENSE > "$RES/LICENSE-Electron.txt"
   unzip -p "$ELECTRON_ZIP" LICENSES.chromium.html > "$RES/LICENSES.chromium.html"
+  # electron-builder enables arbitrary ATS loads for its localhost helper. The
+  # app only needs loopback HTTP; external providers must stay on HTTPS.
+  /usr/libexec/PlistBuddy -c "Set :NSAppTransportSecurity:NSAllowsArbitraryLoads false" \
+    "$APP_DIR/Contents/Info.plist" >/dev/null
   if [ -n "$IDENTITY" ]; then
     # electron-builder signed the unpacked app with the identity above. Check it independently.
     codesign --verify --deep --strict "$APP_DIR" || fail "подпись $IDENTITY не проходит проверку"
@@ -180,8 +184,9 @@ if [ "$TARGET" = mac ]; then
     # replaces any stale signature left by an earlier interrupted run.
     codesign --remove-signature "$APP_DIR" 2>/dev/null || true
     find "$APP_DIR" -name "._*" -delete 2>/dev/null || true
-    codesign --force --deep --sign - "$APP_DIR" \
-      || fail "не удалось подписать приложение ad-hoc"
+    codesign --force --deep --sign - --options runtime \
+      --entitlements "$ROOT/desktop/entitlements.mac.plist" "$APP_DIR" \
+      || fail "не удалось подписать приложение ad-hoc с hardened runtime"
     # Never trust the build's exit status alone here: a bundle can carry a stale or
     # partial signature and still "succeed". Verify it independently.
     codesign --verify --deep --strict "$APP_DIR" \

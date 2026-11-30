@@ -20,8 +20,10 @@ export function isLocalAddress(url: string | undefined): boolean {
   return LOCAL_HOSTS.has(hostOf(url));
 }
 
-/** A summary needs a key or a local server. A key alone is not the requirement. */
-export function canReachModel(settings: Pick<SettingsState, "has_key" | "base_url"> | null | undefined): boolean {
+/** A summary needs a verified key or a local server. A stored key alone is not enough. */
+export function canReachModel(
+  settings: Pick<SettingsState, "has_key" | "key_state" | "base_url"> | null | undefined,
+): boolean {
   if (!settings) return false;
-  return Boolean(settings.has_key) || isLocalAddress(settings.base_url);
+  return settings.key_state === "valid" || settings.key_state === "local" || isLocalAddress(settings.base_url);
 }

@@ -56,7 +56,7 @@ Confirmed by the code:
 - The request carries `data_collection: deny` by default, and it can be restricted to endpoints with a zero data retention policy.
 - Three summary modes. A free-text requirement is masked like the transcript, and a requirement that names personal data the recording does not hold is refused before the request goes out.
 - A 14-day trial from the first launch, then a licence file signed with Ed25519 and checked offline against a public key in the binary.
-- The provider key lives in the settings file next to the application data, or in `.env` in the repository, and it is never bundled into the artefact.
+- Provider credentials live in macOS Keychain on macOS and in an owner-only `secrets.json` fallback on other systems. Non-secret settings remain in the settings file next to the application data, or in `.env` in the repository. Secrets are never bundled into the artefact or returned to the renderer.
 - The history keeps up to 50 recordings, the analysis cache keeps 8, and the retention period is set by the user or by the policy file.
 - The interface speaks Russian and English. The Russian string is the key and the English is a map beside it (`web/src/lib/i18n/en.ts`), so a line nobody has translated shows Russian rather than a blank. The sidecar writes its errors, its problem hints and its exported files in the same language (`api/messages.py`, keyed the same way), because it is the sidecar that writes them. The prompts sent to the model are Russian and stay Russian: they read Russian transcripts.
 
@@ -91,7 +91,7 @@ The summary is a draft. The interface says so and asks for a check.
 - The redmadrobot benchmark, 2,839 sentences over 21 types: F1 94.8% for the model alone and 94.8% for the model with the rule layer, with recall rising from 92.9% to 93.6%.
 - Speaker labels on the owner's real 12-minute call with seven participants: the CAM++ embedder returned seven, the one it replaced returned four. Mean diarization error on 43 VoxConverse dev recordings at the current threshold is 22.8%.
 - A wire-level check of a proxied end-to-end run recorded a request body with tokens and no raw values, repeated on a 10-minute meeting and on a two-speaker recording.
-- 479 test functions in `api/tests/` (491 cases with the parametrised ones), and a browser check in `web/e2e/run.mjs` that drives the real interface against a stub provider.
+- 600 tests in `api/tests/`, plus browser checks in `web/e2e/run.mjs` and `web/e2e/ui.mjs` that drive the real interface against a stub provider and synthetic fixtures.
 - Absent, and not to be invented: no customers, no testimonials, no download counts, no pricing, no comparison with other transcription tools.
 
 ## Product Principles

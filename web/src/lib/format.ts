@@ -117,25 +117,41 @@ export function transcriptText(analysis: AnalysisResult): string {
     .join("\n");
 }
 
-export function buildReport(session: Session, labels: Record<string, string>): string {
+/** What goes into an exported file.
+ *
+ *  `names` is the document as it is on screen: the real names, the restored summaries and
+ *  the table of substitutions. `masked` is the text the model saw — placeholders instead
+ *  of names, the masked replies, no table, and none of the person's own notes (typed by
+ *  hand, they never went through the masking). The meeting name stays as it is. */
+export type ExportKind = "names" | "masked";
+
+export function buildReport(
+  session: Session,
+  labels: Record<string, string>,
+  kind: ExportKind = "names",
+): string {
   const { analysis, summaries } = session;
   const made = Object.entries(summaries);
+  const masked = kind === "masked";
   const blocks = [
     [
-      `${t(PRODUCT_NAME)}: ${t("расшифровка встречи")}`,
+      `${t(PRODUCT_NAME)}: ${masked ? t("обезличенная расшифровка встречи") : t("расшифровка встречи")}`,
       `${t("Файл:")} ${session.name}`,
       `${t("Дата:")} ${sessionDate(session.createdAt)}`,
       `${t("Длительность:")} ${humanDuration(analysis.duration_sec)}`,
       ...(made.length
         ? [`${t("Модель:")} ${[...new Set(made.map(([, s]) => s.llm_model))].join(", ")}`]
         : []),
+      masked
+        ? t("Метки вместо личных данных; таблицы замен в файле нет.")
+        : t("Содержит имена и номера в открытом виде."),
     ],
-    ...(session.notes?.length
+    ...(!masked && session.notes?.length
       ? [[t("ПОМЕТКИ СО ЗВОНКА"), ...session.notes.map((n) => `[${clock(n.timeSec)}] ${n.text}`)]]
       : []),
-    ...made.map(([mode, s]) => [`${t("ВЫЖИМКА:")} ${labels[mode] ?? mode}`, s.reply_unmasked]),
-    [t("ОРИГИНАЛ ВСТРЕЧИ"), transcriptText(analysis)],
-    ...(Object.keys(analysis.entity_map).length
+    ...made.map(([mode, s]) => [`${t("ВЫЖИМКА:")} ${labels[mode] ?? mode}`, masked ? s.reply : s.reply_unmasked]),
+    masked ? [t("ОБЕЗЛИЧЕННЫЙ ТЕКСТ"), analysis.masked_text] : [t("ОРИГИНАЛ ВСТРЕЧИ"), transcriptText(analysis)],
+    ...(!masked && Object.keys(analysis.entity_map).length
       ? [
           [
             t("ЧТО СКРЫТО"),
@@ -147,9 +163,14 @@ export function buildReport(session: Session, labels: Record<string, string>): s
   return blocks.map((block) => block.join("\n").trim()).join("\n\n").trim() + "\n";
 }
 
-export function buildMarkdownReport(session: Session, labels: Record<string, string>): string {
+export function buildMarkdownReport(
+  session: Session,
+  labels: Record<string, string>,
+  kind: ExportKind = "names",
+): string {
   const { analysis, summaries } = session;
   const made = Object.entries(summaries);
+  const masked = kind === "masked";
   const meta = [
     `- **${t("Файл:")}** ${session.name}`,
     `- **${t("Дата:")}** ${sessionDate(session.createdAt)}`,
@@ -157,10 +178,11 @@ export function buildMarkdownReport(session: Session, labels: Record<string, str
     ...(made.length
       ? [`- **${t("Модель:")}** ${[...new Set(made.map(([, s]) => s.llm_model))].join(", ")}`]
       : []),
+    `- ${masked ? t("Метки вместо личных данных; таблицы замен в файле нет.") : t("Содержит имена и номера в открытом виде.")}`,
   ];
   const blocks = [
     [`# ${session.name}`, "", ...meta].join("\n"),
-    ...(session.notes?.length
+    ...(!masked && session.notes?.length
       ? [
           [
             `## ${t("Пометки со звонка")}`,
@@ -169,9 +191,13 @@ export function buildMarkdownReport(session: Session, labels: Record<string, str
           ].join("\n"),
         ]
       : []),
-    ...made.map(([mode, s]) => `## ${t("Выжимка:")} ${labels[mode] ?? mode}\n\n${s.reply_unmasked.trim()}`),
-    `## ${t("Оригинал встречи")}\n\n${transcriptText(analysis)}`,
-    ...(Object.keys(analysis.entity_map).length
+    ...made.map(
+      ([mode, s]) => `## ${t("Выжимка:")} ${labels[mode] ?? mode}\n\n${(masked ? s.reply : s.reply_unmasked).trim()}`,
+    ),
+    masked
+      ? `## ${t("Обезличенный текст")}\n\n${analysis.masked_text}`
+      : `## ${t("Оригинал встречи")}\n\n${transcriptText(analysis)}`,
+    ...(!masked && Object.keys(analysis.entity_map).length
       ? [
           [
             `## ${t("Что скрыто")}`,

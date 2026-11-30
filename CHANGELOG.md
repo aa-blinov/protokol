@@ -11,6 +11,48 @@ All notable changes to protokol. Versions are ordered newest first.
   works on the code next.
 -->
 
+## [1.3.0] - 2026-11-30
+
+### Security and privacy
+
+- Provider credentials now live in macOS Keychain, with an owner-only fallback file on
+  other systems. The settings file keeps non-secret preferences only, and secrets are never
+  returned to the renderer.
+- The local HTTP MCP endpoint now requires the same per-launch token as the rest of the API.
+  Navigation and permission handlers compare exact origins instead of string prefixes.
+- The privacy claim on the home screen follows the actual recognition and masking settings.
+  Remote recognition and disabling masking require explicit confirmation.
+- “Ask” and summary actions now require a verified model key, not merely a stored one.
+  A rejected key is marked invalid, the action is disabled, and Settings explains what to do.
+- Added a privacy policy inside the app and a bundled privacy manifest. Screen/system-audio
+  capture uses the macOS system picker instead of silently selecting a source.
+
+### macOS and accessibility
+
+- Settings open in a separate native window from Command-Comma and the application menu.
+  The native menu follows the interface language and exposes Print, Find, Export and sidebar
+  commands.
+- File import no longer requires microphone or Accessibility permission. Permissions are
+  requested when recording or dictation starts, and screen recording is reported separately.
+- The `keymon` dictation helper now requests its own Accessibility grant, so holding the
+  dictation key and auto-paste work after the permission is granted.
+- Return no longer steals activation from focused controls; Find next/previous use Command-G.
+  Escape closes only the topmost dialog, focus returns to its invoker, and view/stage/recording
+  changes are announced to assistive technology.
+- The reverse substitution map is separated from the outbound masked text. Exports can be
+  chosen with names or masked, and print output no longer contains interactive controls.
+- S3 has an explicit save action with dirty, saving, saved and error states.
+- The 175% interface scale no longer overflows common desktop widths; reduced-motion and
+  increased-contrast handling are completed.
+
+### Reliability and release
+
+- Electron was updated from the end-of-life 33.x line to 45.5.0.
+- The web stack moved to Svelte 5, Vite 6, `@monos/ui` 3.4.0 and `@lucide/svelte`; the dependency audit is clean.
+- Renderer and GPU crashes restore the main window without logging transcript content.
+- Verification uses synthetic data in a private temporary profile and cleans up its browser
+  and files. The release pipeline is prepared for Developer ID signing and notarization.
+
 ## [1.2.2] - 2026-11-30
 
 ### Added

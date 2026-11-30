@@ -134,6 +134,22 @@ def test_mcp_endpoint_lists_and_reads_meetings(monkeypatch):
         assert "[00:00] Иван: Релиз выйдет 5 декабря." in tr_res.json()["result"]["content"][0]["text"]
 
 
+def test_mcp_requires_api_token_for_transcript_access(monkeypatch):
+    monkeypatch.setattr(api, "API_TOKEN", "launch-secret")
+    monkeypatch.setattr(api, "read_sessions", lambda: SAMPLE_SESSIONS)
+    payload = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "get_transcript", "arguments": {"id": "s1"}}}
+    with TestClient(api.app) as client:
+        denied = client.post("/mcp", json=payload)
+        accepted = client.post("/mcp", json=payload, headers={"x-protokol-token": "launch-secret"})
+        api_denied = client.get("/api/sessions")
+        api_accepted = client.get("/api/sessions", headers={"x-protokol-token": "launch-secret"})
+    assert denied.status_code == 401
+    assert accepted.status_code == 200
+    assert "Иван" in accepted.text
+    assert api_denied.status_code == 401
+    assert api_accepted.status_code == 200
+
+
 def test_jargon_persists_and_enters_ask_prompt(monkeypatch):
     import settings as st_mod
 

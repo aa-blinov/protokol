@@ -42,8 +42,13 @@
     updatePreset,
   } from "../../api";
   import LocalModels from "./LocalModels.svelte";
+  import ConfirmDialog from "./ConfirmDialog.svelte";
+  import PrivacySummary from "./PrivacySummary.svelte";
   import { localeCode } from "../format";
+  import { rememberFocus } from "../a11y";
 
+  /** Rendered alone in its own window (`?settings=1`): no app bar above it. */
+  export let standalone = false;
   export let initialState: SettingsState | null = null;
   export let initialS3: S3State | null = null;
   export let onSaved: (saved: SettingsState) => void = () => {};
@@ -345,6 +350,51 @@
   $: sttRemoteArmed =
     sttEngine === "remote" && Boolean(sttKey.trim() || sttKeyHint || isLocalAddress(sttUrl));
 
+  // The two switches that change what leaves the machine are not saved on a click. The
+  // form saves itself, and a radio that auto-saves would arm remote recognition — the
+  // recording, names and all — on a misclick. Each asks first; until the answer is yes
+  // the value on screen and the value sent stay the safe one.
+  let confirmRemoteOpen = false;
+  let confirmMaskOffOpen = false;
+  // Bumped to rebuild the radio group when a choice is declined: the kit's radio keeps
+  // its own checked state, and the value prop did not change, so nothing else resets it.
+  let sttRadioKey = 0;
+  let maskOffConfirmed = false;
+
+  function onEngineChoice(next: "local" | "remote") {
+    sttError = "";
+    sttStatus = "";
+    if (next === "remote" && sttEngine !== "remote" && state?.stt_engine !== "remote") {
+      confirmRemoteOpen = true;
+      return;
+    }
+    sttEngine = next;
+  }
+
+  function confirmRemote() {
+    confirmRemoteOpen = false;
+    sttEngine = "remote";
+    scheduleSave("settings-stt", 0);
+  }
+
+  function declineRemote() {
+    confirmRemoteOpen = false;
+    sttEngine = "local";
+    sttRadioKey += 1;
+  }
+
+  function confirmMaskOff() {
+    confirmMaskOffOpen = false;
+    maskOffConfirmed = true;
+    maskPii = false;
+    scheduleSave("settings-ner", 0);
+  }
+
+  function declineMaskOff() {
+    confirmMaskOffOpen = false;
+    maskPii = true;
+  }
+
   function onServiceChange(event: CustomEvent<{ value: string }>) {
     chooseService(event.detail.value);
   }
@@ -386,7 +436,17 @@
     if (fresh) state = state ? { ...state, presets: fresh.presets } : fresh;
   }
 
+  let restorePresetFocus: (() => void) | null = null;
+  // Every way out of the editor goes through here, so the keyboard returns to the
+  // button that opened it rather than to the top of the page.
+  $: if (!presetEditorOpen && restorePresetFocus) {
+    const back = restorePresetFocus;
+    restorePresetFocus = null;
+    back();
+  }
+
   function openPresetEditor(item: PresetItem | null) {
+    restorePresetFocus = rememberFocus();
     presetEditing = item;
     presetLabel = item?.label ?? "";
     presetBody = item?.body ?? "";
@@ -584,6 +644,14 @@
     const section = target?.closest("section[id]") as HTMLElement | null;
     const id = section?.id ?? "";
     if (!id || SELF_SAVING.has(id)) return;
+    // Masking turned off by a click: put it back and ask. The bound value already
+    // flipped, which is why the check is here and not on the checkbox.
+    if (id === "settings-ner" && !maskPii && !maskOffConfirmed && state?.mask_pii !== false) {
+      maskPii = true;
+      confirmMaskOffOpen = true;
+      return;
+    }
+    if (id === "settings-ner" && maskPii) maskOffConfirmed = false;
     // Text fields fire `change` on blur, which is the moment a half-typed address stops
     // being half-typed; the recognition section speaks its own dialect.
     scheduleSave(id, id === "settings-stt" ? 500 : 400);
@@ -597,6 +665,7 @@
   let status = "";
   let error = "";
   let licBusy = false;
+  let licInput: HTMLInputElement | null = null;
 
   let s3Endpoint = initialS3?.endpoint ?? "";
   let s3Region = initialS3?.region ?? "";
@@ -621,14 +690,7 @@
       void getLocalLlmRunner().then((r) => (runnerStatus = r)).catch(() => {});
       state = loaded;
       health = h;
-      if (s3) {
-        s3Endpoint = s3.endpoint;
-        s3Region = s3.region;
-        s3Bucket = s3.bucket;
-        s3KeyId = s3.key_id;
-        s3Hint = s3.secret_hint;
-        s3HasSecret = s3.has_secret;
-      }
+      if (s3) adoptS3(s3);
       baseUrl = loaded.base_url || OPENROUTER_URL;
       providerMode = baseUrl === OPENROUTER_URL ? "openrouter" : "custom";
       model = loaded.model;
@@ -640,7 +702,7 @@
       mcpAllowWrite = loaded.mcp_allow_write ?? false;
       startAtLogin = loaded.start_at_login ?? false;
       textScale = loaded.text_scale ?? 1;
-      if (loaded.has_key) {
+      if (loaded.key_state === "valid") {
         models = await getModels().catch(() => []);
       }
     } catch (e) {
@@ -673,6 +735,8 @@
         models = await getModels().catch(() => []);
       } else {
         error = res.detail || t('Ключ не подошёл');
+        const latest = await getSettings().catch(() => null);
+        if (latest) state = latest;
       }
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
@@ -702,7 +766,8 @@
         // for the whole save when it arrives, and the key typed in the same form
         // would be lost with it.
         !retentionLocked && retentionDays !== null && Number.isFinite(retentionDays) ? retentionDays : null,
-        maskPii,
+        // Off only after the question was answered, or when the file already said off.
+        maskPii || (!maskOffConfirmed && state?.mask_pii !== false),
         calendarIcsUrl.trim(),
         null,
         mcpAllowWrite,
@@ -721,19 +786,6 @@
       textScale = res.settings.text_scale ?? textScale;
       uiLanguage = res.settings.ui_language ?? uiLanguage;
       key = "";
-      if (s3Dirty()) {
-        const savedS3 = await saveS3({
-          endpoint: s3Endpoint,
-          region: s3Region,
-          bucket: s3Bucket,
-          key_id: s3KeyId,
-          secret_key: s3SecretKey,
-        });
-        s3SecretKey = "";
-        s3Hint = savedS3.secret_hint;
-        s3HasSecret = savedS3.has_secret;
-        onS3Saved(savedS3);
-      }
       if (quiet) {
         saveState = "saved";
         saveError = "";
@@ -974,17 +1026,64 @@
     }
   }
 
-  // Полей S3 два десятка, и они живут в той же форме: отдельная кнопка «Сохранить
-  // S3» стояла ниже кнопки «Сохранить настройки», которая на самом деле уже
-  // писала эти поля, и человек либо сохранял дважды, либо не понимал, что уехало.
-  function s3Dirty(): boolean {
-    return (
-      s3Endpoint.trim() !== (initialS3?.endpoint ?? "") ||
-      s3Region.trim() !== (initialS3?.region ?? "") ||
-      s3Bucket.trim() !== (initialS3?.bucket ?? "") ||
-      s3KeyId.trim() !== (initialS3?.key_id ?? "") ||
-      s3SecretKey.trim() !== ""
-    );
+  // S3 has its own endpoint and its own button. It used to ride along with the
+  // settings save, which stopped happening once every field saved itself: the S3
+  // section is excluded from the auto-save (it writes to someone's storage account,
+  // and a half-typed bucket is not a backup target), and the save that was supposed to
+  // carry it compared against the props from the first render, so an entered bucket
+  // looked unchanged and was never written. Now: type, check, press «Сохранить S3».
+  type S3SaveState = "idle" | "saving" | "saved" | "error";
+  let s3SaveState: S3SaveState = "idle";
+  let s3Baseline = {
+    endpoint: initialS3?.endpoint ?? "",
+    region: initialS3?.region ?? "",
+    bucket: initialS3?.bucket ?? "",
+    key_id: initialS3?.key_id ?? "",
+  };
+
+  $: s3Dirty =
+    s3Endpoint.trim() !== s3Baseline.endpoint ||
+    s3Region.trim() !== s3Baseline.region ||
+    s3Bucket.trim() !== s3Baseline.bucket ||
+    s3KeyId.trim() !== s3Baseline.key_id ||
+    s3SecretKey.trim() !== "";
+  $: if (s3Dirty && s3SaveState === "saved") s3SaveState = "idle";
+
+  function adoptS3(saved: S3State) {
+    s3Endpoint = saved.endpoint;
+    s3Region = saved.region;
+    s3Bucket = saved.bucket;
+    s3KeyId = saved.key_id;
+    s3Hint = saved.secret_hint;
+    s3HasSecret = saved.has_secret;
+    s3Baseline = {
+      endpoint: saved.endpoint ?? "",
+      region: saved.region ?? "",
+      bucket: saved.bucket ?? "",
+      key_id: saved.key_id ?? "",
+    };
+  }
+
+  async function saveS3Section() {
+    s3SaveState = "saving";
+    s3Error = "";
+    s3Status = "";
+    try {
+      const saved = await saveS3({
+        endpoint: s3Endpoint.trim(),
+        region: s3Region.trim(),
+        bucket: s3Bucket.trim(),
+        key_id: s3KeyId.trim(),
+        secret_key: s3SecretKey.trim(),
+      });
+      s3SecretKey = "";
+      adoptS3(saved);
+      onS3Saved(saved);
+      s3SaveState = "saved";
+    } catch (e) {
+      s3SaveState = "error";
+      s3Error = e instanceof Error ? e.message : String(e);
+    }
   }
 
 </script>
@@ -1003,9 +1102,9 @@
   {/if}
 
   {#if state}
-    <div class="lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-10">
+    <div class="settings-grid lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-10">
       <div class="mb-5 lg:mb-0">
-        <div class="space-y-3 lg:sticky lg:top-16">
+        <div class="space-y-3 lg:sticky {standalone ? 'lg:top-4' : 'lg:top-16'}">
           <div use:enterJumps>
             <SearchField
               bind:value={settingsQuery}
@@ -1020,7 +1119,7 @@
               <button
                 type="button"
                 aria-current={activeSection === item.id ? 'true' : undefined}
-                class="rounded-ui px-2 py-1 text-left lg:w-full lg:px-2.5 {activeSection === item.id
+                class="min-h-7 rounded-ui px-2 py-1 text-left lg:w-full lg:px-2.5 {activeSection === item.id
                   ? 'bg-surface font-medium text-ink'
                   : 'text-ink-soft hover:bg-surface hover:text-ink'}"
                 on:click={() => {
@@ -1038,8 +1137,16 @@
             {/if}
           </nav>
 
-          <!-- Изменения уходят сами; рядом видно, ушли ли. -->
-          <p class="text-xs lg:mt-2" aria-live="polite">
+          <!-- Изменения уходят сами; рядом видно, ушли ли. Голосом объявляется только
+               итог — «Сохраняем…» на каждое поле превратил бы чтение формы в шум. -->
+          <p class="sr-only" role="status" aria-live="polite" data-save-announce>
+            {#if saveState === "error"}
+              {t('Не сохранилось: {error}', { error: saveError || "" })}
+            {:else if saveState === "saved"}
+              {t('Сохранено')}
+            {/if}
+          </p>
+          <p class="text-xs lg:mt-2" data-save-state={saveState}>
             {#if saveState === "saving"}
               <span class="text-ink-soft">{t('Сохраняем…')}</span>
             {:else if saveState === "error"}
@@ -1047,7 +1154,7 @@
             {:else if saveState === "saved"}
               <span class="text-ink-soft">{t('Сохранено')}</span>
             {:else}
-              <span class="text-ink-faint">{t('Изменения сохраняются сами')}</span>
+              <span class="text-ink-faint">{t('Изменения сохраняются сами, кроме S3')}</span>
             {/if}
           </p>
         </div>
@@ -1060,7 +1167,7 @@
       >
 
       <Section spacing="sm" id="settings-model">
-        <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Подключение к модели (необязательно)')}</h3>
+        <h3 class="mb-4 text-[15px] font-semibold text-ink">{t('Подключение к модели (необязательно)')}</h3>
         <div class="space-y-4">
           <RadioGroup
             label={t('Сервис для текста')}
@@ -1175,6 +1282,13 @@
                 {t('Проверить подключение')}
               </Button>
             </div>
+            {#if state.has_key && state.key_state !== "valid"}
+              <p class="text-xs {state.key_state === "invalid" ? "text-danger" : "text-ink-soft"}">
+                {state.key_state === "invalid"
+                  ? t('Ключ отклонён. Введите рабочий ключ и проверьте подключение.')
+                  : t('Ключ сохранён, но не проверен. Нажмите «Проверить подключение».')}
+              </p>
+            {/if}
           {/if}
 
           {#if modelOptions.length > 0 && !manualModel}
@@ -1210,24 +1324,22 @@
       <Separator />
 
       <Section spacing="sm" id="settings-stt">
-        <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Распознавание речи')}</h3>
+        <h3 class="mb-4 text-[15px] font-semibold text-ink">{t('Распознавание речи')}</h3>
         <div class="space-y-4">
-          <RadioGroup
-            label={t('Где распознавать запись')}
-            name="stt-engine"
-            orientation="horizontal"
-            options={[
-              { value: "local", label: t('На этом Mac') },
-              { value: "remote", label: t('Удалённый сервис') },
-            ]}
-            value={sttEngine}
-            disabled={sttBusy || locked || state?.policy?.allow_remote_stt === false}
-            on:change={(e) => {
-              sttEngine = e.detail;
-              sttError = "";
-              sttStatus = "";
-            }}
-          />
+          {#key sttRadioKey}
+            <RadioGroup
+              label={t('Где распознавать запись')}
+              name="stt-engine"
+              orientation="horizontal"
+              options={[
+                { value: "local", label: t('На этом Mac') },
+                { value: "remote", label: t('Удалённый сервис') },
+              ]}
+              value={sttEngine}
+              disabled={sttBusy || locked || state?.policy?.allow_remote_stt === false}
+              on:change={(e) => onEngineChoice(e.detail)}
+            />
+          {/key}
 
           {#if state?.policy?.allow_remote_stt === false}
             <p class="text-xs text-ink-soft">
@@ -1332,7 +1444,7 @@
       <Separator />
 
       <Section spacing="sm" id="settings-summary">
-        <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Выжимка')}</h3>
+        <h3 class="mb-4 text-[15px] font-semibold text-ink">{t('Выжимка')}</h3>
         <div class="space-y-4">
           <RadioGroup
             label={t('Режим выжимки по умолчанию')}
@@ -1354,7 +1466,7 @@
 
           <div class="space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Свои режимы выжимки')}</span>
+              <span class="text-sm font-medium text-ink">{t('Свои режимы выжимки')}</span>
               <div class="flex flex-wrap gap-1.5">
                 <Button variant="secondary" size="sm" disabled={locked} on:click={() => openPresetEditor(null)}>
                   {t('Добавить режим')}
@@ -1396,27 +1508,31 @@
       <Separator />
 
       <Section spacing="sm" id="settings-ner">
-        <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Защита данных (NER)')}</h3>
-        <div class="space-y-2">
-          <label for="mask-pii-cb" class="flex cursor-pointer items-center gap-2.5 text-sm text-ink">
-            <Checkbox
-              id="mask-pii-cb"
-              bind:checked={maskPii}
-              disabled={locked}
-              ariaLabel={t('Скрывать личные данные (NER и правила)')}
-            />
-            <span>{t('Скрывать личные данные перед отправкой в модель')}</span>
-          </label>
+        <h3 class="mb-4 text-[15px] font-semibold text-ink">{t('Защита данных (NER)')}</h3>
+        <div class="space-y-3">
+          <div data-mask-pii>
+            <Checkbox id="mask-pii-cb" bind:checked={maskPii} disabled={locked}>
+              <span class="text-sm text-ink">{t('Скрывать личные данные перед отправкой в модель')}</span>
+            </Checkbox>
+          </div>
           <p class="pl-6 text-xs text-ink-soft">
             {t('По умолчанию включено: имена, телефоны, паспорта, ИНН и карты заменяются на метки локально. Отключайте только если передаёте обезличенный материал или работаете с локальной моделью.')}
           </p>
+          <details class="rounded-md border border-line bg-canvas px-3 py-2">
+            <summary class="min-h-7 cursor-pointer py-1 text-sm font-medium text-ink">
+              {t('Куда уходят данные при текущих настройках')}
+            </summary>
+            <div class="mt-2">
+              <PrivacySummary settings={state} />
+            </div>
+          </details>
         </div>
       </Section>
 
       <Separator />
 
       <Section spacing="sm" id="settings-storage">
-        <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Хранение записей')}</h3>
+        <h3 class="mb-4 text-[15px] font-semibold text-ink">{t('Хранение записей')}</h3>
         <div class="space-y-4">
           <div class="flex flex-wrap items-center gap-2">
             {#each RETENTION_PRESETS as item (item.value)}
@@ -1454,7 +1570,7 @@
       <Separator />
 
       <Section spacing="sm" id="settings-calendar">
-        <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Календарь')}</h3>
+        <h3 class="mb-4 text-[15px] font-semibold text-ink">{t('Календарь')}</h3>
         <div class="space-y-2">
           <TextField
             label={t('Ссылка на календарь (.ics / webcal)')}
@@ -1471,7 +1587,7 @@
       <Separator />
 
       <Section spacing="sm" id="settings-system">
-        <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Система')}</h3>
+        <h3 class="mb-4 text-[15px] font-semibold text-ink">{t('Система')}</h3>
         <div class="space-y-4">
           <div>
             <span class="mb-1.5 block text-sm text-ink">{t('Язык интерфейса')}</span>
@@ -1509,15 +1625,9 @@
             </p>
           </div>
           <div>
-            <label for="start-login-cb" class="flex cursor-pointer items-center gap-2.5 text-sm text-ink">
-              <Checkbox
-                id="start-login-cb"
-                bind:checked={startAtLogin}
-                disabled={locked}
-                ariaLabel={t('Запускать Протокол при входе в систему')}
-              />
-              <span>{t('Запускать Протокол при входе в систему')}</span>
-            </label>
+            <Checkbox id="start-login-cb" bind:checked={startAtLogin} disabled={locked}>
+              <span class="text-sm text-ink">{t('Запускать Протокол при входе в систему')}</span>
+            </Checkbox>
             <p class="mt-1 pl-6 text-xs text-ink-faint">
               {t('Чтобы быстрая диктовка по горячей клавише всегда работала в фоне.')}
             </p>
@@ -1551,17 +1661,11 @@
       <Separator />
 
       <Section spacing="sm" id="settings-mcp">
-        <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Локальный MCP-сервер')}</h3>
+        <h3 class="mb-4 text-[15px] font-semibold text-ink">{t('Локальный MCP-сервер')}</h3>
         <div class="space-y-2">
-          <label for="mcp-write-cb" class="flex cursor-pointer items-center gap-2.5 text-sm text-ink">
-            <Checkbox
-              id="mcp-write-cb"
-              bind:checked={mcpAllowWrite}
-              disabled={locked}
-              ariaLabel={t('Разрешить внешним AI-приложениям изменять встречи')}
-            />
-            <span>{t('Разрешить AI-приложениям (Claude / Cursor) менять названия, заметки и словарь')}</span>
-          </label>
+          <Checkbox id="mcp-write-cb" bind:checked={mcpAllowWrite} disabled={locked}>
+            <span class="text-sm text-ink">{t('Разрешить AI-приложениям (Claude / Cursor) менять названия, заметки и словарь')}</span>
+          </Checkbox>
           <p class="pl-6 text-xs text-ink-soft">
             {t('По умолчанию MCP работает только на чтение')} (<code>protokol-api --mcp</code> {t('и')} <code>POST /mcp</code>).
             {t('Подключение к агентам (Claude, Codex, Cursor, OpenCode, AGY и др.) — в разделе «Справка».')}
@@ -1570,8 +1674,10 @@
       </Section>
 
       <Section spacing="sm" id="settings-s3">
-        <h3 class="mb-1 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Резервное копирование в S3')}</h3>
-        <p class="mb-4 text-xs text-ink-soft">{t('У этого раздела своя кнопка: он пишет в ваше хранилище, а не в настройки.')}</p>
+        <h3 class="mb-1 text-[15px] font-semibold text-ink">{t('Резервное копирование в S3')}</h3>
+        <p class="mb-4 text-xs text-ink-soft">
+          {t('Этот раздел не сохраняется сам: проверьте подключение и нажмите «Сохранить S3». Секретный ключ хранится на этом компьютере и в окно не возвращается.')}
+        </p>
         <div class="space-y-4">
           <TextField label="S3 Endpoint" bind:value={s3Endpoint} placeholder="https://s3.eu-central-003.backblazeb2.com" disabled={locked} />
           <div class="grid gap-4 sm:grid-cols-2">
@@ -1595,22 +1701,42 @@
             <Notice tone="success" title={s3Status} />
           {/if}
           <div class="flex flex-wrap items-center justify-end gap-3 pt-1">
+            <p class="mr-auto text-xs" role="status" aria-live="polite" data-s3-state={s3SaveState}>
+              {#if s3SaveState === "saving"}
+                <span class="text-ink-soft">{t('Сохраняем S3…')}</span>
+              {:else if s3SaveState === "saved"}
+                <span class="text-ink-soft">{t('S3 сохранено')}</span>
+              {:else if s3SaveState === "error"}
+                <span class="text-danger">{t('S3 не сохранено')}</span>
+              {:else if s3Dirty}
+                <span class="text-ink-soft">{t('Есть несохранённые изменения')}</span>
+              {/if}
+            </p>
             <Button variant="secondary" size="md" disabled={s3Busy || locked} loading={s3Busy} on:click={() => void checkS3()}>
               {t('Проверить S3')}
+            </Button>
+            <Button
+              variant="primary"
+              size="md"
+              disabled={locked || s3SaveState === "saving" || !s3Dirty}
+              loading={s3SaveState === "saving"}
+              on:click={() => void saveS3Section()}
+            >
+              {t('Сохранить S3')}
             </Button>
           </div>
         </div>
       </Section>
 
       <Section spacing="sm" id="settings-models">
-        <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Модели на этом Mac')}</h3>
+        <h3 class="mb-4 text-[15px] font-semibold text-ink">{t('Модели на этом Mac')}</h3>
         <LocalModels onChanged={onModelsChanged} />
       </Section>
 
       <Section spacing="sm" id="settings-diagnostics">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Диагностика')}</h3>
+            <h3 class="text-[15px] font-semibold text-ink">{t('Диагностика')}</h3>
             <p class="mt-1 text-xs text-ink-soft">
               {t('Что сломалось и на каком шаге. Полный журнал с вычищенными ключами — в отчёте.')}
             </p>
@@ -1673,7 +1799,7 @@
                       </Badge>
                       <span class="text-xs tabular-nums text-ink-faint">{problemTime(item.ts)}</span>
                       {#if item.run}
-                        <span class="text-[10px] tabular-nums text-ink-faint">{item.run}</span>
+                        <span class="text-[11px] tabular-nums text-ink-faint">{item.run}</span>
                       {/if}
                     </div>
                     <p class="text-sm text-ink">{item.message}</p>
@@ -1693,7 +1819,7 @@
 
       {#if health?.license}
           <Section spacing="sm" id="settings-license">
-          <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Лицензия')}</h3>
+          <h3 class="mb-4 text-[15px] font-semibold text-ink">{t('Лицензия')}</h3>
           <div class="flex flex-wrap items-center justify-between gap-3">
             <p class="text-sm text-ink-soft">
               {#if health.license.state === "licensed"}
@@ -1704,12 +1830,12 @@
                 {t('Срок пробного периода истёк. Загрузите файл лицензии.')}
               {/if}
             </p>
-            <label class="inline-block">
-              <input type="file" accept=".lic,.json,.txt" class="hidden" disabled={licBusy} on:change={onLicenceFile} />
-              <span class="cursor-pointer text-sm font-bold text-ink underline hover:opacity-75">
-                {licBusy ? t('Проверяем…') : t('Установить файл лицензии')}
-              </span>
-            </label>
+            <!-- A hidden input inside a label is reachable by mouse only: the button is
+                 what the keyboard can press, and it opens the same picker. -->
+            <input bind:this={licInput} type="file" accept=".lic,.json,.txt" class="hidden" tabindex="-1" disabled={licBusy} on:change={onLicenceFile} />
+            <Button variant="secondary" size="sm" disabled={licBusy} on:click={() => licInput?.click()}>
+              {licBusy ? t('Проверяем…') : t('Установить файл лицензии')}
+            </Button>
           </div>
         </Section>
       {/if}
@@ -1720,6 +1846,7 @@
     <Modal
       open={presetEditorOpen}
       title={presetEditing ? t('Свой режим выжимки') : t('Новый режим выжимки')}
+      closeLabel={t('Закрыть')}
       on:close={() => (presetEditorOpen = false)}
     >
       <div class="space-y-3">
@@ -1738,7 +1865,7 @@
         />
         {#if presetPrompt}
           <div class="rounded-md border border-line bg-canvas p-3">
-            <p class="mb-1 text-xs font-semibold uppercase tracking-wider text-ink-faint">
+            <p class="mb-1 text-xs font-semibold text-ink-soft">
               {t('Что уйдёт в модель')}
             </p>
             <pre class="max-h-48 overflow-auto whitespace-pre-wrap text-[11px] leading-relaxed text-ink-soft">{presetPrompt}</pre>
@@ -1762,5 +1889,32 @@
     </Modal>
   {/if}
 
+  <ConfirmDialog
+    open={confirmRemoteOpen}
+    title={t('Отправлять запись в удалённый сервис?')}
+    confirmLabel={t('Да, распознавать удалённо')}
+    cancelLabel={t('Оставить на этом Mac')}
+    onConfirm={confirmRemote}
+    onCancel={declineRemote}
+  >
+    <p>
+      {t('Аудио каждой новой встречи уйдёт в сервис распознавания целиком — с голосами, именами и номерами. Обезличивание работает уже по тексту, который вернёт сервис.')}
+    </p>
+    <p>{t('Живые субтитры во время записи останутся на этом Mac. Вернуть локальное распознавание можно в любой момент.')}</p>
+  </ConfirmDialog>
+
+  <ConfirmDialog
+    open={confirmMaskOffOpen}
+    title={t('Выключить маскирование?')}
+    confirmLabel={t('Да, выключить')}
+    cancelLabel={t('Оставить включённым')}
+    onConfirm={confirmMaskOff}
+    onCancel={declineMaskOff}
+  >
+    <p>
+      {t('Модель выжимки получит текст с настоящими именами, телефонами и номерами документов. Для внешнего провайдера это значит, что личные данные уйдут с компьютера.')}
+    </p>
+    <p>{t('Выключайте, только если модель работает на этом компьютере или текст уже обезличен.')}</p>
+  </ConfirmDialog>
 </div>
 

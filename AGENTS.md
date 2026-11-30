@@ -11,7 +11,7 @@ This file is what you need to work on the project without reading all of it.
 cd api && python3.12 -m venv .venv      # not bare python3: on macOS that is Xcode's 3.9 or 3.10
 .venv/bin/pip install -r requirements.txt
 .venv/bin/pip install pytest            # the tests; requirements.txt does not carry it
-.venv/bin/python -m pytest tests -q     # 596 tests, no network and no model files
+.venv/bin/python -m pytest tests -q     # 600 tests, no network and no model files
 cd ../web && npm install && npm run dev # the interface on :3000, /api is proxied
 cd ../web && npm run build              # the interface the desktop app ships
 cd ../desktop && STTSHKA_PYTHON=python3 npx electron .
@@ -43,7 +43,7 @@ Python 3.11 or newer, Node 18 or newer. Always work inside a venv: pip refuses t
 | `api/presets.py` | The person's own summary focuses, in `presets.json` beside the settings file. |
 | `api/model_store.py` | The on-device models: pinned Hugging Face sources, the verified and resumable download, and delete. |
 | `api/storage.py` | The files written 0600, and the FileVault check. |
-| `api/tests/` | 596 tests in 43 files. Each test gets its own settings folder. |
+| `api/tests/` | 600 tests in 44 files. Each test gets its own settings folder. |
 | `desktop/main.js` | The shell: a free port, the sidecar, the window. |
 | `desktop/build.sh`, `desktop/verify.sh` | The bundle for this platform, and the check that runs on it. |
 | `web/src/` | The Svelte interface (`App.svelte` is the shell and the document). |
@@ -100,7 +100,7 @@ Python 3.11 or newer, Node 18 or newer. Always work inside a venv: pip refuses t
 - **CoreML is off by default.** `config.USE_COREML` is `0`. On the three models of this project CoreML was 11% slower than the CPU provider, with 13% more CPU time and 33% more memory.
 - **The segmentation windows need their speaker order matched before they are averaged.** onnx_asr's pyannote decoder defines a `reorder` and never calls it, so each 5-second seam mixed two speakers. `diarization._stitch` matches the order over the shared frames. On the AMI meetings this was the cause of the extra speakers: the count went from 6 of 8 right to 8 of 8.
 - **The diarizer's lock covers the models, not the whole call.** Embedding and clustering were separated, so two diarizations no longer queue behind each other for the entire run. Re-measure before making them run in parallel anyway.
-- **Empty means "keep" in the settings file, except for the extra requirements.** `settings.write_pair` keeps the stored value when an argument is empty, because the dialog sends an empty key when only the model changed. `LLM_EXTRA` is the one field where empty means "erase".
+- **Empty means "keep" in the settings file, except for the extra requirements.** `settings.write_pair` keeps the stored value when an argument is empty, because the dialog sends an empty key when only the model changed. `LLM_EXTRA` is the one field where empty means "erase". Provider secrets do not live in that file: they go through `api/keychain.py` to macOS Keychain, with an owner-only fallback file on other systems.
 - **The port changes on every launch.** `desktop/main.js` takes a free port, and Chromium scopes localStorage to the origin including the port. That is why the history lives in `sessions.json` beside the settings file and not in the browser.
 - **`ditto` into an existing bundle appends.** Installing over an old copy leaves files of the previous build inside, and the signature stops passing `codesign --verify`. Remove the old application first.
 - **PyInstaller onedir, not onefile.** A one-file bundle unpacks about 200 MB of native libraries into a temporary directory on every launch.

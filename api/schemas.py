@@ -117,6 +117,7 @@ class SettingsState(BaseModel):
     """
 
     has_key: bool = Field(description="Whether a key is currently set")
+    key_state: str = Field(default="missing", description="missing, unverified, valid, invalid, or local")
     key_hint: str = Field(description="Masked key for display, e.g. sk-or-v1-…3709a")
     model: str = Field(description="Selected chat model id")
     base_url: str = Field(description="OpenAI-compatible API base URL; OpenRouter by default")

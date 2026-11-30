@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t } from "../i18n";
   import { IconButton } from "@monos/ui";
-  import { Pause, Play, Volume2, VolumeX } from "lucide-svelte";
+  import { Pause, Play, Volume2, VolumeX } from "@lucide/svelte";
   import { clock } from "../format";
 
   export let src = "";
@@ -85,7 +85,7 @@
       onTimeUpdate(currentTime, playing);
     }}
     on:error={onError}
-  />
+  ></audio>
 
   <IconButton
     label={playing ? t('Пауза') : t('Воспроизвести')}

@@ -29,6 +29,7 @@ import config
 from storage import write_private
 
 KEY_ENV = "OPENROUTER_API_KEY"
+KEY_STATE_ENV = "LLM_KEY_STATE"
 MODEL_ENV = "LLM_MODEL"
 BASE_URL_ENV = "OPENROUTER_BASE_URL"
 PRESET_ENV = "LLM_PRESET"
@@ -77,8 +78,55 @@ class KeyHint:
 
 
 def current_key() -> str:
-    """The key in force right now: the environment wins over the stored file."""
-    return (os.getenv(KEY_ENV) or config.OPENROUTER_API_KEY or "").strip()
+    """The key in force right now: the environment wins over Keychain."""
+    from keychain import get, set
+    legacy = _take_secret_from_settings(KEY_ENV)
+    if legacy:
+        set("llm:" + current_base_url().rstrip("/"), legacy)
+    env_key = (os.getenv(KEY_ENV) or config.OPENROUTER_API_KEY or "").strip()
+    return env_key or legacy or get("llm:" + current_base_url().rstrip("/"))
+
+
+def current_key_state() -> str:
+    """Whether the configured model can be used without another settings step.
+
+    A stored key is not a working key. Older installations have no state marker,
+    so they start as unverified and the interface asks for a connection check
+    instead of sending a request that is already known to be unwanted.
+    """
+    if is_local_llm():
+        return "local"
+    if not current_key():
+        return "missing"
+    state = os.getenv(KEY_STATE_ENV, "").strip().lower()
+    return state if state in ("valid", "invalid", "unverified") else "unverified"
+
+
+def save_key_state(state: str) -> None:
+    clean = state if state in ("valid", "invalid", "unverified") else "unverified"
+    _save_env_value(KEY_STATE_ENV, clean)
+
+
+def _take_secret_from_settings(name: str) -> str:
+    """Remove one legacy plaintext secret and return it for Keychain migration."""
+    path = settings_path()
+    if not path.is_file():
+        return ""
+    value = ""
+    kept: list[str] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#") and stripped.partition("=")[0].strip() == name:
+            value = stripped.partition("=")[2].strip().strip("'\"")
+        else:
+            kept.append(line)
+    if value:
+        write_private(path, "\n".join(kept).rstrip() + ("\n" if kept else ""))
+    return value
+
+
+def _remove_secret_from_settings(name: str) -> None:
+    _take_secret_from_settings(name)
 
 
 def provider_keys() -> dict[str, str]:
@@ -97,11 +145,15 @@ def provider_keys() -> dict[str, str]:
         return {}
     if not isinstance(data, dict):
         return {}
-    return {
-        str(address).strip().rstrip("/"): str(key).strip()
-        for address, key in data.items()
-        if isinstance(key, str) and key.strip()
-    }
+    addresses = [str(address).strip().rstrip("/") for address in data if str(address).strip()]
+    from keychain import get, set
+    values = {address: str(data.get(address, "")).strip() for address in addresses}
+    for address, secret in values.items():
+        if secret: set("llm:" + address, secret)
+    if any(values.values()):
+        os.environ[KEYS_ENV] = json.dumps({address: "" for address in addresses})
+        _remove_secret_from_settings(KEYS_ENV)
+    return {address: get("llm:" + address) for address in addresses if get("llm:" + address)}
 
 
 def key_for(base_url: str = "") -> str:
@@ -153,16 +205,25 @@ def write_pair(
                 continue
             kept.append(stripped)
     resolved = {
-        KEY_ENV: (key.strip() or stored.get(KEY_ENV, "")) if keep_key else "",
         MODEL_ENV: model.strip() or stored.get(MODEL_ENV, ""),
         BASE_URL_ENV: base_url.strip() or stored.get(BASE_URL_ENV, ""),
         PRESET_ENV: preset.strip() or stored.get(PRESET_ENV, ""),
-        KEYS_ENV: keys_json.strip() or stored.get(KEYS_ENV, ""),
         # `extra` is the one field where empty means "erase", not "keep": it is
         # a free-text box the user clears when the requirement no longer applies.
         # Everything else is a key or a value they are unlikely to blank.
         EXTRA_ENV: (extra or "").strip() if extra is not None else stored.get(EXTRA_ENV, ""),
     }
+    from keychain import set
+    if key.strip(): set("llm:" + (base_url.strip() or current_base_url()).rstrip("/"), key.strip())
+    if not keep_key: set("llm:" + (base_url.strip() or current_base_url()).rstrip("/"), "")
+    if keys_json.strip():
+        try:
+            values = json.loads(keys_json)
+            for address, secret in values.items():
+                if secret: set("llm:" + address.rstrip("/"), secret)
+            resolved[KEYS_ENV] = json.dumps({address.rstrip("/"): "" for address in values}, sort_keys=True)
+        except (ValueError, AttributeError): pass
+    resolved[KEY_ENV] = ""
     for name, value in resolved.items():
         if value:
             kept.append(f"{name}={value}")
@@ -194,7 +255,10 @@ def apply(
     if extra is not None:
         os.environ[EXTRA_ENV] = extra
     if keys_json:
-        os.environ[KEYS_ENV] = keys_json
+        try:
+            os.environ[KEYS_ENV] = json.dumps({address.rstrip("/"): "" for address in json.loads(keys_json)}, sort_keys=True)
+        except (ValueError, AttributeError):
+            os.environ.pop(KEYS_ENV, None)
     if not keep_key:
         os.environ.pop(KEY_ENV, None)
         config.OPENROUTER_API_KEY = ""
@@ -232,6 +296,10 @@ def save(
 
     write_pair(active, model, base_url, preset, extra, keys_json, keep_key=keep)
     apply(active, model, base_url, preset, extra, keys_json, keep_key=keep)
+    if active:
+        save_key_state("unverified")
+    elif not keep:
+        save_key_state("missing")
 
 
 def current_preset() -> str:
@@ -550,7 +618,12 @@ def current_stt_remote_url() -> str:
 
 
 def current_stt_remote_key() -> str:
-    return (os.getenv(STT_REMOTE_KEY_ENV, "") or "").strip()
+    from keychain import get, set
+    legacy = _take_secret_from_settings(STT_REMOTE_KEY_ENV)
+    if legacy:
+        set("stt:remote", legacy)
+    env_key = (os.getenv(STT_REMOTE_KEY_ENV, "") or "").strip()
+    return env_key or legacy or get("stt:remote")
 
 
 def current_stt_remote_provider() -> str:
@@ -600,9 +673,15 @@ def save_stt_remote(url: str, key: str, model: str, keep_key: bool = True) -> No
     if model.strip():
         _save_env_value(STT_REMOTE_MODEL_ENV, model.strip())
     if key.strip():
-        _save_env_value(STT_REMOTE_KEY_ENV, key.strip())
+        from keychain import set
+        set("stt:remote", key.strip())
+        os.environ.pop(STT_REMOTE_KEY_ENV, None)
+        _remove_secret_from_settings(STT_REMOTE_KEY_ENV)
     elif not keep_key:
-        _save_env_value(STT_REMOTE_KEY_ENV, "")
+        from keychain import set
+        set("stt:remote", "")
+        os.environ.pop(STT_REMOTE_KEY_ENV, None)
+        _remove_secret_from_settings(STT_REMOTE_KEY_ENV)
 
 
 def current_theme() -> str:
@@ -896,7 +975,14 @@ S3_KEYS = ("S3_ENDPOINT", "S3_REGION", "S3_BUCKET", "S3_KEY_ID", "S3_SECRET_KEY"
 
 
 def read_s3() -> dict[str, str]:
-    return {k: (os.getenv(k) or "").strip() for k in S3_KEYS}
+    values = {k: (os.getenv(k) or "").strip() for k in S3_KEYS if k != "S3_SECRET_KEY"}
+    from keychain import get, set
+    legacy = _take_secret_from_settings("S3_SECRET_KEY")
+    if legacy:
+        set("s3:secret", legacy)
+    secret = (os.getenv("S3_SECRET_KEY") or "").strip()
+    values["S3_SECRET_KEY"] = secret or legacy or get("s3:secret")
+    return values
 
 
 def write_s3(endpoint: str, region: str, bucket: str, key_id: str, secret_key: str) -> dict[str, str]:
@@ -911,9 +997,12 @@ def write_s3(endpoint: str, region: str, bucket: str, key_id: str, secret_key: s
     }
     path = settings_path()
     lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    from keychain import set
+    set("s3:secret", next_vals["S3_SECRET_KEY"])
+    os.environ.pop("S3_SECRET_KEY", None)
     kept = [line for line in lines if not any(line.startswith(f"{k}=") for k in S3_KEYS)]
     for k, v in next_vals.items():
-        if v:
+        if v and k != "S3_SECRET_KEY":
             kept.append(f"{k}={v}")
             os.environ[k] = v
         else:

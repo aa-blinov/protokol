@@ -43,12 +43,11 @@
     RefreshCw,
     RotateCcw,
     Settings as SettingsIcon,
-    ShieldCheck,
     Sun,
     Trash2,
     Monitor,
     X,
-  } from "lucide-svelte";
+  } from "@lucide/svelte";
   import { onDestroy, onMount, tick } from "svelte";
   import {
     analyseAudio,
@@ -97,6 +96,7 @@
   import Highlight from "./lib/components/Highlight.svelte";
   import Markdown from "./lib/components/Markdown.svelte";
   import Onboarding from "./lib/components/Onboarding.svelte";
+  import PrivacyBadge from "./lib/components/PrivacyBadge.svelte";
   import Recorder from "./lib/components/Recorder.svelte";
   import Review from "./lib/components/Review.svelte";
   import SettingsPanel from "./lib/components/Settings.svelte";
@@ -115,7 +115,10 @@
     humanDuration,
     localeCode,
     transcriptText,
+    type ExportKind,
   } from "./lib/format";
+  import { announce, announcement, focusHeading, modalOpen, rememberFocus } from "./lib/a11y";
+  import { privacyMode } from "./lib/privacy";
   import { chipClass, findHits } from "./lib/highlight";
   import { canReachModel } from "./lib/llm";
   import { clearDraft, loadDraft, type RecoverableDraft } from "./lib/recStore";
@@ -126,6 +129,16 @@
 
   const isDictationOverlay =
     typeof window !== "undefined" && new URLSearchParams(window.location.search).get("dictation_overlay") === "1";
+  // The desktop shell opens Settings as its own window at `?settings=1`: the form alone,
+  // no sidebar and no app bar, closed through the bridge. Without the bridge (a plain
+  // browser) the close button falls back to the app itself.
+  const isStandaloneSettings =
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("settings") === "1";
+
+  // Two windows show the same settings: the one that saved tells the other, so the
+  // privacy line on the home screen never describes the settings from before.
+  const settingsChannel: BroadcastChannel | null =
+    typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("protokol-settings") : null;
 
   let sessions: Session[] = [];
   let dictations: DictationItem[] = [];
@@ -225,6 +238,17 @@
       /* ignore */
     }
   }
+
+  /** «Только файлы»: no microphone, no Accessibility, straight to the file picker
+   *  on the home screen. Permissions are asked for when a feature needs them. */
+  function continueWithFiles() {
+    // The keyboard goes to the file picker, not to the heading the view change would pick.
+    skipNextViewFocus = true;
+    finishOnboarding();
+    settingsOpen = false;
+    view = "empty";
+    void tick().then(() => document.querySelector<HTMLElement>("[data-pick-files]")?.focus());
+  }
   let current: Session | null = null;
   let view: View = "empty";
   let busy: Busy = "none";
@@ -289,10 +313,28 @@
   // something the API then refuses.
   let audioFormats: string[] = ["WAV", "MP3", "M4A", "OGG", "FLAC", "MP4"];
   $: applyTextScale(pendingScale ?? settings?.text_scale ?? 1);
+  let appliedScale = 1;
   function applyTextScale(scale: number) {
     if (typeof document === "undefined") return;
     const clean = Math.min(1.75, Math.max(0.85, Number(scale) || 1));
+    appliedScale = clean;
     document.documentElement.style.setProperty("zoom", String(clean));
+    applyEffectiveWidth();
+  }
+
+  // Media queries do not see `zoom`: at 175 % a 1280-pixel window lays out about 730
+  // CSS pixels, but `min-[900px]` and `lg:` still match, so the sidebar and the settings
+  // index kept their desktop widths and the content was pushed off the side. These
+  // classes describe the width the layout actually has, and app.css narrows the grids
+  // by them.
+  function applyEffectiveWidth() {
+    if (typeof window === "undefined") return;
+    const width = window.innerWidth / (appliedScale || 1);
+    const root = document.documentElement;
+    root.classList.toggle("eff-lt-1024", width < 1024);
+    root.classList.toggle("eff-lt-900", width < 900);
+    root.classList.toggle("eff-lt-700", width < 700);
+    root.dataset.effectiveWidth = String(Math.round(width));
   }
 
   // The engine under the window stopped. The window stays: the history and the
@@ -301,8 +343,20 @@
   let engineRestarting = false;
   let preset = "";
   let shownMode: string | null = null;
-  let settingsOpen = false;
+  let settingsOpen = isStandaloneSettings;
   let settingsFrom: "empty" | "document" = "empty";
+  let restoreSettingsFocus: (() => void) | null = null;
+  let mainEl: HTMLElement | null = null;
+  let exportKind: ExportKind = "names";
+  let railHidden = false;
+  let helpTopic: "all" | "dictation" | "meetings" | "ai" | "mcp" = "all";
+  $: privacy = privacyMode(settings);
+  $: windowTitle = isStandaloneSettings
+    ? t('Настройки')
+    : current?.name || (settingsOpen ? t('Настройки') : view === "history" ? t('История') : t('Новая встреча'));
+  $: if (!isDictationOverlay && !isStandaloneSettings) {
+    window.protokolDesktop?.setWindowTitle?.(windowTitle.slice(0, 15));
+  }
 
   let localModels: LocalModelsState | null = null;
   let separate = true;
@@ -331,7 +385,9 @@
   let confirmDeleteId: string | null = null;
   let workingOn = "";
   let redoOpen = false;
-  let folded: Record<string, boolean> = { masked: true };
+  // The reverse map is its own section and starts folded: it is the one block on the
+  // page that holds the real names next to their placeholders.
+  let folded: Record<string, boolean> = { masked: true, reverse: true };
   let copiedKey = "";
 
   let recMic = true;
@@ -431,7 +487,9 @@
     return mode === "dark" ? t('Тема: тёмная') : t('Тема: светлая');
   }
 
-  $: window.protokolDesktop?.setRecording(recording);
+  // The settings window never records, and telling the shell «not recording» from it
+  // would contradict the main window in the middle of a call.
+  $: if (!isStandaloneSettings) window.protokolDesktop?.setRecording(recording);
 
   $: speakersReady = localModels?.models.some((m) => m.id === "diarization" && m.installed) ?? false;
   $: modelsMissing = localModels !== null && !localModels.ready;
@@ -513,7 +571,8 @@
   $: docSpeakers = currentAnalysis ? new Set(currentAnalysis.segments.map((s) => s.speaker)).size : 0;
   $: docTokens = currentAnalysis ? Object.keys(currentAnalysis.entity_map).length : 0;
   $: docHits = currentAnalysis ? findHits(currentAnalysis.transcript, docQuery) : [];
-  $: anyFolded = Object.values(folded).some(Boolean);
+  // «Развернуть всё» leaves the substitution table alone: it opens on its own click.
+  $: anyFolded = Object.entries(folded).some(([key, value]) => key !== "reverse" && value);
   $: llmConfigured = canReachModel(settings);
   $: canResummarise = Boolean(currentAnalysis?.masked_text.trim() && llmConfigured);
 
@@ -578,6 +637,9 @@
   let queueRunning = false;
 
   function enqueue(file: File, dualChannel = false, diarizeMic = false) {
+    // A file dropped on the welcome screen is the answer to it: importing never waits
+    // for the onboarding, or for any permission.
+    if (showOnboarding) finishOnboarding();
     fileQueue = [...fileQueue, { file, dualChannel, diarizeMic }];
     void runQueue();
   }
@@ -653,6 +715,7 @@
       draftRecording = null;
       void clearDraft();
       view = llmConfigured ? "review" : "document";
+      announce(t('Расшифровка готова: {name}', { name: session.name }));
     } catch (caught) {
       // Отмена — не отказ: человек сам попросил остановиться, и красная плашка
       // «Связь с внутренним сервисом прервалась» здесь была бы ложью.
@@ -705,6 +768,7 @@
       if (current?.id === updated.id) current = updated;
       shownMode = activePreset;
       view = "document";
+      announce(t('Выжимка готова'));
       return true;
     } catch (caught) {
       // Отменённая выжимка не оставляет ни ошибки, ни выжимки: панель остаётся
@@ -730,11 +794,65 @@
       askHistory = [{ question: q, result: res }, ...askHistory];
       askQuestion = "";
     } catch (caught) {
-      if (!isCancelled(caught)) askError = caught instanceof Error ? caught.message : String(caught);
+      if (!isCancelled(caught)) {
+        askError = caught instanceof Error ? caught.message : String(caught);
+        // A 401/403 marks the key invalid on the server. Pull that state back so
+        // the form does not keep offering a request that cannot succeed.
+        const latest = await getSettings().catch(() => null);
+        if (latest) settings = latest;
+      }
     } finally {
       askBusy = false;
       askAbort = null;
     }
+  }
+
+  /** Asks macOS for what this recording needs, at the moment it is needed.
+   *
+   *  The onboarding used to demand the microphone and Accessibility before anything
+   *  else worked, which blocked a person who only wanted to transcribe a file. Now the
+   *  microphone is asked for when a recording starts, and the computer-audio channel
+   *  checks Screen & System Audio Recording first: without it macOS hands over silence,
+   *  and the «Собеседник» channel came out empty with no error at all.
+   *  Returns false when the recording cannot start; the reason is already on screen. */
+  async function ensureCapturePermissions(): Promise<boolean> {
+    const bridge = window.protokolDesktop;
+    if (!bridge?.getPermissionsStatus) return true;
+    let status: { microphone: string; accessibility: boolean; screen?: string };
+    try {
+      status = await bridge.getPermissionsStatus();
+    } catch {
+      return true;
+    }
+    if (recMic && status.microphone !== "granted") {
+      let granted = false;
+      if (status.microphone === "not-determined" && bridge.requestMicrophonePermission) {
+        granted = await bridge.requestMicrophonePermission().catch(() => false);
+      }
+      if (!granted) {
+        fail(t('Нет доступа к микрофону. Разрешите его в Системных настройках → Конфиденциальность и безопасность → Микрофон.'));
+        toast({
+          title: t('Нужен доступ к микрофону'),
+          tone: "danger",
+          duration: 0,
+          action: { label: t('Открыть настройки macOS'), onClick: () => bridge.openMicrophoneSettings?.() },
+        });
+        return false;
+      }
+    }
+    if (recSystem && status.screen && status.screen !== "granted" && status.screen !== "not-determined") {
+      fail(t('Нет доступа к записи экрана и системного звука — без него звук собеседников не записывается. Разрешите его в Системных настройках → Конфиденциальность и безопасность → Запись экрана и системного звука.'));
+      toast({
+        title: t('Нужен доступ к записи системного звука'),
+        tone: "danger",
+        duration: 0,
+        action: bridge.openScreenRecordingSettings
+          ? { label: t('Открыть настройки macOS'), onClick: () => bridge.openScreenRecordingSettings?.() }
+          : null,
+      });
+      return false;
+    }
+    return true;
   }
 
   async function startRecording(calendarEvent: CalendarEvent | null = null) {
@@ -745,6 +863,10 @@
     starting = true;
     error = "";
     try {
+      if (!(await ensureCapturePermissions())) {
+        starting = false;
+        return;
+      }
       pendingCalendarEvent = calendarEvent;
       liveSessionSeq += 1;
       const seq = liveSessionSeq;
@@ -790,6 +912,7 @@
       recording = true;
       starting = false;
       settingsOpen = false;
+      announce(t('Запись началась'));
       clearInterval(recTimer);
       recTimer = window.setInterval(() => {
         if (!recPaused) recSeconds += 1;
@@ -805,9 +928,11 @@
     if (recPaused) {
       recorderHandle.resume();
       recPaused = false;
+      announce(t('Запись продолжается'));
     } else {
       recorderHandle.pause();
       recPaused = true;
+      announce(t('Запись на паузе'));
     }
   }
 
@@ -829,6 +954,7 @@
     pendingNotes = recNotes;
     recNotes = [];
     const { file, dualChannel } = handle.stop();
+    announce(t('Запись остановлена, начинаем расшифровку'));
     void analyse(file, dualChannel, recDiarizeMic);
   }
 
@@ -845,6 +971,7 @@
     recNotes = [];
     pendingNotes = [];
     recLevels = { mic: 0, system: 0 };
+    announce(t('Запись удалена'));
   }
 
   function renameSpeaker(oldLabel: string, newLabel: string) {
@@ -1091,7 +1218,44 @@
 
   function openSettings() {
     settingsFrom = view === "document" && current ? "document" : "empty";
+    if (!settingsOpen) restoreSettingsFocus = rememberFocus();
     settingsOpen = true;
+  }
+
+  /** Leaves Settings the way it was entered: the keyboard goes back to the control
+   *  that opened it, not to the top of the window. */
+  function closeSettings() {
+    if (isStandaloneSettings) {
+      closeStandaloneSettings();
+      return;
+    }
+    settingsOpen = false;
+    const back = restoreSettingsFocus;
+    restoreSettingsFocus = null;
+    if (back) {
+      skipNextViewFocus = true;
+      back();
+    }
+  }
+
+  function closeStandaloneSettings() {
+    if (window.protokolDesktop?.closeSettingsWindow) {
+      window.protokolDesktop.closeSettingsWindow();
+      return;
+    }
+    // No shell to close the window: open the app itself in its place.
+    window.location.search = "";
+  }
+
+  function onSettingsSaved(saved: SettingsState) {
+    settings = saved;
+    preset = saved.preset;
+    pendingScale = null;
+    try {
+      settingsChannel?.postMessage({ type: "saved" });
+    } catch {
+      /* a closed channel only means no second window to tell */
+    }
   }
 
   function onDrop(event: DragEvent) {
@@ -1123,17 +1287,37 @@
   }
 
   function onGlobalKey(event: KeyboardEvent) {
+    // A dialog, a field or a menu that already handled the key owns it.
+    if (event.defaultPrevented) return;
     const target = event.target as HTMLElement | null;
     const inField =
       target instanceof HTMLInputElement ||
       target instanceof HTMLTextAreaElement ||
-      target instanceof HTMLSelectElement;
+      target instanceof HTMLSelectElement ||
+      Boolean(target?.isContentEditable);
 
     if (event.key === "Escape") {
+      // The topmost layer takes Escape, one layer per press. A modal on screen closes
+      // itself; Settings behind it used to close in the same keystroke.
+      if (engineDown) {
+        engineDown = null;
+        return;
+      }
+      if (modalOpen()) return;
       if (redoOpen) redoOpen = false;
-      else if (settingsOpen) settingsOpen = false;
+      else if (settingsOpen && !isStandaloneSettings) closeSettings();
       else if (confirmDeleteId) confirmDeleteId = null;
       else if (query) query = "";
+      return;
+    }
+    if (isStandaloneSettings) return;
+    // Find next / previous, the macOS way. Return used to do this from anywhere on the
+    // page, which took Return away from every focused button and link in the document.
+    if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "g") {
+      if (showDocument && docHits.length) {
+        event.preventDefault();
+        stepDocSearch(event.shiftKey ? -1 : 1);
+      }
       return;
     }
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "o") {
@@ -1159,11 +1343,45 @@
       }
       return;
     }
-    if (event.key === "Enter" && docHits.length && showDocument && !(target instanceof HTMLInputElement)) {
-      event.preventDefault();
-      stepDocSearch(event.shiftKey ? -1 : 1);
-    }
+    // Return is deliberately not handled here: in the search field it steps through
+    // the matches (Transcript.svelte), and everywhere else it belongs to the control
+    // that has the focus.
   }
+
+  // ------------------------------------------------------------ focus and voice
+  // A view that changes moves the keyboard to its heading, so a screen reader reads
+  // where the person now is and the next Tab starts inside the new view rather than
+  // at the button that left the old one.
+  let lastViewKey = "";
+  let skipNextViewFocus = false;
+  $: viewKey = settingsOpen
+    ? "settings"
+    : modelsMissing
+      ? "models"
+      : showOnboarding
+        ? "onboarding"
+        : `${view}:${current?.id ?? ""}`;
+  $: if (booted) onViewKey(viewKey);
+
+  function onViewKey(key: string) {
+    if (key === lastViewKey) return;
+    const first = lastViewKey === "";
+    lastViewKey = key;
+    if (first) return;
+    if (skipNextViewFocus) {
+      skipNextViewFocus = false;
+      return;
+    }
+    void tick().then(() => focusHeading(mainEl));
+  }
+
+  // Analysis stages are announced when the stage changes, not on every percent.
+  let lastStage = "";
+  $: if (busy === "analysing" && progress && progress.stage !== lastStage) {
+    lastStage = progress.stage;
+    if (progress.message) announce(progress.message);
+  }
+  $: if (busy !== "analysing") lastStage = "";
 
   // Переименование из строки: F2 и карандаш раньше открывали поле, но фокус
   // оставался на body, и Esc поле не закрывал — клавиатурой переименовать было
@@ -1213,8 +1431,48 @@
   let unsubOpenFile: (() => void) | undefined;
   let unsubSidecarDown: (() => void) | undefined;
 
+  async function reloadSettings() {
+    try {
+      const loaded = await getSettings();
+      settings = loaded;
+      if (!preset) preset = loaded.preset;
+    } catch {
+      /* the window keeps what it had */
+    }
+  }
+
+  let unsubSettingsSync: (() => void) | undefined;
+
   onMount(async () => {
     if (isDictationOverlay) return;
+    if (isStandaloneSettings) {
+      // The settings window is the form and nothing else: no tray, no call detection,
+      // no file opening. Two windows listening to the tray would start two recorders.
+      await Promise.allSettled([
+        refreshModels(),
+        getS3().then((s) => (s3State = s)).catch(() => (s3State = null)),
+        getSettings()
+          .then((loaded) => {
+            settings = loaded;
+            preset = loaded.preset;
+            if (loaded.theme === "dark" || loaded.theme === "light" || loaded.theme === "system") {
+              themeMode = loaded.theme;
+            }
+          })
+          .catch(() => (settings = null)),
+      ]);
+      booted = true;
+      return;
+    }
+    // Settings saved in the other window, or anywhere while this one was in the
+    // background: read them again so the privacy line and the review screen are current.
+    const onSettingsMessage = () => void reloadSettings();
+    settingsChannel?.addEventListener("message", onSettingsMessage);
+    window.addEventListener("focus", onSettingsMessage);
+    unsubSettingsSync = () => {
+      settingsChannel?.removeEventListener("message", onSettingsMessage);
+      window.removeEventListener("focus", onSettingsMessage);
+    };
     void refreshDictations();
     unsubDictation = window.protokolDesktop?.onDictationUpdated?.(() => {
       void refreshDictations();
@@ -1246,7 +1504,17 @@
         if (busy === "none" && !recording) fileInput?.click();
       } else if (action === "history") backToHistory();
       else if (action === "home") goHome();
-      else if (action === "help") {
+      else if (action === "print") {
+        if (current) window.print();
+      } else if (action === "find") {
+        if (showDocument) focusTranscriptSearch();
+      } else if (action === "export-txt") {
+        exportCurrent("txt");
+      } else if (action === "export-md") {
+        exportCurrent("md");
+      } else if (action === "toggle-sidebar") {
+        toggleRail();
+      } else if (action === "help") {
         settingsOpen = false;
         view = "help";
       }
@@ -1307,6 +1575,8 @@
     unsubDictation?.();
     unsubOpenFile?.();
     unsubSidecarDown?.();
+    unsubSettingsSync?.();
+    settingsChannel?.close();
   });
 
   function restartEngine() {
@@ -1319,15 +1589,51 @@
     }
   }
 
+  function presetLabels(): Record<string, string> {
+    return Object.fromEntries((settings?.presets ?? []).map((item) => [item.key, item.label]));
+  }
+
+  /** The base of an exported file name, marked when the file holds placeholders only,
+   *  so the two variants cannot be mistaken for each other in Finder. */
+  function exportBase(kind: ExportKind): string {
+    const base = (current?.name ?? "").replace(/\.[^.]+$/, "");
+    return kind === "masked" ? `${base} (${t('обезличено')})` : base;
+  }
+
+  function focusTranscriptSearch() {
+    const el = document.querySelector<HTMLInputElement>(
+      `input[aria-label="${t('Поиск по расшифровке')}"]`,
+    );
+    el?.focus();
+    el?.select();
+  }
+
+  function exportCurrent(kind: "txt" | "md") {
+    if (!current) return;
+    if (kind === "txt") {
+      downloadText(
+        `${exportBase(exportKind)} (${t('расшифровка')}).txt`,
+        buildReport(current, presetLabels(), exportKind),
+      );
+    } else {
+      downloadText(
+        `${exportBase(exportKind)} (${t('протокол')}).md`,
+        buildMarkdownReport(current, presetLabels(), exportKind),
+      );
+    }
+  }
+
+  function toggleRail() {
+    railHidden = !railHidden;
+    announce(railHidden ? t('Боковая панель скрыта') : t('Боковая панель показана'));
+  }
+
   async function pushToS3() {
     if (!current || !settings) return;
     s3Uploading = true;
     try {
-      const md = buildMarkdownReport(
-        current,
-        Object.fromEntries(settings.presets.map((item) => [item.key, item.label])),
-      );
-      const name = `${current.name.replace(/\.[^.]+$/, "")}.md`;
+      const md = buildMarkdownReport(current, presetLabels(), exportKind);
+      const name = `${exportBase(exportKind)}.md`;
       const res = await uploadToS3(name, md);
       toast({ title: t('Сохранено в S3: {uri}', { uri: res.uri }), tone: "success" });
     } catch (e) {
@@ -1338,13 +1644,47 @@
   }
 </script>
 
-<svelte:window on:keydown={onGlobalKey} on:beforeunload={onBeforeUnload} />
+<svelte:window on:keydown={onGlobalKey} on:beforeunload={onBeforeUnload} on:resize={applyEffectiveWidth} />
+
+<!-- One polite region for the whole window: views, stages, recording, completion. -->
+<div class="sr-only" role="status" aria-live="polite" aria-atomic="true" data-announcer>{$announcement}</div>
 
 {#if isDictationOverlay}
   <DictationOverlay />
+{:else if isStandaloneSettings}
+  <div class="standalone-settings flex min-h-screen flex-col bg-canvas text-ink">
+    <!-- The window's own title bar carries the traffic lights; this strip is the drag
+         area under them and the one way out that does not need the mouse on a corner. -->
+    <div class={`macos-titlebar no-print sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-line bg-canvas/95 py-2 pr-3 backdrop-blur ${isDesktopMac ? "pl-[80px]" : "pl-4"}`}>
+      <h1 class="text-[15px] font-semibold text-ink">{t('Настройки')}</h1>
+      <Button variant="secondary" size="sm" on:click={closeStandaloneSettings}>
+        {t('Закрыть')}
+      </Button>
+    </div>
+    <main bind:this={mainEl} class="min-w-0 flex-1 px-4 py-5 lg:px-8">
+      <div class="mx-auto max-w-4xl">
+        {#if booted}
+          <section id="settings-panel" aria-label={t('Настройки')} class="space-y-4">
+            <SettingsPanel
+              standalone
+              initialState={settings}
+              initialS3={s3State}
+              onSaved={onSettingsSaved}
+              onTextScaleChange={(scale) => (pendingScale = scale)}
+              onModelsChanged={() => void refreshModels()}
+              onS3Saved={(saved) => (s3State = saved)}
+              {themeMode}
+              onThemeChange={setTheme}
+            />
+          </section>
+        {/if}
+      </div>
+    </main>
+  </div>
+  <Toaster />
 {:else}
 <div class="flex min-h-screen flex-col bg-canvas text-ink">
-  <TopBar title="" sticky bordered class="macos-titlebar">
+  <TopBar title="" sticky bordered class="macos-titlebar no-print">
     <div slot="leading" class={`flex min-w-0 items-center gap-2 ${isDesktopMac ? "pl-[72px]" : "pl-2"}`}>
       <button
         type="button"
@@ -1409,10 +1749,10 @@
   <div
     class={(modelsMissing || showOnboarding) && !settingsOpen
       ? "mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-4 py-6"
-      : "grid flex-1 grid-cols-1 min-[900px]:grid-cols-[270px_1fr] print:grid-cols-1"}
+      : `app-grid grid flex-1 grid-cols-1 print:grid-cols-1 ${railHidden ? "" : "min-[900px]:grid-cols-[270px_minmax(0,1fr)]"}`}
   >
     {#if !((modelsMissing || showOnboarding) && !settingsOpen)}
-    <div class="rail no-print order-2 border-t border-line bg-surface min-[900px]:order-1 min-[900px]:border-r min-[900px]:border-t-0">
+    <div class={`rail no-print order-2 border-t border-line bg-surface min-[900px]:order-1 min-[900px]:border-r min-[900px]:border-t-0 ${railHidden ? "hidden" : ""}`}>
       <Sidebar label={t('Навигация')} width="100%" bordered={false} scroll={false} class="!bg-surface">
         <div class="px-2 py-3">
           <nav aria-label={t('Разделы')} class="space-y-1">
@@ -1536,6 +1876,7 @@
 
     <!-- svelte-ignore a11y-no-noninteractive-element-interactions -->
     <main
+      bind:this={mainEl}
       class={`order-1 min-w-0 px-4 py-6 lg:order-2 lg:px-10 ${dragging ? "rounded-md ring-2 ring-accent" : ""}`}
       on:dragenter|preventDefault={() => {
         dragDepth += 1;
@@ -1572,11 +1913,7 @@
           <SettingsPanel
             initialState={settings}
             initialS3={s3State}
-            onSaved={(saved) => {
-              settings = saved;
-              preset = saved.preset;
-              pendingScale = null;
-            }}
+            onSaved={onSettingsSaved}
             onTextScaleChange={(scale) => (pendingScale = scale)}
             onModelsChanged={() => void refreshModels()}
             onS3Saved={(saved) => (s3State = saved)}
@@ -1589,6 +1926,7 @@
       {:else if showOnboarding}
         <Onboarding
           onFinish={finishOnboarding}
+          onFilesOnly={continueWithFiles}
           onOpenSettings={() => {
             finishOnboarding();
             openSettings();
@@ -1638,6 +1976,7 @@
               tone="info"
               title={t('Доступна новая версия Протокола ({version})', { version: appUpdate.latest_version ?? '' })}
               dismissible
+              dismissLabel={t('Скрыть')}
               on:dismiss={() => (updateDismissed = true)}
             >
               <div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1715,7 +2054,7 @@
               {#if workingOn}
                 <p class="min-w-0 truncate text-xs text-ink-soft">{workingOn}</p>
               {:else}
-                <span />
+                <span></span>
               {/if}
               <Button variant="secondary" size="sm" on:click={cancelAnalysis}>
                 {t('Отменить')}
@@ -1739,7 +2078,7 @@
               {#if workingOn}
                 <p class="min-w-0 truncate text-xs text-ink-soft">{workingOn}</p>
               {:else}
-                <span />
+                <span></span>
               {/if}
               <Button variant="secondary" size="sm" on:click={cancelSummary}>
                 {t('Отменить')}
@@ -1753,7 +2092,7 @@
 
         {#if error}
           <div class="mb-6">
-            <Notice tone="danger" title={t('Не получилось')} dismissible on:dismiss={() => (error = "")}>
+            <Notice tone="danger" title={t('Не получилось')} dismissible dismissLabel={t('Скрыть')} on:dismiss={() => (error = "")}>
               {error}
             </Notice>
           </div>
@@ -1765,16 +2104,26 @@
               <div>
                 <h2 class="text-xl font-bold tracking-tight text-ink">{t('Новая встреча')}</h2>
                 <p class="mt-1 text-sm text-ink-soft">
-                  {t('Запишите звонок или загрузите файл — расшифровка и маскирование работают локально.')}
+                  {privacy === "remote-stt" || privacy === "remote-stt-unmasked"
+                    ? t('Запишите звонок или загрузите файл. Распознавание сейчас идёт в удалённом сервисе — это меняется в настройках.')
+                    : t('Запишите звонок или загрузите файл — расшифровка работает на этом Mac.')}
                 </p>
               </div>
-              <Badge tone="accent">
-                <ShieldCheck class="mr-1 inline h-3.5 w-3.5" />
-                {t('ПДн не покидают устройство')}
-              </Badge>
+              <!-- The claim follows the settings: local and masked, the recording sent to a
+                   remote recogniser, or masking off. It used to say «ПДн не покидают
+                   устройство» in all three. -->
+              <PrivacyBadge
+                {settings}
+                onExplain={() => {
+                  settingsOpen = false;
+                  view = "help";
+                  error = "";
+                  helpTopic = "meetings";
+                }}
+              />
             </div>
 
-            <div class="grid gap-5 md:grid-cols-2">
+            <div class="home-grid grid gap-5 md:grid-cols-2">
               <Card padding="lg" class="flex flex-col justify-between gap-5">
                 <div class="space-y-2">
                   <h3 class="text-base font-bold text-ink">{t('Записать звонок')}</h3>
@@ -1804,6 +2153,7 @@
                   </div>
                   <button
                     type="button"
+                    data-pick-files
                     disabled={recording}
                     on:click={() => fileInput?.click()}
                     class="flex w-full flex-col items-center justify-center gap-1.5 rounded-md border border-dashed border-line-strong bg-canvas/50 px-4 py-6 text-center transition-colors hover:border-ink-soft hover:bg-canvas disabled:opacity-50"
@@ -1826,7 +2176,7 @@
                             <button
                               type="button"
                               aria-label={t('Убрать из очереди: {name}', { name: item.file.name })}
-                              class="text-ink-faint transition-colors hover:text-ink"
+                              class="inline-flex min-h-7 items-center rounded-ui px-1.5 text-ink-faint transition-colors hover:text-ink"
                               on:click={() => cancelQueued(index)}
                             >
                               {t('Убрать')}
@@ -1840,10 +2190,9 @@
                     </div>
                   {/if}
                   <div class="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs text-ink-soft">
-                    <label for="diarize-cb" class="flex cursor-pointer items-center gap-2">
-                      <Checkbox id="diarize-cb" bind:checked={separate} disabled={!speakersReady} ariaLabel={t('Разделять говорящих')} />
-                      <span>{t('Спикеры')}</span>
-                    </label>
+                    <Checkbox id="diarize-cb" bind:checked={separate} disabled={!speakersReady}>
+                      <span class="text-xs text-ink-soft">{t('Разделять говорящих')}</span>
+                    </Checkbox>
                     <div class="flex items-center gap-2">
                       <span>{t('Участников:')}</span>
                       <div class="w-28">
@@ -1951,6 +2300,9 @@
               </p>
             </header>
             <HelpPanel
+              bind:topic={helpTopic}
+              {settings}
+              onOpenSettings={openSettings}
               onStartOnboarding={() => {
                 showOnboarding = true;
                 settingsOpen = false;
@@ -1992,6 +2344,20 @@
                 <Button variant="primary" size="md" on:click={goHome}>{t('Перейти к записи')}</Button>
               </EmptyState>
             {:else}
+              {#if !llmConfigured}
+                <Notice tone="warning" title={t('Нужна рабочая модель')}>
+                  <p>
+                    {#if settings?.key_state === "invalid"}
+                      {t('Ключ API отклонён. Обновите его в настройках.')}
+                    {:else if settings?.key_state === "unverified"}
+                      {t('Ключ API сохранён, но не подтверждён. Проверьте подключение в настройках.')}
+                    {:else}
+                      {t('Ключ API не задан и локальная LLM не настроена.')}
+                    {/if}
+                  </p>
+                  <Button variant="secondary" size="sm" on:click={openSettings}>{t('Открыть настройки')}</Button>
+                </Notice>
+              {:else}
               <Card padding="lg" class="space-y-3">
                 <form class="flex flex-wrap items-center gap-2" on:submit|preventDefault={() => void runAsk()}>
                   <div class="min-w-[16rem] flex-1">
@@ -2011,23 +2377,24 @@
                   {/if}
                 </form>
                 {#if askError}
-                  <Notice tone="danger" title={t('Не удалось ответить')} dismissible on:dismiss={() => (askError = "")}>
+                  <Notice tone="danger" title={t('Не удалось ответить')} dismissible dismissLabel={t('Скрыть')} on:dismiss={() => (askError = "")}>
                     {askError}
                   </Notice>
                 {/if}
               </Card>
+              {/if}
 
               {#each askHistory as entry, idx (idx)}
                 <Card padding="lg" class="space-y-3">
-                  <div class="text-xs font-semibold uppercase tracking-wider text-ink-faint">
-                    <span class="normal-case text-ink">{t('Вопрос: {question}', { question: entry.question })}</span>
+                  <div class="text-sm font-semibold">
+                    <span class="text-ink">{t('Вопрос: {question}', { question: entry.question })}</span>
                   </div>
                   <div class="text-sm leading-relaxed text-ink">
                     <Markdown text={entry.result.answer} />
                   </div>
                   {#if entry.result.sources.length > 0}
                     <div class="space-y-1.5 border-t border-line pt-3">
-                      <div class="text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Источники')}</div>
+                      <div class="text-xs font-semibold text-ink-soft">{t('Источники')}</div>
                       <ul class="space-y-1.5">
                         {#each entry.result.sources as src (src.session_id)}
                           <li class="rounded-md border border-line bg-canvas px-3 py-2 text-xs">
@@ -2093,11 +2460,21 @@
                     {visibleSessions.length}
                     {tn(visibleSessions.length, ["запись", "записи", "записей"], ["record", "records"])}
                   </span>
-                  <Button variant="secondary" size="sm" on:click={() => exportSessions("md")}>
-                    {t('Экспорт всех .md')}
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    title={t('Файл содержит имена и номера в открытом виде')}
+                    on:click={() => exportSessions("md")}
+                  >
+                    {t('Экспорт всех .md (с именами)')}
                   </Button>
-                  <Button variant="secondary" size="sm" on:click={() => exportSessions("json")}>
-                    JSON
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    title={t('Файл содержит имена и номера в открытом виде')}
+                    on:click={() => exportSessions("json")}
+                  >
+                    {t('JSON (с именами)')}
                   </Button>
                 {/if}
               </div>
@@ -2540,7 +2917,7 @@
               {:else}
                 <button
                   type="button"
-                  class="mb-2 inline-flex min-h-7 items-center gap-1 rounded-ui px-1.5 text-xs text-ink-soft transition-colors hover:bg-surface hover:text-ink"
+                  class="no-print mb-2 inline-flex min-h-7 items-center gap-1 rounded-ui px-1.5 text-xs text-ink-soft transition-colors hover:bg-surface hover:text-ink"
                   on:click={() => backToHistory()}
                 >
                   <ChevronLeft class="h-3.5 w-3.5" />
@@ -2548,17 +2925,19 @@
                 </button>
                 <div class="flex items-start justify-between gap-3">
                   <h2 class="min-w-0 break-words text-xl font-bold tracking-tight text-ink">{current.name}</h2>
-                  <IconButton
-                    label={t('Переименовать встречу')}
-                    size="sm"
-                    on:click={() => {
-                      if (!current) return;
-                      docRenameDraft = current.name;
-                      docRenaming = true;
-                    }}
-                  >
-                    <Pencil class="h-4 w-4" />
-                  </IconButton>
+                  <span class="no-print shrink-0">
+                    <IconButton
+                      label={t('Переименовать встречу')}
+                      size="sm"
+                      on:click={() => {
+                        if (!current) return;
+                        docRenameDraft = current.name;
+                        docRenaming = true;
+                      }}
+                    >
+                      <Pencil class="h-4 w-4" />
+                    </IconButton>
+                  </span>
                 </div>
               {/if}
               <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
@@ -2645,44 +3024,62 @@
                 />
               </div>
               {#if settings.policy?.allow_export !== false}
+                <!-- Exports say what they hold. «С именами» is the document as on screen,
+                     real names and the substitution table included; «Обезличенный» is the
+                     text the model saw. Print is the screen, so it always has names. -->
+                <div class="export-kind flex items-center gap-1" role="group" aria-label={t('Что выгружать')}>
+                  <FilterChip
+                    class="!text-xs py-1"
+                    active={exportKind === "names"}
+                    on:click={() => (exportKind = "names")}
+                  >
+                    {t('С именами')}
+                  </FilterChip>
+                  <FilterChip
+                    class="!text-xs py-1"
+                    active={exportKind === "masked"}
+                    on:click={() => (exportKind = "masked")}
+                  >
+                    {t('Обезличенный')}
+                  </FilterChip>
+                </div>
                 <Button
                   variant="secondary"
                   size="sm"
+                  title={exportKind === "names" ? t('Файл содержит имена и номера в открытом виде') : t('Файл содержит только метки')}
                   on:click={() =>
                     current &&
-                    settings &&
                     downloadText(
-                      `${current.name.replace(/\.[^.]+$/, "")} (расшифровка).txt`,
-                      buildReport(
-                        current,
-                        Object.fromEntries(settings.presets.map((item) => [item.key, item.label])),
-                      ),
+                      `${exportBase(exportKind)} (${t('расшифровка')}).txt`,
+                      buildReport(current, presetLabels(), exportKind),
                     )}
                 >
-                  {t('Скачать .txt')}
+                  {exportKind === "names" ? t('Скачать .txt (с именами)') : t('Скачать .txt (обезличенный)')}
                 </Button>
                 <Button
                   variant="secondary"
                   size="sm"
+                  title={exportKind === "names" ? t('Файл содержит имена и номера в открытом виде') : t('Файл содержит только метки')}
                   on:click={() =>
                     current &&
-                    settings &&
                     downloadText(
-                      `${current.name.replace(/\.[^.]+$/, "")} (протокол).md`,
-                      buildMarkdownReport(
-                        current,
-                        Object.fromEntries(settings.presets.map((item) => [item.key, item.label])),
-                      ),
+                      `${exportBase(exportKind)} (${t('протокол')}).md`,
+                      buildMarkdownReport(current, presetLabels(), exportKind),
                     )}
                 >
-                  {t('Скачать .md')}
+                  {exportKind === "names" ? t('Скачать .md (с именами)') : t('Скачать .md (обезличенный)')}
                 </Button>
-                <Button variant="secondary" size="sm" on:click={() => window.print()}>
-                  {t('Печать / PDF')}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  title={t('Печатается то, что на экране, — с именами')}
+                  on:click={() => window.print()}
+                >
+                  {t('Печать / PDF (с именами)')}
                 </Button>
                 {#if s3State?.configured}
                   <Button variant="secondary" size="sm" disabled={s3Uploading} loading={s3Uploading} on:click={() => void pushToS3()}>
-                    {t('В S3')}
+                    {exportKind === "names" ? t('В S3 (с именами)') : t('В S3 (обезличенный)')}
                   </Button>
                 {/if}
               {/if}
@@ -2690,7 +3087,9 @@
                 variant="quiet"
                 size="sm"
                 on:click={() =>
-                  (folded = anyFolded ? {} : { summary: true, transcript: true, masked: true })}
+                  (folded = anyFolded
+                    ? { reverse: true }
+                    : { summary: true, transcript: true, masked: true, reverse: true })}
               >
                 {anyFolded ? t('Развернуть всё') : t('Свернуть всё')}
               </Button>
@@ -2701,7 +3100,7 @@
                 <div class="mb-3 flex items-baseline justify-between gap-4">
                   <button
                     type="button"
-                    class="inline-flex min-h-7 items-center gap-1.5 rounded-ui px-1 text-xs font-semibold uppercase tracking-wider text-ink-faint hover:text-ink"
+                    class="fold-toggle inline-flex min-h-7 items-center gap-1.5 rounded-ui px-1 text-sm font-semibold text-ink-soft hover:text-ink"
                     aria-expanded={!folded.summary}
                     on:click={() => (folded = { ...folded, summary: !folded.summary })}
                   >
@@ -2797,7 +3196,7 @@
               <div class="mb-3 flex items-baseline justify-between gap-4">
                 <button
                   type="button"
-                  class="inline-flex min-h-7 items-center gap-1.5 rounded-ui px-1 text-xs font-semibold uppercase tracking-wider text-ink-faint hover:text-ink"
+                  class="fold-toggle inline-flex min-h-7 items-center gap-1.5 rounded-ui px-1 text-sm font-semibold text-ink-soft hover:text-ink"
                   aria-expanded={!folded.transcript}
                     on:click={() => (folded = { ...folded, transcript: !folded.transcript })}
                 >
@@ -2837,7 +3236,7 @@
             {#if current.notes?.length}
               <Separator />
               <Section spacing="sm">
-                <h3 class="mb-3 text-xs font-semibold uppercase tracking-wider text-ink-faint">
+                <h3 class="mb-3 text-sm font-semibold text-ink-soft">
                   {t('Пометки со звонка')}
                 </h3>
                 <ul class="space-y-2">
@@ -2846,8 +3245,9 @@
                       {#if hasAudio}
                         <button
                           type="button"
+                          data-print-keep
                           title={t('Перемотать к пометке')}
-                          class="w-12 shrink-0 text-left tabular-nums text-xs text-ink-faint hover:text-accent-text hover:underline"
+                          class="min-h-7 w-12 shrink-0 text-left tabular-nums text-xs text-ink-faint hover:text-accent-text hover:underline"
                           on:click={() => seekTo(note.timeSec)}
                         >
                           {clock(note.timeSec)}
@@ -2868,7 +3268,7 @@
                 <div class="mb-3 flex items-baseline justify-between gap-4">
                   <button
                     type="button"
-                    class="inline-flex min-h-7 items-center gap-1.5 rounded-ui px-1 text-xs font-semibold uppercase tracking-wider text-ink-faint hover:text-ink"
+                    class="fold-toggle inline-flex min-h-7 items-center gap-1.5 rounded-ui px-1 text-sm font-semibold text-ink-soft hover:text-ink"
                     aria-expanded={!folded.summary}
                     on:click={() => (folded = { ...folded, summary: !folded.summary })}
                   >
@@ -2942,7 +3342,7 @@
               <div class="mb-3 flex items-baseline justify-between gap-4">
                 <button
                   type="button"
-                  class="inline-flex min-h-7 items-center gap-1.5 rounded-ui px-1 text-xs font-semibold uppercase tracking-wider text-ink-faint hover:text-ink"
+                  class="fold-toggle inline-flex min-h-7 items-center gap-1.5 rounded-ui px-1 text-sm font-semibold text-ink-soft hover:text-ink"
                   aria-expanded={!folded.masked}
                     on:click={() => (folded = { ...folded, masked: !folded.masked })}
                 >
@@ -2955,11 +3355,34 @@
                 </button>
               </div>
               {#if !folded.masked}
+                <!-- Only the placeholders: this block is what the model is sent, so the
+                     real values have no place in it. They live in the section below. -->
                 <Card padding="md" class="max-h-[28rem] overflow-y-auto text-sm leading-relaxed">
                   <Highlight text={currentAnalysis.masked_text} mode="masked" entityMap={currentAnalysis.entity_map} />
                 </Card>
-                {#if docTokens > 0}
-                  <ul class="mt-3 grid gap-1.5 sm:grid-cols-2">
+              {/if}
+            </Section>
+
+            {#if docTokens > 0}
+              <Separator />
+              <Section spacing="sm">
+                <div class="mb-3 flex items-baseline justify-between gap-4">
+                  <button
+                    type="button"
+                    class="fold-toggle inline-flex min-h-7 items-center gap-1.5 rounded-ui px-1 text-sm font-semibold text-ink-soft hover:text-ink"
+                    aria-expanded={!folded.reverse}
+                    aria-controls="reverse-map"
+                    on:click={() => (folded = { ...folded, reverse: !folded.reverse })}
+                  >
+                    <ChevronDown class={`no-print h-3.5 w-3.5 transition-transform ${folded.reverse ? "-rotate-90" : ""}`} />
+                    {t('Таблица замен — только на этом компьютере')}
+                  </button>
+                </div>
+                <p class="mb-3 text-xs text-ink-soft">
+                  {t('Какие настоящие значения стоят за метками. Хранится здесь и в модель никогда не отправляется: по ней ответ модели возвращается к именам.')}
+                </p>
+                {#if !folded.reverse}
+                  <ul id="reverse-map" class="grid gap-1.5 sm:grid-cols-2" data-reverse-map>
                     {#each Object.entries(currentAnalysis.entity_map) as [token, value] (token)}
                       <li class="flex items-baseline gap-2 text-xs">
                         <span class={chipClass(token.replace(/_\d+$/, ""))}>{token}</span>
@@ -2968,8 +3391,8 @@
                     {/each}
                   </ul>
                 {/if}
-              {/if}
-            </Section>
+              </Section>
+            {/if}
           </article>
         {/if}
       {/if}
@@ -2980,10 +3403,16 @@
 </div>
 
 {#if engineDown && !isDictationOverlay}
-  <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+  <div
+    class="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+    role="alertdialog"
+    aria-modal="true"
+    aria-labelledby="engine-down-title"
+    data-engine-down
+  >
     <Card padding="lg" class="w-full max-w-lg space-y-4">
       <div class="space-y-1">
-        <h2 class="text-lg font-bold text-ink">{t('Движок обработки остановился')}</h2>
+        <h2 id="engine-down-title" class="text-lg font-bold text-ink">{t('Движок обработки остановился')}</h2>
         <p class="text-sm text-ink-soft">
           {engineDown.message}
         </p>
@@ -2993,7 +3422,7 @@
       </div>
       {#if engineDown.detail}
         <details class="rounded-md border border-line bg-canvas px-3 py-2">
-          <summary class="cursor-pointer text-xs font-semibold uppercase tracking-wider text-ink-faint">
+          <summary class="min-h-7 cursor-pointer py-1 text-xs font-semibold text-ink-soft">
             {t('Что сказал движок')}
           </summary>
           <pre class="mt-2 max-h-40 overflow-auto whitespace-pre-wrap text-[11px] leading-relaxed text-ink-soft">{engineDown.detail}</pre>

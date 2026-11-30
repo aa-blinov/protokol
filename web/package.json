@@ -1,30 +1,32 @@
 {
   "name": "protokol-web",
   "private": true,
-  "version": "1.2.2",
+  "version": "1.3.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "svelte-check --tsconfig ./tsconfig.json && vite build",
     "preview": "vite preview",
     "e2e": "node e2e/run.mjs",
+    "e2e:ui": "node e2e/ui.mjs",
+    "i18n:check": "node e2e/i18n-check.mjs",
     "shots": "node e2e/shots.mjs"
   },
   "dependencies": {
-    "@monos/ui": "github:aa-blinov/monos-ui",
-    "lucide-svelte": "^0.302.0"
+    "@lucide/svelte": "^1.84.0",
+    "@monos/ui": "github:aa-blinov/monos-ui"
   },
   "devDependencies": {
-    "@sveltejs/vite-plugin-svelte": "^3.1.2",
+    "@sveltejs/vite-plugin-svelte": "^6.2.4",
     "@tsconfig/svelte": "^5.0.4",
     "@types/node": "^22.10.2",
     "autoprefixer": "^10.4.20",
     "playwright-core": "^1.64.0",
     "postcss": "^8.4.49",
-    "svelte": "^4.2.19",
-    "svelte-check": "^3.8.6",
+    "svelte": "^5.59.2",
+    "svelte-check": "^4.7.8",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.6.3",
-    "vite": "^5.4.11"
+    "vite": "^6.4.6"
   }
 }

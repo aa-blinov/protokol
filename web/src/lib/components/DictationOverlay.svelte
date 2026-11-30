@@ -1,6 +1,6 @@
 <script lang="ts">
   import { t } from "../i18n";
-  import { Mic, Square, X } from "lucide-svelte";
+  import { Mic, Square, X } from "@lucide/svelte";
   import { onDestroy, onMount } from "svelte";
   import { dictateAudio, getSettings } from "../../api";
   import { loadSounds, playCueKind, prefetchSounds, type SoundsState } from "../sounds";
@@ -154,6 +154,7 @@
       statusText = t('Идёт диктовка…');
       playCue("start");
       window.protokolDesktop?.setDictationState?.(true);
+      void checkAccessibility();
       if (stopRequested) {
         stopRequested = false;
         handleStop();
@@ -222,6 +223,31 @@
     }
   }
 
+  // Accessibility is what lets the text be pasted at the cursor. It is asked for here,
+  // when a dictation actually starts, instead of blocking the first launch: without it
+  // the dictation still works and the text lands on the clipboard. Asked once per run of
+  // the overlay, so a person who said no is not prompted on every key press.
+  let axMissing = false;
+  let axAsked = false;
+
+  async function checkAccessibility() {
+    const bridge = window.protokolDesktop;
+    if (!bridge?.getPermissionsStatus) return;
+    try {
+      const status = await bridge.getPermissionsStatus();
+      axMissing = status.accessibility === false;
+    } catch {
+      return;
+    }
+    if (axMissing && !axAsked) {
+      axAsked = true;
+      // The keymon helper installs the global event monitor and therefore owns
+      // the Accessibility grant. It asks macOS itself; asking for the Electron
+      // process here produced a second, useless permission alert.
+      statusText = t('macOS спросит доступ для keymon — это нужно для удержания клавиши и вставки.');
+    }
+  }
+
   function stopRecording() {
     clearTimers();
     window.protokolDesktop?.setDictationState?.(false);
@@ -267,7 +293,11 @@
       }
       const delivery = await window.protokolDesktop?.deliverDictation?.(text);
       phase = "done";
-      statusText = delivery?.pasted ? t('Вставлено') : t('Скопировано в буфер');
+      statusText = delivery?.pasted
+        ? t('Вставлено')
+        : axMissing
+          ? t('Скопировано в буфер — для вставки нужен Универсальный доступ')
+          : t('Скопировано в буфер');
       scheduleHide(2000);
     } catch (e) {
       phase = "error";
@@ -312,6 +342,21 @@
     }
   }
 
+  // The keyboard path through the overlay. The window usually floats without focus and
+  // the hotkey (and the cancel key the shell listens for) drive it; when it does have
+  // focus — VoiceOver moved there, or it was clicked — Return stops and pastes, Escape
+  // cancels, and both buttons are reachable with Tab.
+  function onOverlayKey(event: KeyboardEvent) {
+    if (phase !== "recording") return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      cancelRecording();
+    } else if (event.key === "Enter" && !(event.target instanceof HTMLButtonElement)) {
+      event.preventDefault();
+      stopRecording();
+    }
+  }
+
   function fmt(sec: number): string {
     const m = Math.floor(sec / 60);
     const s = sec % 60;
@@ -345,10 +390,14 @@
   });
 </script>
 
+<svelte:window on:keydown={onOverlayKey} />
+
 <div class="flex h-screen w-screen items-center justify-center bg-transparent p-2 select-none">
   <div
     class="flex items-center gap-3 rounded-full border border-line bg-surface px-4 py-2 text-ink shadow-xl"
     style="background-color: var(--bg-surface, var(--surface, #24211d)); opacity: 1;"
+    role="group"
+    aria-label={t('Диктовка')}
   >
     <span
       class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full {phase === 'recording'
@@ -371,9 +420,11 @@
 
     <div class="min-w-0">
       <div class="flex items-center gap-2 text-xs font-semibold">
-        <span>{statusText || t('Протокол')}</span>
+        <!-- The phase, read out as it changes: «Идёт диктовка…», «Расшифровка…»,
+             «Вставлено». The timer is left out of the region, or it would speak every second. -->
+        <span role="status" aria-live="polite">{statusText || t('Протокол')}</span>
         {#if phase === "recording"}
-          <span class="tabular-nums text-ink-soft">{fmt(seconds)}</span>
+          <span class="tabular-nums text-ink-soft" aria-hidden="true">{fmt(seconds)}</span>
         {/if}
       </div>
     </div>
@@ -381,19 +432,21 @@
     {#if phase === "recording"}
       <button
         type="button"
-        class="rounded-full bg-surface-2 p-1.5 text-ink hover:bg-line"
-        title={t('Остановить и вставить')}
+        class="inline-flex h-7 w-7 items-center justify-center rounded-full bg-surface-2 text-ink hover:bg-line"
+        title={t('Остановить и вставить (Return)')}
+        aria-label={t('Остановить и вставить')}
         on:click={stopRecording}
       >
-        <Square class="h-3 w-3 fill-current" />
+        <Square class="h-3 w-3 fill-current" aria-hidden="true" />
       </button>
       <button
         type="button"
-        class="rounded-full p-1 text-ink-faint hover:bg-surface-2 hover:text-ink"
-        title={t('Отменить')}
+        class="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink-faint hover:bg-surface-2 hover:text-ink"
+        title={t('Отменить (Esc)')}
+        aria-label={t('Отменить диктовку')}
         on:click={cancelRecording}
       >
-        <X class="h-3.5 w-3.5" />
+        <X class="h-3.5 w-3.5" aria-hidden="true" />
       </button>
     {/if}
   </div>

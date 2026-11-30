@@ -152,9 +152,11 @@ USE_COREML=1 open "/Applications/Протокол.app"
 
 ## Если macOS ругается на подпись
 
-По умолчанию сборка подписывается ad-hoc: она работает на той машине, где собрана, а
-на других macOS предупредит, что разработчик не известен. Для личного использования
-достаточно правого клика → «Открыть» или `xattr -cr "/Applications/Протокол.app"`.
+По умолчанию сборка подписывается ad-hoc с hardened runtime: она работает на той машине,
+где собрана, а на других macOS предупредит, что разработчик не известен. Для личного
+использования достаточно правого клика → «Открыть» или `xattr -cr "/Applications/Протокол.app"`.
+В бандл входят `PrivacyInfo.xcprivacy` и текст политики конфиденциальности; секреты
+провайдеров хранятся в macOS Keychain, а ATS разрешает HTTP только для loopback.
 
 Для установки у других людей нужна подпись Developer ID и нотаризация. Сборка умеет
 это, если заданы две переменные:
@@ -190,7 +192,7 @@ Developer ID и учётная запись Apple Developer нужны влад�
 | `desktop/package.json` | `electron-builder` конфиг: цели `mac/arm64` и `linux` (AppImage, deb) |
 | `desktop/build.sh`, `desktop/verify.sh` | Сборка и проверка под текущую платформу; `build-macos.sh`/`verify-macos.sh`, обёртки |
 | `desktop/entitlements.mac.plist` | Hardened runtime: JIT, локальная сеть, чтение файлов |
-| `api/sttshka-api.spec` | PyInstaller spec для sidecar |
+| `api/protokol-api.spec` | PyInstaller spec для sidecar |
 | `api/main.py` | `__main__`-блок читает `PORT`/`HOST`, оболочке достаточно породить бинарь |
 
 ## Отладка

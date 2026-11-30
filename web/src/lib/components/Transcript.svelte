@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t } from "../i18n";
   import { IconButton, SearchField } from "@monos/ui";
-  import { ChevronDown, ChevronUp } from "lucide-svelte";
+  import { ChevronDown, ChevronUp } from "@lucide/svelte";
   import { afterUpdate } from "svelte";
   import type { AnalysisResult } from "../../api";
   import { clock, speakerIdentity, speakerLabel } from "../format";
@@ -174,7 +174,7 @@
                       {#each suggestedSpeakers as name (name)}
                         <button
                           type="button"
-                          class="rounded border border-line bg-surface px-1 py-0.5 text-[10px] text-ink-soft hover:text-ink"
+                          class="inline-flex min-h-7 items-center rounded border border-line bg-surface px-1.5 text-[11px] text-ink-soft hover:text-ink"
                           on:mousedown|preventDefault={() => {
                             speakerDraft = name;
                             commitSpeakerEdit(speakerIdentity(segment));
@@ -189,6 +189,7 @@
               {:else if onRenameSpeaker}
                 <button
                   type="button"
+                  data-print-keep
                   title={t('Переименовать спикера')}
                   class={`inline-flex min-h-7 items-center text-left text-xs font-semibold hover:underline ${segment.label === "Вы" ? "text-accent-text" : "text-ink-soft"}`}
                   on:click={() => startSpeakerEdit(speakerIdentity(segment))}
@@ -203,6 +204,7 @@
               {#if onSeek}
                 <button
                   type="button"
+                  data-print-keep
                   title={t('Перемотать к этой реплике')}
                   aria-label={t('Перемотать к {time}, {speaker}', {
                     time: clock(segment.start),
@@ -231,7 +233,7 @@
                       if (e.key === "Escape" && !savingTurn) editingTurn = null;
                       if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void commitTurnEdit(index, segment.text);
                     }}
-                  />
+                  ></textarea>
                   <div class="flex flex-wrap items-center gap-2 text-[11px] text-ink-faint">
                     <button
                       type="button"
@@ -273,7 +275,7 @@
                       type="button"
                       title={turnEditBusy ? t('Дождитесь, пока сохранится предыдущая правка') : t('Поправить реплику')}
                       aria-label={t('Поправить реплику')}
-                      class="mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[11px] text-ink-faint hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+                      class="no-print inline-flex min-h-7 shrink-0 items-center rounded px-1.5 text-xs text-ink-faint hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
                       disabled={turnEditBusy}
                       on:click={() => startTurnEdit(index, segment.text)}
                     >

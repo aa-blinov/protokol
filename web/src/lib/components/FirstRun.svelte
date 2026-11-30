@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t } from "../i18n";
   import { Badge, Button, Card, Notice, Progress } from "@monos/ui";
-  import { Download, Mic, ShieldCheck, SlidersHorizontal, Users } from "lucide-svelte";
+  import { Download, Mic, ShieldCheck, SlidersHorizontal, Users } from "@lucide/svelte";
   import {
     cancelLocalModels,
     downloadLocalModels,
@@ -89,7 +89,7 @@
 
 <div class="mx-auto w-full max-w-4xl space-y-6 py-4">
   <header class="space-y-2">
-    <div class="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-accent-text">
+    <div class="inline-flex items-center gap-2 text-xs font-medium text-accent-text">
       <ShieldCheck class="h-4 w-4" />
       <span>{t('Первый запуск')}</span>
     </div>
@@ -104,7 +104,7 @@
   <Card padding="lg" class="space-y-5">
     <div class="space-y-3">
       <div class="flex items-baseline justify-between gap-2">
-        <h2 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">
+        <h2 class="text-[15px] font-semibold text-ink">
           {t('Что будет загружено')}
         </h2>
         <span class="text-xs tabular-nums text-ink-soft">{t('Всего {size} МБ', { size: totalMb })}</span>

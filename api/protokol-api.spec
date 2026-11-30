@@ -4,10 +4,14 @@
 # a temp dir on every launch, which would add seconds to an app the user opens
 # all day. Models stay outside the bundle either way.
 import sys  # noqa: F401  (kept: PyInstaller spec files are exec'd with it available)
+from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_all
 
 datas, binaries, hiddenimports = [], [], []
+_spec_path = Path(SPECPATH).resolve()
+_spec_dir = _spec_path if _spec_path.is_dir() else _spec_path.parent
+datas.append((str(_spec_dir.parent / "docs" / "PRIVACY.md"), "."))
 
 # onnxruntime ships native libraries and transformer/tokenizer data files that
 # static analysis of our imports cannot see; collect them wholesale.

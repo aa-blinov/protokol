@@ -1,4 +1,5 @@
 import type { Entity } from "../api";
+import { t } from "./i18n";
 
 export interface Hit {
   start: number;
@@ -113,7 +114,14 @@ export function buildHighlightedPieces(
 
 const TOKEN_RE = /\[([A-Z_]+_\d+)(?:\|[a-z]+)?\]/g;
 
-export function buildMaskedPieces(text: string, entityMap: Record<string, string>): TextPiece[] {
+/** The masked text as chips. `reveal` puts the real value into each chip's tooltip; the
+ *  previews of what the model is sent leave it off, so that the one view meant to show
+ *  "what leaves" does not also show, on hover, everything that does not. */
+export function buildMaskedPieces(
+  text: string,
+  entityMap: Record<string, string>,
+  reveal = false,
+): TextPiece[] {
   const pieces: TextPiece[] = [];
   let cursor = 0;
   TOKEN_RE.lastIndex = 0;
@@ -129,7 +137,7 @@ export function buildMaskedPieces(text: string, entityMap: Record<string, string
       kind: "token",
       text: match[0],
       chip: chipClass(type),
-      title: orig ? `${token} → ${orig}` : "Неизвестная метка",
+      title: !orig ? t("Неизвестная метка") : reveal ? `${token} → ${orig}` : token,
     });
     cursor = match.index + match[0].length;
   }

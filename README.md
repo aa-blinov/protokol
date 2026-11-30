@@ -113,7 +113,7 @@ The pipeline is split in two on purpose. Transcription takes about 30 s for a 20
 
 ## Configuration
 
-Everything the app needs at run time lives in one file next to the settings, `.env` by default, or the file `PROTOKOL_ENV_FILE` points at (`STTSHKA_ENV_FILE` is still read as the old name). The settings panel in the interface writes the same file, so a key typed there works on the next request without a restart.
+Non-secret settings live in one file next to the settings, `.env` by default, or the file `PROTOKOL_ENV_FILE` points at (`STTSHKA_ENV_FILE` is still read as the old name). The settings panel writes that file directly, so a change works without a restart. Provider credentials are stored in macOS Keychain on macOS and in an owner-only `secrets.json` fallback on other systems; they are never returned to the interface or bundled into the app.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
@@ -160,7 +160,7 @@ The example file is [docs/policy.example.json](docs/policy.example.json), and th
 cd api && python3.12 -m venv .venv         # not bare python3: on macOS that is Xcode's 3.9 or 3.10
 .venv/bin/pip install -r requirements.txt
 .venv/bin/pip install pytest               # for the tests; requirements.txt does not carry it
-.venv/bin/python -m pytest tests -q        # 559 tests, no network and no model files
+.venv/bin/python -m pytest tests -q        # 600 tests, no network and no model files
 cd ../web && npm install && npm run dev    # the interface on :3000, /api is proxied
 cd ../web && npm run build                 # the interface the desktop app ships
 cd ../desktop && STTSHKA_PYTHON=python3 npx electron .

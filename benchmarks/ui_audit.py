@@ -17,8 +17,12 @@ Exits with the number of failures so verify.sh can gate on it.
 from __future__ import annotations
 
 import base64
+import atexit
 import json
+import os
+import shutil
 import subprocess
+import tempfile
 import sys
 import time
 import urllib.request
@@ -29,7 +33,7 @@ from cdp import CDP  # noqa: E402  (vendored: verify.sh runs system python3)
 
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 CDP_PORT = 9331
-PROFILE = "/tmp/protokol-ui-audit"
+PROFILE = ""
 
 # Runs inside the page. Returns raw rgb so the maths stays in Python, where it
 # can be reasoned about, instead of being spread across a regex.
@@ -252,13 +256,17 @@ def audit_interactive(tab) -> list[str]:
 
 
 def main() -> int:
+    global PROFILE
+    temp_profile = tempfile.mkdtemp(prefix="protokol-ui-audit-")
+    os.chmod(temp_profile, 0o700)
+    PROFILE = temp_profile
     port = next((a for a in sys.argv[1:] if not a.startswith("--")), "8000")
     width = 1280
     for arg in sys.argv:
         if arg.startswith("--width="):
             width = int(arg.split("=")[1])
 
-    subprocess.Popen(
+    chrome = subprocess.Popen(
         [
             CHROME,
             "--headless=new",
@@ -274,6 +282,13 @@ def main() -> int:
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
+    def cleanup() -> None:
+        if chrome.poll() is None:
+            chrome.terminate()
+            try: chrome.wait(timeout=5)
+            except subprocess.TimeoutExpired: chrome.kill()
+        shutil.rmtree(temp_profile, ignore_errors=True)
+    atexit.register(cleanup)
 
     target = None
     for _ in range(50):
@@ -287,6 +302,9 @@ def main() -> int:
             pass
         time.sleep(0.2)
     if not target:
+        chrome.terminate()
+        chrome.wait(timeout=5)
+        shutil.rmtree(temp_profile, ignore_errors=True)
         print("Chrome не поднялся")
         return 2
 
@@ -333,7 +351,7 @@ def main() -> int:
     nested_bad = len(nested) and not nested[0].endswith("нет")
     total = len(failures) + (1 if nested_bad else 0)
 
-    Path("/tmp/ui-audit.json").write_text(
+    Path(temp_profile, "ui-audit.json").write_text(
         json.dumps({"checked": checked, "failures": failures, "layout": layout,
                     "nested_interactive": nested}, ensure_ascii=False, indent=2))
     print(f"Проверено текстовых пар: {checked}")
@@ -343,9 +361,11 @@ def main() -> int:
     if nested_bad:
         print(f"Провалов: {total}\n")
         print(f"  документ  вложенные интерактивные элементы: {nested[0].split(': ', 1)[-1]}")
+        chrome.terminate(); chrome.wait(timeout=5); shutil.rmtree(temp_profile, ignore_errors=True)
         return total
     if not failures:
         print("Контраст в порядке во всех состояниях и обеих темах.")
+        chrome.terminate(); chrome.wait(timeout=5); shutil.rmtree(temp_profile, ignore_errors=True)
         return 0
 
     print(f"Провалов: {total}\n")
@@ -360,6 +380,7 @@ def main() -> int:
         print(f"          <{failure['tag']} class=\"{failure['cls']}\"> {failure['text']}")
         print(f"          текст rgb({failure['fg']['r']},{failure['fg']['g']},{failure['fg']['b']}) "
               f"на rgb({failure['bg']['r']},{failure['bg']['g']},{failure['bg']['b']})")
+    chrome.terminate(); chrome.wait(timeout=5); shutil.rmtree(temp_profile, ignore_errors=True)
     return total
 
 

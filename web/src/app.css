@@ -137,6 +137,174 @@ body {
   -webkit-app-region: no-drag;
 }
 
+/* Pointer targets on macOS are at least 28 px. The compact participant field
+   was 27 px while its adjacent buttons were 28 px. */
+main input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="number"]) {
+  min-height: 28px;
+}
+
+/* Settings is a form, not a collection of differently sized web inputs. The
+   compact document search keeps its own height; inside Settings every single-line
+   field aligns with the 36 px buttons. */
+#settings-panel input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+#settings-panel select {
+  min-height: 36px;
+  border-radius: 6px;
+}
+
+/* Screen-reader-only text that must also survive the print sheet's rules. */
+.sr-only {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+/* A heading that takes the focus after a view change is a reading position, not a
+   control: no ring around it. */
+h1[tabindex="-1"]:focus,
+h2[tabindex="-1"]:focus,
+h3[tabindex="-1"]:focus {
+  outline: none;
+}
+
+/* The content column never grows wider than the window. At 175 % zoom the window is
+   about 730 CSS pixels wide at 1280, and a long file name, a URL in a hint or a row of
+   buttons was enough to push the page sideways. */
+main,
+main > div {
+  min-width: 0;
+  max-width: 100%;
+}
+main pre,
+main code {
+  overflow-wrap: anywhere;
+}
+main pre {
+  max-width: 100%;
+}
+main p,
+main li,
+main h1,
+main h2,
+main h3,
+main span,
+main label {
+  overflow-wrap: anywhere;
+}
+
+/* The layout by the width it really has (see `applyEffectiveWidth` in App.svelte):
+   the `eff-lt-*` classes divide the window by the interface zoom, which media queries
+   cannot do. */
+html.eff-lt-900 .app-grid {
+  grid-template-columns: 200px minmax(0, 1fr) !important;
+}
+html.eff-lt-900 .app-grid > .rail {
+  order: 1 !important;
+  border-top-width: 0 !important;
+  border-right-width: 1px !important;
+}
+html.eff-lt-900 .app-grid > main {
+  order: 2 !important;
+}
+html.eff-lt-700 .app-grid {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+html.eff-lt-700 .app-grid > .rail {
+  order: 2 !important;
+  position: static !important;
+  height: auto !important;
+  max-height: none !important;
+  transform: none !important;
+  border-top-width: 1px !important;
+  border-right-width: 0 !important;
+}
+html.eff-lt-700 .app-grid > main {
+  order: 1 !important;
+}
+html.eff-lt-1024 .app-grid > main,
+html.eff-lt-1024 .standalone-settings > main {
+  padding-left: 1rem !important;
+  padding-right: 1rem !important;
+}
+html.eff-lt-1024 .settings-grid {
+  display: block !important;
+}
+html.eff-lt-1024 .settings-grid > div:first-child > div {
+  position: static !important;
+}
+html.eff-lt-900 .home-grid {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+html.eff-lt-900 main [class*="min-w-["] {
+  min-width: 0 !important;
+}
+
+/* HIG: a pointer target on macOS is at least 28 × 28 points. The kit's small icon
+   buttons and the text links in rows were 20–24. */
+@media (pointer: fine) {
+  main button,
+  main [role="button"],
+  main summary,
+  .rail button,
+  .macos-titlebar button {
+    min-height: 28px;
+  }
+  main button:has(> svg:only-child),
+  .macos-titlebar button:has(> svg:only-child) {
+    min-width: 28px;
+  }
+}
+
+/* Increase Contrast in macOS: lines and secondary text step up, focus rings thicken. */
+@media (prefers-contrast: more) {
+  [data-theme="gruvbox"][data-mode="light"] {
+    --ui-ink-soft: #3c3836;
+    --ui-ink-faint: #504945;
+    --ui-line: #7c6f64;
+    --ui-line-strong: #504945;
+  }
+  [data-theme="gruvbox"][data-mode="dark"] {
+    --ui-ink-soft: #ebdbb2;
+    --ui-ink-faint: #d5c4a1;
+    --ui-line: #a89984;
+    --ui-line-strong: #d5c4a1;
+  }
+  :focus-visible {
+    outline: 3px solid currentColor !important;
+    outline-offset: 2px !important;
+  }
+  .chip {
+    border-width: 2px;
+  }
+}
+
+/* Reduce Motion: nothing slides, spins, pulses or scrolls smoothly. The pulsing
+   recording dot keeps its colour, which already says «recording». */
+@media (prefers-reduced-motion: reduce) {
+  html:focus-within {
+    scroll-behavior: auto !important;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
+  }
+  .animate-pulse,
+  .animate-spin {
+    animation: none !important;
+  }
+}
+
 @media print {
   @page {
     margin: 18mm;
@@ -144,11 +312,47 @@ body {
   .no-print {
     display: none !important;
   }
+  /* The paper copy is the document, not the window: the bar, the rail, notices,
+     toasts, and every control that does something on a screen are left out. The fold
+     headings stay (they are the section titles), and so do the speaker names and
+     timecodes, which are buttons on screen and text on paper. */
+  .macos-titlebar,
+  .rail,
+  nav,
+  [role="status"],
+  [role="alert"],
+  [role="search"],
+  [role="dialog"],
+  [role="alertdialog"],
+  [aria-live],
+  input,
+  select,
+  textarea,
+  audio,
+  video,
+  main button:not(.fold-toggle):not([data-print-keep]),
+  main [role="button"]:not(.fold-toggle):not([data-print-keep]),
+  .fold-toggle svg,
+  ol[class*="toast"],
+  [data-sonner-toaster],
+  [class*="toaster"] {
+    display: none !important;
+  }
+  .fold-toggle,
+  [data-print-keep] {
+    min-height: 0 !important;
+    padding: 0 !important;
+    color: #000000 !important;
+    text-decoration: none !important;
+  }
   body {
     background: #ffffff !important;
     color: #000000 !important;
   }
   main {
     max-width: none !important;
+  }
+  .sticky {
+    position: static !important;
   }
 }

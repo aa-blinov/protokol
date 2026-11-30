@@ -232,6 +232,10 @@ def estimate_summary(
 class LlmError(RuntimeError):
     """Raised when OpenRouter rejects the request or returns no content."""
 
+    def __init__(self, message: str, status_code: int | None = None):
+        super().__init__(message)
+        self.status_code = status_code
+
 
 @dataclass(frozen=True)
 class LlmResult:
@@ -351,6 +355,7 @@ class OpenRouterClient:
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
         failure = "OpenRouter request failed"
+        status_code: int | None = None
         for attempt in range(len(RETRY_DELAYS) + 1):
             if attempt:
                 time.sleep(RETRY_DELAYS[attempt - 1])
@@ -374,10 +379,11 @@ class OpenRouterClient:
                 continue
             if response.status_code == 200:
                 return response
+            status_code = response.status_code
             failure = f"OpenRouter returned {response.status_code}: {response.text[:300]}"
             if response.status_code not in RETRY_STATUSES:
                 break
-        raise LlmError(failure)
+        raise LlmError(failure, status_code=status_code)
 
     def complete_meeting(
         self,

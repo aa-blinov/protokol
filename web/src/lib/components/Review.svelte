@@ -82,7 +82,9 @@
     </Notice>
   {/if}
 
-  <Notice tone={masked ? "success" : "warning"} title={masked ? t('Ничего не отправлено') : t('Отправка идёт без маскирования')}>
+  <!-- «Ничего не отправлено» was false after remote recognition, which had already sent
+       the audio; what is true on this screen is that the summary model has seen nothing. -->
+  <Notice tone={masked ? "success" : "warning"} title={masked ? t('В модель выжимки ещё ничего не отправлено') : t('Отправка идёт без маскирования')}>
     {#if hidden > 0}
       <p>
         {t('Скрыто {count} {unit}. Это весь текст, который увидит модель.', {
@@ -106,7 +108,7 @@
 
   <Section spacing="md">
     <div class="mb-2 flex items-baseline justify-between gap-4">
-      <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Что уйдёт в модель')}</h3>
+      <h3 class="text-[15px] font-semibold text-ink">{t('Что уйдёт в модель')}</h3>
       {#if long && !full}
         <Button variant="text" size="sm" on:click={() => (full = true)}>{t('Показать целиком')}</Button>
       {/if}

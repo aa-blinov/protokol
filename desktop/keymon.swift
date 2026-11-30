@@ -125,7 +125,12 @@ func installMonitor() {
     emit("trusted")
 }
 
-if AXIsProcessTrusted() {
+// Accessibility permission belongs to the process that installs the global
+// monitor. This helper is a separate executable, so granting it to the Electron
+// app alone is not enough. Ask for the helper itself; the polling timer below
+// waits for the person's answer without asking on every key press.
+let promptOptions = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+if AXIsProcessTrustedWithOptions(promptOptions) {
     installMonitor()
 } else {
     emit("permission_needed")

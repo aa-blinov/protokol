@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t } from "../i18n";
   import { Badge, Button, Notice, Progress } from "@monos/ui";
-  import { SlidersHorizontal } from "lucide-svelte";
+  import { SlidersHorizontal } from "@lucide/svelte";
   import { onMount } from "svelte";
   import {
     cancelLocalModels,

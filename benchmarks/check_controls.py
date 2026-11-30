@@ -53,6 +53,9 @@ PAIRS = """
   const out = [];
   document.querySelectorAll('input:not([type=hidden]), select, textarea').forEach((field) => {
     if (!field.getClientRects().length) return;
+    // The retention stepper is intentionally compact: its number field and its
+    // +/- buttons form one control, not a field beside a separate action button.
+    if (field.type === 'number' || field.getAttribute('role') === 'spinbutton') return;
     const f = field.getBoundingClientRect();
     // Walk up: the search field's button is two wrappers above it, the key
     // field's is one. Looking only at the immediate parent misses half of them.
@@ -192,8 +195,8 @@ def main() -> int:
         for item in tab.js(SIGNATURE) or []:
             key = (item["tag"], item["type"], item["height"], item["pad"], item["radius"], item["font"], item["border"])
             seen.setdefault(key, []).append(f"{name}: {item['label']}")
-            if item["tag"] in ("input", "select") and item["type"] not in ("hidden", "radio", "checkbox", "file"):
-                fields.append(item)
+            if item["tag"] in ("input", "select") and item["type"] not in ("hidden", "radio", "checkbox", "file", "number"):
+                fields.append({**item, "screen": name})
         pairs.extend(tab.js(PAIRS) or [])
 
     print(f"Групп по внешнему виду: {len(seen)}\n")
@@ -205,17 +208,21 @@ def main() -> int:
     # One verdict, on the thing that actually reads as unfinished: single-line
     # fields of different heights sitting in the same panel. A textarea is
     # excluded on purpose -- several lines tall is what a textarea is for.
-    heights = {f["height"] for f in fields}
-    radii = {f["radius"] for f in fields}
-    if len(heights) > 1:
-        print(f"\nПРОВАЛ: однострочные поля разной высоты: {sorted(heights)}")
-        for f in fields:
-            print(f"    h={f['height']}  {f['tag']}  {f['label']}")
-        return 1
-    if len(radii) > 1:
-        print(f"\nПРОВАЛ: у полей разный угол: {sorted(radii)}")
-        return 1
-    print(f"\nПоля одного вида: {len(fields)} шт., высота {heights.pop() if heights else '—'}px, угол {radii.pop() if radii else '—'}.")
+    by_screen: dict[str, list[dict]] = {}
+    for field in fields:
+        by_screen.setdefault(field["screen"], []).append(field)
+    for screen_name, items in by_screen.items():
+        heights = {f["height"] for f in items}
+        radii = {f["radius"] for f in items}
+        if len(heights) > 1:
+            print(f"\nПРОВАЛ: однострочные поля разной высоты на экране «{screen_name}»: {sorted(heights)}")
+            for f in items:
+                print(f"    h={f['height']}  {f['tag']}  {f['label']}")
+            return 1
+        if len(radii) > 1:
+            print(f"\nПРОВАЛ: у полей разный угол на экране «{screen_name}»: {sorted(radii)}")
+            return 1
+    print(f"\nПоля одного вида в каждом экране: {len(fields)} шт.")
 
     mismatched = [p for p in pairs if p["fh"] != p["bh"]]
     for pair in mismatched:

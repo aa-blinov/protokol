@@ -26,7 +26,7 @@ import av
 import httpx
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -88,7 +88,7 @@ API_TOKEN = os.getenv("PROTOKOL_API_TOKEN", "").strip()
 TOKEN_HEADER = "x-protokol-token"
 # The health check is what the shell polls before it has a window to hand a token
 # to, and it says nothing about the recordings.
-TOKEN_EXEMPT = ("/api/health",)
+TOKEN_EXEMPT = ("/api/health", "/api/privacy")
 
 
 @app.middleware("http")
@@ -124,7 +124,7 @@ async def _record_failures(request: Request, call_next):
 
 @app.middleware("http")
 async def _require_token(request: Request, call_next):
-    if API_TOKEN and request.url.path.startswith("/api/") and request.url.path not in TOKEN_EXEMPT:
+    if API_TOKEN and (request.url.path.startswith("/api/") or request.url.path == "/mcp") and request.url.path not in TOKEN_EXEMPT:
         if not hmac.compare_digest(request.headers.get(TOKEN_HEADER, ""), API_TOKEN):
             return JSONResponse(
                 {"detail": messages.translate("Нет доступа к локальному API.")}, status_code=401
@@ -318,6 +318,16 @@ def get_llm() -> OpenRouterClient:
     return OpenRouterClient(key, base_url)
 
 
+def _note_llm_success() -> None:
+    if not settings.is_local_llm():
+        settings.save_key_state("valid")
+
+
+def _note_llm_error(error: LlmError) -> None:
+    if getattr(error, "status_code", None) in (401, 403):
+        settings.save_key_state("invalid")
+
+
 _diarizer: Diarizer | None = None
 _diarizer_checked = False
 
@@ -436,6 +446,7 @@ def _settings_state() -> schemas.SettingsState:
     key = settings.current_key()
     return schemas.SettingsState(
         has_key=bool(key),
+        key_state=settings.current_key_state(),
         key_hint=settings.KeyHint.of(key).masked,
         model=settings.current_model(),
         base_url=settings.current_base_url(),
@@ -749,6 +760,8 @@ def update_settings(request: schemas.SettingsUpdate) -> schemas.SettingsResult:
         if not check["ok"]:
             return schemas.SettingsResult(ok=False, detail=check["detail"], settings=_settings_state())
     settings.save(key, model, base_url, request.preset, request.extra)
+    if request.verify and key:
+        settings.save_key_state("valid")
     if request.retention_days is not None:
         settings.save_retention(request.retention_days)
     if request.mask_pii is not None:
@@ -913,8 +926,14 @@ def verify_key(request: schemas.KeyCheck) -> schemas.KeyCheckResult:
     if request.remember and config.POLICY.base_url and target.rstrip("/") != config.POLICY.base_url:
         raise HTTPException(403, "Адрес сервиса задан организацией.")
     check = settings.verify(request.key, target)
-    if check["ok"] and request.remember:
-        settings.save(request.key.strip(), settings.current_model(), target)
+    same_key = request.key.strip() == settings.current_key()
+    if check["ok"]:
+        if request.remember:
+            settings.save(request.key.strip(), settings.current_model(), target)
+        if request.remember or same_key:
+            settings.save_key_state("valid")
+    elif same_key and any(code in check["detail"] for code in ("401", "403")):
+        settings.save_key_state("invalid")
     return schemas.KeyCheckResult(
         ok=check["ok"], detail=check["detail"], settings=_settings_state() if check["ok"] else None
     )
@@ -1038,7 +1057,9 @@ def ask_across_meetings(request: schemas.AskRequest) -> schemas.AskResponse:
     except ValueError as error:
         raise HTTPException(400, str(error)) from error
     except LlmError as error:
+        _note_llm_error(error)
         raise HTTPException(502, str(error)) from error
+    _note_llm_success()
     return schemas.AskResponse(**result)
 
 
@@ -1747,6 +1768,19 @@ def read_report() -> Response:
     return Response(content=diagnostics.report(), media_type="text/plain; charset=utf-8")
 
 
+@app.get("/api/privacy", response_class=PlainTextResponse)
+def privacy_policy() -> PlainTextResponse:
+    """The policy is public inside the app; it contains no user data."""
+    candidates = []
+    if getattr(sys, "_MEIPASS", None):
+        candidates.append(Path(sys._MEIPASS) / "PRIVACY.md")
+    candidates.append(Path(__file__).resolve().parents[1] / "docs" / "PRIVACY.md")
+    for path in candidates:
+        if path.is_file():
+            return PlainTextResponse(path.read_text(encoding="utf-8"))
+    return PlainTextResponse("Privacy policy: contact the application owner.", media_type="text/plain")
+
+
 @app.get("/api/health")
 def health() -> dict:
     return {
@@ -1787,7 +1821,7 @@ def install_license(request: schemas.LicenceActivate) -> dict:
 #: sets `PROTOKOL_VERSION` in the bundle and the file beside it is read in a checkout, so
 #: this is the last resort -- and a test keeps it equal to the packages, because a version
 #: that lags behind makes the update banner lie about what is installed.
-APP_VERSION_FALLBACK = "1.2.2"
+APP_VERSION_FALLBACK = "1.3.0"
 
 
 def app_version() -> str:
@@ -2269,7 +2303,9 @@ def summarize(request: schemas.SummarizeRequest) -> schemas.SummarizeResult:
             masked_text, request.model, preset, extra, body=presets.body_for(preset)
         )
     except LlmError as error:
+        _note_llm_error(error)
         raise HTTPException(502, str(error)) from error
+    _note_llm_success()
     elapsed = round(time.perf_counter() - started, 2)
     cost = llm.exact_cost(
         result.tokens_in,
@@ -2433,6 +2469,7 @@ async def process(
                 body=presets.body_for(settings.current_preset()),
             )
             timings["llm"] = round(time.perf_counter() - started, 2)
+            _note_llm_success()
 
             payload = schemas.ProcessResult(
                 transcript=text,
@@ -2450,6 +2487,7 @@ async def process(
         except HTTPException as error:
             yield _line("error", 100, error.detail)
         except LlmError as error:
+            _note_llm_error(error)
             yield _line("error", 100, str(error))
         except Exception as error:  # keep the stream well-formed for the UI
             log.exception("process failed")

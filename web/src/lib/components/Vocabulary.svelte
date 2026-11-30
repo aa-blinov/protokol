@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t } from "../i18n";
   import { Button, Card, TextField } from "@monos/ui";
-  import { Plus, X } from "lucide-svelte";
+  import { Plus, X } from "@lucide/svelte";
   import { onMount } from "svelte";
   import { getSettings, saveSettings, type SettingsState } from "../../api";
 
@@ -112,7 +112,7 @@
 
   <Card padding="lg">
     <div class="mb-3 flex items-center justify-between">
-      <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Сохранённые термины')}</h3>
+      <h3 class="text-[15px] font-semibold text-ink">{t('Сохранённые термины')}</h3>
       <span class="text-xs tabular-nums text-ink-faint">{terms.length}</span>
     </div>
 

@@ -20,8 +20,18 @@ declare global {
       }) => void;
       openAccessibilitySettings?: () => void;
       openMicrophoneSettings?: () => void;
-      getPermissionsStatus?: () => Promise<{ microphone: string; accessibility: boolean }>;
+      /** Screen & System Audio Recording, which the computer-audio channel needs. */
+      openScreenRecordingSettings?: () => void;
+      /** `screen` is `systemPreferences.getMediaAccessStatus("screen")`; absent in shells
+       *  built before it was reported, and then the page does not guess. */
+      getPermissionsStatus?: () => Promise<{ microphone: string; accessibility: boolean; screen?: string }>;
       requestMicrophonePermission?: () => Promise<boolean>;
+      /** Asks macOS to show its Accessibility prompt (`isTrustedAccessibilityClient(true)`). */
+      requestAccessibilityPermission?: () => Promise<boolean>;
+      /** Closes the separate Settings window (`?settings=1`). */
+      closeSettingsWindow?: () => void;
+      /** Sets the main window title to the current document or view. */
+      setWindowTitle?: (title: string) => void;
       getDesktopLogs?: () => Promise<string>;
       deliverDictation?: (text: string) => Promise<{ copied: boolean; pasted: boolean }>;
       onOpenAudioFile?: (callback: (payload: { name: string; bytes: Uint8Array }) => void) => () => void;
@@ -30,7 +40,7 @@ declare global {
       onDictationStop?: (callback: () => void) => () => void;
       onDictationCancel?: (callback: () => void) => () => void;
       onDictationUpdated?: (callback: () => void) => () => void;
-      onTrayAction: (callback: (action: "start" | "stop") => void) => () => void;
+      onTrayAction: (callback: (action: string) => void) => () => void;
       onCallDetected?: (callback: (appName: string) => void) => () => void;
       onCallEnded?: (callback: (appName: string) => void) => () => void;
       /** The engine process stopped: one sentence, a detail block and a restart. */
@@ -357,6 +367,8 @@ export async function estimateCost(chars: number, model: string): Promise<Estima
 
 export interface SettingsState {
   has_key: boolean;
+  /** missing, unverified, valid, invalid, or local. */
+  key_state: "missing" | "unverified" | "valid" | "invalid" | "local";
   /** Masked prefix/suffix; the key itself never reaches the browser. */
   key_hint: string;
   model: string;

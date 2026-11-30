@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t } from "../i18n";
   import { Button, Card, Checkbox, Select } from "@monos/ui";
-  import { ArrowBigUp, ArrowRight, Command, Mic, Option, Play, Volume2 } from "lucide-svelte";
+  import { ArrowBigUp, ArrowRight, Command, Mic, Option, Play, Volume2 } from "@lucide/svelte";
   import { onDestroy, onMount } from "svelte";
   import { getSettings, saveSettingsPatch, type SettingsState } from "../../api";
   import PermissionsStatus from "./PermissionsStatus.svelte";
@@ -373,10 +373,10 @@
   <PermissionsStatus compact />
 
   <Card padding="lg" class="space-y-4">
-    <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Клавиша и срабатывание')}</h3>
+    <h3 class="text-[15px] font-semibold text-ink">{t('Клавиша и срабатывание')}</h3>
 
     <div class="space-y-2">
-      <div class="text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Горячая клавиша')}</div>
+      <div class="text-xs font-medium text-ink-soft">{t('Горячая клавиша')}</div>
       <div class="flex flex-wrap gap-2">
         {#each HOTKEY_OPTIONS as opt (opt.value)}
           <button
@@ -463,12 +463,12 @@
 
     <div class="grid gap-4 sm:grid-cols-2">
       <div class="space-y-1.5">
-        <span class="block text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Режим остановки')}</span>
+        <span class="block text-xs font-medium text-ink-soft">{t('Режим остановки')}</span>
         <Select bind:value={mode} options={MODE_OPTIONS} disabled={locked} />
       </div>
 
       <div class="space-y-1.5">
-        <span class="block text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Отмена записи')}</span>
+        <span class="block text-xs font-medium text-ink-soft">{t('Отмена записи')}</span>
         <Select bind:value={cancelKey} options={CANCEL_OPTIONS} disabled={locked} />
       </div>
     </div>
@@ -521,11 +521,11 @@
   </Card>
 
   <Card padding="lg" class="space-y-4">
-    <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Микрофон, звук и тишина')}</h3>
+    <h3 class="text-[15px] font-semibold text-ink">{t('Микрофон, звук и тишина')}</h3>
 
     <div class="space-y-2">
       <div class="flex items-center justify-between">
-        <span class="block text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Микрофон')}</span>
+        <span class="block text-xs font-medium text-ink-soft">{t('Микрофон')}</span>
         <button
           type="button"
           class="inline-flex min-h-7 items-center gap-1 rounded-ui px-1 text-xs text-ink-faint hover:text-ink"
@@ -573,7 +573,7 @@
 
     <div class="space-y-3 border-t border-line pt-3">
       <div class="flex items-baseline justify-between gap-2">
-        <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Звук')}</h3>
+        <h3 class="text-[15px] font-semibold text-ink">{t('Звук')}</h3>
         <span class="text-[11px] text-ink-faint">{t('выбирается сразу')}</span>
       </div>
 
@@ -725,16 +725,16 @@
   </Card>
 
   <Card padding="lg" class="space-y-4">
-    <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Текст и автовставка')}</h3>
+    <h3 class="text-[15px] font-semibold text-ink">{t('Текст и автовставка')}</h3>
 
     <div class="space-y-1.5">
-      <span class="block text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Обработка текста (LLM)')}</span>
+      <span class="block text-xs font-medium text-ink-soft">{t('Обработка текста (LLM)')}</span>
       <Select bind:value={preset} options={PRESET_OPTIONS} disabled={locked} />
     </div>
 
     {#if preset === "custom"}
       <label class="block space-y-1.5">
-        <span class="block text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Свой промпт')}</span>
+        <span class="block text-xs font-medium text-ink-soft">{t('Свой промпт')}</span>
         <textarea
           bind:value={customPrompt}
           rows="2"

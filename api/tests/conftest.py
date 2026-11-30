@@ -11,4 +11,7 @@ import pytest
 @pytest.fixture(autouse=True)
 def isolated_settings(tmp_path, monkeypatch):
     monkeypatch.setenv("PROTOKOL_ENV_FILE", str(tmp_path / ".env"))
+    # Never touch the developer's real Keychain from a test run. The production
+    # path is exercised through a fake backend in test_keychain.py.
+    monkeypatch.setenv("PROTOKOL_KEYCHAIN_DISABLE", "1")
     yield tmp_path

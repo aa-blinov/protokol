@@ -106,21 +106,15 @@ if [ -z "$EXE" ]; then
 fi
 
 PORT="$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()')"
-LOG="$(mktemp -t protokol-verify.XXXXXX)"
+TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/protokol-verify.XXXXXX")"
+chmod 700 "$TMP_DIR"
+LOG="$TMP_DIR/sidecar.log"
 
-# The sidecar reads its settings — and with them sessions.json — from whatever
-# PROTOKOL_ENV_FILE points at. Launched bare it falls back to a path inside the
-# bundle, so the interface checks below used to run against an empty app: 94 text
-# pairs instead of ~790, and the document screen had no document to measure. The
-# packaged app points this at the user's own file, and so does verify.sh — that
-# is the state actually worth auditing. On a machine with no such file the
-# checks fall back to seeding a session of their own.
-USER_ENV="$HOME/Library/Application Support/protokol-desktop/.env"
-if [ -f "$USER_ENV" ]; then
-  note "данные приложения: $USER_ENV"
-  PROTOKOL_ENV_FILE="$USER_ENV"
-  export PROTOKOL_ENV_FILE
-fi
+# The sidecar reads its settings and history from PROTOKOL_ENV_FILE. Verification
+# always uses a fresh private folder and synthetic fixtures; it never reads the
+# user's real settings, history, provider keys or .env.
+PROTOKOL_ENV_FILE="$TMP_DIR/settings.env"
+export PROTOKOL_ENV_FILE
 
 # The acceptance checks below read Russian words on screen -- «Расшифровка»,
 # «Свернуть всё», the label of the search field -- and the interface now follows
@@ -133,11 +127,45 @@ fi
 UI_LANGUAGE=ru
 export UI_LANGUAGE
 
+# A real document is needed by the layout, folding, search and toolbar checks.
+# Seed one invented meeting in the private verification profile; no user history
+# is read and the whole folder is removed by the trap below.
+python3 - "$TMP_DIR/sessions.json" <<'PY'
+import json, sys
+first = "Иван Петров: обсудим протокол и сроки проекта."
+second = "Анна Смирнова: протокол согласуем до пятницы."
+session = {
+    "id": "verify-synthetic",
+    "name": "Проверочная встреча.wav",
+    "createdAt": "2026-11-30T10:00:00.000Z",
+    "summaries": {},
+    "notes": [],
+    "analysis": {
+        "cache_key": "",
+        "transcript": first + "\n" + second,
+        "masked_text": "[PERSON_1]: обсудим [DOCUMENT_1] и сроки проекта.\n[PERSON_2]: [DOCUMENT_1] согласуем до пятницы.",
+        "entity_map": {"PERSON_1": "Иван Петров", "PERSON_2": "Анна Смирнова", "DOCUMENT_1": "протокол"},
+        "entities": [],
+        "segments": [
+            {"speaker": 0, "label": "Вы", "start": 0.0, "end": 4.0, "text": first, "offset": 0},
+            {"speaker": 1, "label": "Собеседник 2", "start": 4.0, "end": 8.0, "text": second, "offset": len(first) + 1},
+        ],
+        "duration_sec": 8.0,
+        "timings": {},
+        "cached": True,
+        "stt_engine": "local",
+    },
+}
+with open(sys.argv[1], "w", encoding="utf-8") as handle:
+    json.dump([session], handle, ensure_ascii=False)
+PY
+
 HOST=127.0.0.1 PORT="$PORT" MODELS_DIR="$MODELS_DIR" \
   WEB_DIST_DIR="$RESOURCES/web" \
   "$EXE" >"$LOG" 2>&1 &
 SRV=$!
-trap 'kill "$SRV" 2>/dev/null' EXIT
+cleanup() { kill "$SRV" 2>/dev/null || true; wait "$SRV" 2>/dev/null || true; rm -rf "$TMP_DIR"; }
+trap cleanup EXIT INT TERM
 
 HEALTH=""
 i=0
@@ -308,7 +336,7 @@ fi
 if [ -x "$EXE" ] && [ -f "$ROOT/benchmarks/check_controls.py" ]; then
   CTRL_OUT="$(python3 "$ROOT/benchmarks/check_controls.py" "$PORT" 2>&1)"
   CTRL_RC=$?
-  echo "$CTRL_OUT" | grep -E '^(ПРОВАЛ|Поля одного вида|Поля рядом с кнопками)' | sed 's/^/  /'
+  echo "$CTRL_OUT" | grep -E '^[[:space:]]*(ПРОВАЛ|Поля одного вида|Поля рядом с кнопками)' | sed 's/^/  /'
   if [ "$CTRL_RC" -eq 0 ]; then
     ok "поля ввода одного вида"
   else

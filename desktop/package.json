@@ -1,7 +1,7 @@
 {
   "name": "protokol-desktop",
   "private": true,
-  "version": "1.2.2",
+  "version": "1.3.0",
   "description": "Протокол — приватная расшифровка встреч (macOS, Apple Silicon)",
   "homepage": "https://github.com/aa-blinov/protokol",
   "main": "main.js",
@@ -13,7 +13,7 @@
     "build:mac:arm64": "electron-builder --mac dmg zip --arm64"
   },
   "devDependencies": {
-    "electron": "^33.2.0",
+    "electron": "^45.5.0",
     "electron-builder": "^25.1.8"
   },
   "build": {
@@ -22,22 +22,70 @@
     "icon": "icon.png",
     "executableName": "protokol",
     "artifactName": "protokol-${version}-${arch}.${ext}",
-    "directories": { "output": "release" },
-    "files": ["main.js", "preload.js", "icon.png"],
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "origin.js",
+      "icon.png",
+      "PrivacyInfo.xcprivacy"
+    ],
     "extraResources": [
-      { "from": "../api/dist/protokol-api", "to": "sidecar/protokol-api", "filter": ["**/*"] },
-      { "from": "../web/dist", "to": "web", "filter": ["**/*"] },
-      { "from": "bin/keymon", "to": "keymon" }
+      {
+        "from": "../api/dist/protokol-api",
+        "to": "sidecar/protokol-api",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "../web/dist",
+        "to": "web",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "PrivacyInfo.xcprivacy",
+        "to": "PrivacyInfo.xcprivacy"
+      },
+      {
+        "from": "bin/keymon",
+        "to": "keymon"
+      }
     ],
     "mac": {
       "target": [
-        { "target": "dmg", "arch": ["arm64"] },
-        { "target": "zip", "arch": ["arm64"] }
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64"
+          ]
+        }
       ],
       "category": "public.app-category.productivity",
       "fileAssociations": [
         {
-          "ext": ["wav", "mp3", "m4a", "ogg", "flac", "aac", "webm", "mp4", "mov", "mkv"],
+          "ext": [
+            "wav",
+            "mp3",
+            "m4a",
+            "ogg",
+            "flac",
+            "aac",
+            "webm",
+            "mp4",
+            "mov",
+            "mkv"
+          ],
           "name": "Audio / Video Recording",
           "role": "Viewer"
         }
@@ -48,9 +96,14 @@
       "entitlementsInherit": "entitlements.mac.plist",
       "minimumSystemVersion": "13.0",
       "extendInfo": {
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": false,
+          "NSAllowsLocalNetworking": true
+        },
         "NSMicrophoneUsageDescription": "Для записи вашего голоса во время встреч.",
         "NSAudioCaptureUsageDescription": "Для записи звука собеседников с компьютера без бота на созвоне.",
-        "NSScreenCaptureUsageDescription": "Для захвата системного звука компьютера во время созвонов."
+        "NSScreenCaptureUsageDescription": "Для выбора системного звука компьютера во время записи встречи.",
+        "NSAppleEventsUsageDescription": "Для чтения встреч из Календаря macOS, если вы включите эту возможность."
       }
     },
     "dmg": {
@@ -58,7 +111,10 @@
       "backgroundColor": "#ffffff"
     },
     "linux": {
-      "target": ["AppImage", "deb"],
+      "target": [
+        "AppImage",
+        "deb"
+      ],
       "category": "Office",
       "synopsis": "Протокол — приватная расшифровка встреч",
       "maintainer": "protokol",

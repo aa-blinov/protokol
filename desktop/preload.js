@@ -7,8 +7,10 @@ contextBridge.exposeInMainWorld("protokolDesktop", {
   setDictationConfig: (cfg) => ipcRenderer.send("dictation-config", cfg),
   openAccessibilitySettings: () => ipcRenderer.send("open-accessibility-settings"),
   openMicrophoneSettings: () => ipcRenderer.send("open-microphone-settings"),
+  openScreenRecordingSettings: () => ipcRenderer.send("open-screen-recording-settings"),
   getPermissionsStatus: () => ipcRenderer.invoke("get-permissions-status"),
   requestMicrophonePermission: () => ipcRenderer.invoke("request-microphone-permission"),
+  requestAccessibilityPermission: () => ipcRenderer.invoke("request-accessibility-permission"),
   getDesktopLogs: () => ipcRenderer.invoke("get-desktop-logs"),
   deliverDictation: (text) => ipcRenderer.invoke("dictation-deliver", String(text ?? "")),
   onOpenAudioFile: (callback) => {
@@ -59,6 +61,9 @@ contextBridge.exposeInMainWorld("protokolDesktop", {
     return () => ipcRenderer.removeListener("sidecar-down", handler);
   },
   restartSidecar: () => ipcRenderer.send("restart-sidecar"),
+  closeSettings: () => ipcRenderer.send("close-settings"),
+  closeSettingsWindow: () => ipcRenderer.send("close-settings"),
+  setWindowTitle: (title) => ipcRenderer.send("set-window-title", String(title || "")),
   onDictationHotkeyConflict: (callback) => {
     const handler = (_event, payload) => callback(payload);
     ipcRenderer.on("dictation-hotkey-conflict", handler);

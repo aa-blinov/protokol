@@ -37,26 +37,30 @@ def store(tmp_path, monkeypatch):
 
 
 class TestWriting:
-    def test_creates_file_with_key_and_model(self, store):
+    def test_creates_file_with_model_and_keeps_key_out_of_it(self, store):
         settings.write_pair("sk-or-v1-test", "vendor/model")
         text = store.read_text(encoding="utf-8")
-        assert "OPENROUTER_API_KEY=sk-or-v1-test" in text
+        assert "OPENROUTER_API_KEY" not in text
+        assert "sk-or-v1-test" not in text
         assert "LLM_MODEL=vendor/model" in text
+        assert settings.current_key() == "sk-or-v1-test"
 
-    def test_keeps_unrelated_lines(self, store):
+    def test_keeps_unrelated_lines_and_migrates_legacy_key(self, store):
         store.write_text("CUSTOM=keep-me\nOPENROUTER_API_KEY=old\n", encoding="utf-8")
         settings.write_pair("sk-or-v1-new", "vendor/model")
         text = store.read_text(encoding="utf-8")
         assert "CUSTOM=keep-me" in text
-        assert "sk-or-v1-new" in text
-        assert "old" not in text
+        assert "sk-or-v1-new" not in text
+        assert "OPENROUTER_API_KEY" not in text
+        assert settings.current_key() == "sk-or-v1-new"
 
     def test_replaces_previous_values_without_duplicating(self, store):
         settings.write_pair("sk-or-v1-one", "a/one")
         settings.write_pair("sk-or-v1-two", "a/two")
         text = store.read_text(encoding="utf-8")
-        assert text.count("OPENROUTER_API_KEY=") == 1
+        assert "OPENROUTER_API_KEY" not in text
         assert text.count("LLM_MODEL=") == 1
+        assert settings.current_key() == "sk-or-v1-two"
 
     def test_creates_missing_parent_directory(self, tmp_path, monkeypatch):
         nested = tmp_path / "deep" / "deeper" / "settings.env"
@@ -70,15 +74,17 @@ class TestWriting:
         settings.write_pair("sk-or-v1-keep", "vendor/one")
         settings.write_pair("", "vendor/two")
         text = store.read_text(encoding="utf-8")
-        assert "OPENROUTER_API_KEY=sk-or-v1-keep" in text
+        assert "OPENROUTER_API_KEY" not in text
         assert "LLM_MODEL=vendor/two" in text
+        assert settings.current_key() == "sk-or-v1-keep"
 
     def test_empty_model_keeps_the_stored_one(self, store):
         settings.write_pair("sk-or-v1-keep", "vendor/one")
         settings.write_pair("sk-or-v1-new", "")
         text = store.read_text(encoding="utf-8")
-        assert "OPENROUTER_API_KEY=sk-or-v1-new" in text
+        assert "OPENROUTER_API_KEY" not in text
         assert "LLM_MODEL=vendor/one" in text
+        assert settings.current_key() == "sk-or-v1-new"
 
     def test_nothing_stored_and_nothing_given_writes_nothing(self, store):
         settings.write_pair("", "")
@@ -88,7 +94,8 @@ class TestWriting:
         settings.write_pair("sk-or-v1-keep", "vendor/one")
         for model in ("a/one", "b/two", "c/three"):
             settings.write_pair("", model)
-            assert "OPENROUTER_API_KEY=sk-or-v1-keep" in store.read_text(encoding="utf-8")
+            assert "OPENROUTER_API_KEY" not in store.read_text(encoding="utf-8")
+            assert settings.current_key() == "sk-or-v1-keep"
 
 
 class TestApply:
