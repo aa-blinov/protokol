@@ -693,6 +693,8 @@ export const EN: Record<string, string> = {
   "Удалённое распознавание отправляет саму запись — с именами, номерами и всем, что в ней сказано, — в сервис. Обезличивание работает по тексту, то есть уже после этого шага. Если сервис хранит запросы, он хранит и разговор.": "Remote recognition uploads the recording itself — with the names, the numbers and everything said in it — to the service. Masking works on text, which means after this step. A service that keeps requests keeps the meeting too.",
   "Адрес сервиса": "Service address",
   "Поиск по настройкам": "Search settings",
+  "Подключение к модели": "Model connection",
+  "Резервное копирование S3": "S3 backup",
   "ключ, хранение, тема…": "key, retention, theme…",
   "Найдено разделов: {count}": "Sections found: {count}",
   "Ничего не нашлось. Разделы: {list}": "Nothing matched. The sections are: {list}",

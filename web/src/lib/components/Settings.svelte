@@ -59,10 +59,11 @@
   // `keywords` is what a person types when they do not remember the heading: the
   // word for the thing, not for the section. Both languages in one string, because
   // the search field follows the interface language and the words do not.
-  const SECTIONS: Array<{ id: string; label: string; keywords: string }> = [
+  const SECTIONS: Array<{ id: string; label: string; short?: string; keywords: string }> = [
     {
       id: "settings-model",
       label: t('Подключение к модели (необязательно)'),
+      short: t('Подключение к модели'),
       keywords: "ключ key api токен token модель model openrouter адрес url провайдер provider",
     },
     {
@@ -103,6 +104,7 @@
     {
       id: "settings-s3",
       label: t('Резервное копирование в S3'),
+      short: t('Резервное копирование S3'),
       keywords: "резервное backup s3 копия bucket архив",
     },
     {
@@ -134,6 +136,33 @@
   function jumpToFirstHit() {
     if (settingsHits.length) jumpToSection(settingsHits[0].id);
   }
+
+  // A rail of twelve links is only an index if it says where you are. The active
+  // section is the last one whose heading has passed the top of the window: an
+  // intersection band answers "what is in view", which after a jump is the section
+  // *below* the one that was asked for.
+  let activeSection = SECTIONS[0].id;
+
+  function syncActiveSection() {
+    const line = 160;
+    let current = SECTIONS[0].id;
+    for (const item of SECTIONS) {
+      const element = document.getElementById(item.id);
+      if (!element) continue;
+      if (element.getBoundingClientRect().top - line <= 0) current = item.id;
+    }
+    activeSection = current;
+  }
+
+  onMount(() => {
+    syncActiveSection();
+    window.addEventListener("scroll", syncActiveSection, { passive: true });
+    window.addEventListener("resize", syncActiveSection);
+    return () => {
+      window.removeEventListener("scroll", syncActiveSection);
+      window.removeEventListener("resize", syncActiveSection);
+    };
+  });
 
   function enterJumps(node: HTMLElement) {
     const onKey = (event: KeyboardEvent) => {
@@ -863,37 +892,44 @@
   {/if}
 
   {#if state}
-    <form class="space-y-6" on:submit|preventDefault={() => void submit()}>
-      <Section spacing="sm" class="!pb-1">
-        <div class="mb-3 max-w-sm" use:enterJumps>
-          <SearchField
-            bind:value={settingsQuery}
-            label={t('Поиск по настройкам')}
-            placeholder={t('ключ, хранение, тема…')}
-            clearLabel={t('Очистить поиск')}
-            size="sm"
-          />
+    <div class="lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-10">
+      <div class="mb-5 lg:mb-0">
+        <div class="space-y-3 lg:sticky lg:top-16">
+          <div use:enterJumps>
+            <SearchField
+              bind:value={settingsQuery}
+              label={t('Поиск по настройкам')}
+              placeholder={t('ключ, хранение, тема…')}
+              clearLabel={t('Очистить поиск')}
+              size="sm"
+            />
+          </div>
+          <nav aria-label={t('Разделы')} class="flex flex-wrap gap-x-3 gap-y-1 text-xs lg:flex-col lg:gap-y-0.5 lg:text-sm">
+            {#each settingsHits as item (item.id)}
+              <button
+                type="button"
+                aria-current={activeSection === item.id ? 'true' : undefined}
+                class="rounded-ui px-2 py-1 text-left lg:w-full lg:px-2.5 {activeSection === item.id
+                  ? 'bg-surface font-medium text-ink'
+                  : 'text-ink-soft hover:bg-surface hover:text-ink'}"
+                on:click={() => {
+                  activeSection = item.id;
+                  jumpToSection(item.id);
+                }}
+              >
+                {item.short ?? item.label}
+              </button>
+            {/each}
+            {#if settingsQuery.trim() && settingsHits.length === 0}
+              <p class="text-ink-faint">
+                {t('Ничего не нашлось. Разделы: {list}', { list: SECTIONS.map((item) => item.label).join(' · ') })}
+              </p>
+            {/if}
+          </nav>
         </div>
-        <h3 class="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-faint">
-          {settingsQuery.trim() ? t('Найдено разделов: {count}', { count: settingsHits.length }) : t('Разделы')}
-        </h3>
-        <div class="flex flex-wrap gap-x-4 gap-y-1.5 text-xs">
-          {#each settingsHits as item (item.id)}
-            <button
-              type="button"
-              class="rounded-ui px-0.5 text-ink-soft underline-offset-2 hover:text-ink hover:underline"
-              on:click={() => jumpToSection(item.id)}
-            >
-              {item.label}
-            </button>
-          {/each}
-          {#if settingsQuery.trim() && settingsHits.length === 0}
-            <p class="text-ink-faint">
-              {t('Ничего не нашлось. Разделы: {list}', { list: SECTIONS.map((item) => item.label).join(' · ') })}
-            </p>
-          {/if}
-        </div>
-      </Section>
+      </div>
+
+      <form class="min-w-0 space-y-6" on:submit|preventDefault={() => void submit()}>
 
       <Section spacing="sm" id="settings-model">
         <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Подключение к модели (необязательно)')}</h3>
@@ -1409,6 +1445,151 @@
         </div>
       </Section>
 
+      <Section spacing="sm" id="settings-s3">
+        <h3 class="mb-1 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Резервное копирование в S3')}</h3>
+        <p class="mb-4 text-xs text-ink-soft">{t('Сохраняется той же кнопкой «Сохранить настройки», что и остальное на странице.')}</p>
+        <div class="space-y-4">
+          <TextField label="S3 Endpoint" bind:value={s3Endpoint} placeholder="https://s3.eu-central-003.backblazeb2.com" disabled={locked} />
+          <div class="grid gap-4 sm:grid-cols-2">
+            <TextField label={t('Регион')} bind:value={s3Region} placeholder="eu-central-003" disabled={locked} />
+            <TextField label={t('Бакет')} bind:value={s3Bucket} placeholder="protokol-meetings-003" disabled={locked} />
+          </div>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <TextField label="Key ID" bind:value={s3KeyId} placeholder="003..." disabled={locked} />
+            <TextField
+              label="Secret Key"
+              type="password"
+              bind:value={s3SecretKey}
+              placeholder={s3HasSecret ? t('Сохранён ({hint})', { hint: s3Hint }) : "K003..."}
+              disabled={locked}
+            />
+          </div>
+          {#if s3Error}
+            <Notice tone="danger" title={s3Error} />
+          {/if}
+          {#if s3Status}
+            <Notice tone="success" title={s3Status} />
+          {/if}
+          <div class="flex flex-wrap items-center justify-end gap-3 pt-1">
+            <Button variant="secondary" size="md" disabled={s3Busy || locked} loading={s3Busy} on:click={() => void checkS3()}>
+              {t('Проверить S3')}
+            </Button>
+          </div>
+        </div>
+      </Section>
+
+      <Section spacing="sm" id="settings-models">
+        <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Модели на этом Mac')}</h3>
+        <LocalModels onChanged={onModelsChanged} />
+      </Section>
+
+      <Section spacing="sm" id="settings-diagnostics">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Диагностика')}</h3>
+            <p class="mt-1 text-xs text-ink-soft">
+              {t('Что сломалось и на каком шаге. Полный журнал с вычищенными ключами — в отчёте.')}
+            </p>
+            {#if resources}
+              <p class="mt-1 text-xs tabular-nums text-ink-faint">
+                {t('Машина: {cores} {unit}, загрузка {busy}%, память процесса {rss} МБ', {
+                  cores: resources.cores,
+                  unit: tn(resources.cores, ["ядро", "ядра", "ядер"], ["core", "cores"]),
+                  busy: resources.busy_percent,
+                  rss: resources.rss_mb.toFixed(0),
+                })}
+                {#if resources.busy_percent > 85}
+                  {t('— занята другим, отсюда и медленно')}
+                {/if}
+              </p>
+            {/if}
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <Button variant="secondary" size="sm" disabled={reportBusy} on:click={() => void copyReport()}>
+              {reportBusy ? t('Готовим…') : t('Скопировать отчёт')}
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={problemsLoading}
+              on:click={() => {
+                problemsOpen = !problemsOpen;
+                void loadProblems();
+              }}
+            >
+              {problemsOpen ? t('Скрыть проблемы') : t('Показать проблемы')}
+            </Button>
+          </div>
+        </div>
+
+        {#if problemsOpen}
+          <div class="mt-3 space-y-2">
+            {#if problemsLoading && !problems}
+              <p class="text-sm text-ink-soft">{t('Читаем…')}</p>
+            {:else if !problems || problems.problems.length === 0}
+              <p class="text-sm text-ink-soft">
+                {t('Проблем не зафиксировано. Сбоев распознавания, маскирования и запросов к модели не было.')}
+              </p>
+            {:else}
+              <p class="text-xs text-ink-faint">
+                {t('{count} {unit}: {counts}', {
+                  count: problems.problems.length,
+                  unit: tn(problems.problems.length, ["запись", "записи", "записей"], ["record", "records"]),
+                  counts: Object.entries(problems.counts)
+                    .map(([stage, count]) => `${stageLabel(stage)} — ${count}`)
+                    .join(", "),
+                })}
+              </p>
+              <ul class="divide-y divide-line rounded-md border border-line bg-canvas">
+                {#each problems.problems.slice(-6).reverse() as item (item.ts + item.message)}
+                  <li class="space-y-1 px-3 py-2">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <Badge tone={item.level === "error" ? "danger" : "warning"}>
+                        {stageLabel(item.stage)}
+                      </Badge>
+                      <span class="text-xs tabular-nums text-ink-faint">{problemTime(item.ts)}</span>
+                      {#if item.run}
+                        <span class="text-[10px] tabular-nums text-ink-faint">{item.run}</span>
+                      {/if}
+                    </div>
+                    <p class="text-sm text-ink">{item.message}</p>
+                    {#if item.detail}
+                      <p class="text-xs text-ink-soft">{item.detail}</p>
+                    {/if}
+                    {#if item.hint}
+                      <p class="text-xs text-ink-soft">{t('Что делать: {hint}', { hint: item.hint })}</p>
+                    {/if}
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          </div>
+        {/if}
+      </Section>
+
+      {#if health?.license}
+          <Section spacing="sm" id="settings-license">
+          <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Лицензия')}</h3>
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <p class="text-sm text-ink-soft">
+              {#if health.license.state === "licensed"}
+                {health.license.customer ? t('Активна ({customer}).', { customer: health.license.customer }) : t('Активна.')}
+              {:else if health.license.state === "trial"}
+                {t('Пробный период: осталось {days} дн.', { days: health.license.days_left ?? 0 })}
+              {:else}
+                {t('Срок пробного периода истёк. Загрузите файл лицензии.')}
+              {/if}
+            </p>
+            <label class="inline-block">
+              <input type="file" accept=".lic,.json,.txt" class="hidden" disabled={licBusy} on:change={onLicenceFile} />
+              <span class="cursor-pointer text-sm font-bold text-ink underline hover:opacity-75">
+                {licBusy ? t('Проверяем…') : t('Установить файл лицензии')}
+              </span>
+            </label>
+          </div>
+        </Section>
+      {/if}
+
       <!-- Панель сохранения прилипает к низу окна: ключ правят в первом разделе,
            а кнопка жила в конце двухтысячепиксельной формы, и человек уходил
            вниз через семь разделов, чтобы сохранить одну строку. -->
@@ -1422,7 +1603,8 @@
           {saving ? t('Сохраняем…') : t('Сохранить настройки')}
         </Button>
       </div>
-    </form>
+      </form>
+    </div>
 
     <Modal
       open={presetEditorOpen}
@@ -1469,149 +1651,5 @@
     </Modal>
   {/if}
 
-  <Section spacing="sm" id="settings-s3">
-    <h3 class="mb-1 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Резервное копирование в S3')}</h3>
-    <p class="mb-4 text-xs text-ink-soft">{t('Сохраняется той же кнопкой «Сохранить настройки», что и остальное на странице.')}</p>
-    <div class="space-y-4">
-      <TextField label="S3 Endpoint" bind:value={s3Endpoint} placeholder="https://s3.eu-central-003.backblazeb2.com" disabled={locked} />
-      <div class="grid gap-4 sm:grid-cols-2">
-        <TextField label={t('Регион')} bind:value={s3Region} placeholder="eu-central-003" disabled={locked} />
-        <TextField label={t('Бакет')} bind:value={s3Bucket} placeholder="protokol-meetings-003" disabled={locked} />
-      </div>
-      <div class="grid gap-4 sm:grid-cols-2">
-        <TextField label="Key ID" bind:value={s3KeyId} placeholder="003..." disabled={locked} />
-        <TextField
-          label="Secret Key"
-          type="password"
-          bind:value={s3SecretKey}
-          placeholder={s3HasSecret ? t('Сохранён ({hint})', { hint: s3Hint }) : "K003..."}
-          disabled={locked}
-        />
-      </div>
-      {#if s3Error}
-        <Notice tone="danger" title={s3Error} />
-      {/if}
-      {#if s3Status}
-        <Notice tone="success" title={s3Status} />
-      {/if}
-      <div class="flex flex-wrap items-center justify-end gap-3 pt-1">
-        <Button variant="secondary" size="md" disabled={s3Busy || locked} loading={s3Busy} on:click={() => void checkS3()}>
-          {t('Проверить S3')}
-        </Button>
-      </div>
-    </div>
-  </Section>
-
-  <Section spacing="sm" id="settings-models">
-    <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Модели на этом Mac')}</h3>
-    <LocalModels onChanged={onModelsChanged} />
-  </Section>
-
-  <Section spacing="sm" id="settings-diagnostics">
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Диагностика')}</h3>
-        <p class="mt-1 text-xs text-ink-soft">
-          {t('Что сломалось и на каком шаге. Полный журнал с вычищенными ключами — в отчёте.')}
-        </p>
-        {#if resources}
-          <p class="mt-1 text-xs tabular-nums text-ink-faint">
-            {t('Машина: {cores} {unit}, загрузка {busy}%, память процесса {rss} МБ', {
-              cores: resources.cores,
-              unit: tn(resources.cores, ["ядро", "ядра", "ядер"], ["core", "cores"]),
-              busy: resources.busy_percent,
-              rss: resources.rss_mb.toFixed(0),
-            })}
-            {#if resources.busy_percent > 85}
-              {t('— занята другим, отсюда и медленно')}
-            {/if}
-          </p>
-        {/if}
-      </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <Button variant="secondary" size="sm" disabled={reportBusy} on:click={() => void copyReport()}>
-          {reportBusy ? t('Готовим…') : t('Скопировать отчёт')}
-        </Button>
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={problemsLoading}
-          on:click={() => {
-            problemsOpen = !problemsOpen;
-            void loadProblems();
-          }}
-        >
-          {problemsOpen ? t('Скрыть проблемы') : t('Показать проблемы')}
-        </Button>
-      </div>
-    </div>
-
-    {#if problemsOpen}
-      <div class="mt-3 space-y-2">
-        {#if problemsLoading && !problems}
-          <p class="text-sm text-ink-soft">{t('Читаем…')}</p>
-        {:else if !problems || problems.problems.length === 0}
-          <p class="text-sm text-ink-soft">
-            {t('Проблем не зафиксировано. Сбоев распознавания, маскирования и запросов к модели не было.')}
-          </p>
-        {:else}
-          <p class="text-xs text-ink-faint">
-            {t('{count} {unit}: {counts}', {
-              count: problems.problems.length,
-              unit: tn(problems.problems.length, ["запись", "записи", "записей"], ["record", "records"]),
-              counts: Object.entries(problems.counts)
-                .map(([stage, count]) => `${stageLabel(stage)} — ${count}`)
-                .join(", "),
-            })}
-          </p>
-          <ul class="divide-y divide-line rounded-md border border-line bg-canvas">
-            {#each problems.problems.slice(-6).reverse() as item (item.ts + item.message)}
-              <li class="space-y-1 px-3 py-2">
-                <div class="flex flex-wrap items-center gap-2">
-                  <Badge tone={item.level === "error" ? "danger" : "warning"}>
-                    {stageLabel(item.stage)}
-                  </Badge>
-                  <span class="text-xs tabular-nums text-ink-faint">{problemTime(item.ts)}</span>
-                  {#if item.run}
-                    <span class="text-[10px] tabular-nums text-ink-faint">{item.run}</span>
-                  {/if}
-                </div>
-                <p class="text-sm text-ink">{item.message}</p>
-                {#if item.detail}
-                  <p class="text-xs text-ink-soft">{item.detail}</p>
-                {/if}
-                {#if item.hint}
-                  <p class="text-xs text-ink-soft">{t('Что делать: {hint}', { hint: item.hint })}</p>
-                {/if}
-              </li>
-            {/each}
-          </ul>
-        {/if}
-      </div>
-    {/if}
-  </Section>
-
-  {#if health?.license}
-      <Section spacing="sm" id="settings-license">
-      <h3 class="mb-4 text-xs font-semibold uppercase tracking-wider text-ink-faint">{t('Лицензия')}</h3>
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <p class="text-sm text-ink-soft">
-          {#if health.license.state === "licensed"}
-            {health.license.customer ? t('Активна ({customer}).', { customer: health.license.customer }) : t('Активна.')}
-          {:else if health.license.state === "trial"}
-            {t('Пробный период: осталось {days} дн.', { days: health.license.days_left ?? 0 })}
-          {:else}
-            {t('Срок пробного периода истёк. Загрузите файл лицензии.')}
-          {/if}
-        </p>
-        <label class="inline-block">
-          <input type="file" accept=".lic,.json,.txt" class="hidden" disabled={licBusy} on:change={onLicenceFile} />
-          <span class="cursor-pointer text-sm font-bold text-ink underline hover:opacity-75">
-            {licBusy ? t('Проверяем…') : t('Установить файл лицензии')}
-          </span>
-        </label>
-      </div>
-    </Section>
-  {/if}
 </div>
 
