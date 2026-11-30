@@ -13,10 +13,12 @@
 | [../DESKTOP.md](../DESKTOP.md) | The desktop bundle: the shell, the build and the check. |
 | [../HYPOTHESES.md](../HYPOTHESES.md) | The open questions and the measurements behind them. |
 
-Two more files sit here: [policy.example.json](policy.example.json), the
-organisation's policy file with the values filled in, and
-[index.html](index.html), the landing page the repository publishes on
-GitHub Pages.
+Three more files sit here: [policy.example.json](policy.example.json), the
+organisation's policy file with the values filled in, and the landing page the
+repository publishes on GitHub Pages in two languages, [index.html](index.html)
+in English and [ru.html](ru.html) in Russian, which link to each other from the
+header. The page is built by hand, not generated: a change to one belongs in the
+other.
 
 ## Reading order
 

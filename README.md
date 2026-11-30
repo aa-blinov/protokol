@@ -150,7 +150,7 @@ An administrator can fix the rules of the machine with one JSON file, read at st
 | `zdr` | `true` allows only providers with a zero data retention policy. |
 | `data_collection` | `deny` or `allow`, the same switch as `LLM_DATA_COLLECTION`. |
 
-The example file is [docs/policy.example.json](docs/policy.example.json), and the guide for administrators is [docs/ADMIN.md](docs/ADMIN.md). The interface language is Russian.
+The example file is [docs/policy.example.json](docs/policy.example.json), and the guide for administrators is [docs/ADMIN.md](docs/ADMIN.md). The interface speaks Russian and English: it follows the system language, and either can be pinned in Settings.
 
 ## Development
 
@@ -170,7 +170,8 @@ Python 3.11 or newer, Node 18 or newer. The browser checks need Google Chrome an
 
 ```bash
 cd web && E2E_AUDIO=/path/to/call.wav npm run e2e
-cd web && npm run shots                   # the screenshots in docs/screenshots/
+cd web && SHOTS_LANGUAGE=en npm run shots  # docs/screenshots/, the English window
+cd web && SHOTS_OUT=../docs/screenshots/ru npm run shots  # the Russian window
 ```
 
 The external PII-Bench set is not in the repository. Fetch the two parquet files from the `data` folder of `hivetrace/pii-bench` into one directory, install `pyarrow`, and run:

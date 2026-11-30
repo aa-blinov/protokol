@@ -13,7 +13,14 @@ settings file, writes the invented history from `web/e2e/demo/sessions.json`
 through the API, and drives the interface with Playwright against the
 installed Google Chrome. The desktop viewport is 1280 by 900 at a device
 scale factor of 2, and the phone viewport is 480 by 900 at the same scale.
-`SHOTS_OUT` sends the files somewhere else.
+`SHOTS_OUT` sends the files somewhere else, and `SHOTS_LANGUAGE` picks the
+language of the window: `en` writes the files here, which the English page
+shows, and `ru` writes a second set into `ru/`, which the Russian page shows.
+
+```bash
+cd web && SHOTS_LANGUAGE=en npm run shots
+cd web && SHOTS_OUT=../docs/screenshots/ru npm run shots
+```
 
 | File | What it shows |
 | --- | --- |

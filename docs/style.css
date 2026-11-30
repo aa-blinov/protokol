@@ -222,6 +222,44 @@ img {
   color: var(--fg);
 }
 
+/* The two languages. The app speaks both, so the page offers both: two chips,
+   the current one filled, the other a link. On a phone the sections collapse and
+   this is the one thing that stays -- a reader who cannot read the page needs it. */
+.lang-switch {
+  display: flex;
+  gap: 2px;
+  margin-left: var(--gap-md);
+  padding: 2px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+}
+
+.lang-switch a {
+  padding: 2px 8px;
+  border-radius: 4px;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.lang-switch a:hover {
+  color: var(--fg);
+  background: var(--surface);
+}
+
+.lang-switch a[aria-current="page"] {
+  background: var(--surface-deep);
+  color: var(--fg);
+}
+
+@media (max-width: 720px) {
+  .lang-switch {
+    margin-left: auto;
+  }
+}
+
 .header-github {
   font-size: 0.9rem;
   padding: var(--gap-xs) var(--gap-md);

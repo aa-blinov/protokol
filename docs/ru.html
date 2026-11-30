@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Протокол: расшифровать встречу и обезличить персональные данные</title>
+  <meta name="description" content="Расшифруйте запись встречи на своём компьютере, обезличьте персональные данные в расшифровке и отправьте языковой модели только текст с метками. Ответ вернётся с восстановленными именами, а исходная запись не покинет компьютер.">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#1d2021" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#fbf1c7" media="(prefers-color-scheme: light)">
+  <meta property="og:title" content="Протокол">
+  <meta property="og:description" content="Расшифруйте запись встречи на своём компьютере, обезличьте персональные данные и отправьте языковой модели только текст с метками.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="screenshots/ru/app-results.png">
+  <link rel="alternate" hreflang="en" href="https://aa-blinov.github.io/protokol/">
+  <link rel="alternate" hreflang="ru" href="https://aa-blinov.github.io/protokol/ru.html">
+  <link rel="alternate" hreflang="x-default" href="https://aa-blinov.github.io/protokol/">
+  <meta property="og:locale" content="ru_RU">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">К содержанию</a>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="#top" aria-label="Протокол, вернуться наверх">
+        <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M6.25 2.5h11.5A1.75 1.75 0 0 1 19.5 4.25v15.5a1.75 1.75 0 0 1-1.75 1.75H6.25A1.75 1.75 0 0 1 4.5 19.75V4.25A1.75 1.75 0 0 1 6.25 2.5Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+          <path d="M8 8h8M8 12h8M8 16h5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+        <span>Протокол</span>
+      </a>
+      <nav class="site-nav" aria-label="Разделы">
+        <a href="#pipeline">Как это работает</a>
+        <a href="#masking">Обезличивание</a>
+        <a href="#screens">Приложение</a>
+        <a href="#install">Установка</a>
+        <a href="#policy">Администратору</a>
+      </nav>
+      <div class="lang-switch" role="group" aria-label="Язык">
+        <a href="index.html" hreflang="en" lang="en">EN</a>
+        <a href="ru.html" hreflang="ru" lang="ru" aria-current="page">RU</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+
+    <section class="hero wrap" id="top" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <h1 id="hero-title">Расшифруйте запись встречи на своём Mac, обезличьте персональные данные и отправьте языковой модели только текст с метками.</h1>
+        <p class="lede">Ответ вернётся с именами, восстановленными на месте, а исходная запись не покинет компьютер. Протокол — приложение для macOS и Linux: все модели работают на этом компьютере, а сами модели скачиваются один раз, при первом запуске.</p>
+        <div class="actions">
+          <a class="button" href="https://github.com/aa-blinov/protokol/releases/latest">Скачать для macOS</a>
+          <a class="button button-ghost" href="#pipeline">Как это работает</a>
+        </div>
+        <p class="fine">Лицензия MIT. macOS 13 или новее на Apple Silicon, а также Linux. Четырнадцать дней без файла лицензии. <a href="#install">Установка, цели сборки и модели</a></p>
+      </div>
+
+      <figure class="shot reveal">
+        <a class="shot-open" href="screenshots/ru/app-results.png" target="_blank" rel="noopener"><img src="screenshots/ru/app-results.png" width="2560" height="1800" alt="Экран результата по записи встречи. Сверху выжимка, под ней решения и задачи, ниже расшифровка, разбитая на реплики с метками спикеров и таймкодами. Найденные в тексте персональные данные подсвечены."></a>
+        <figcaption>Результат. В расшифровке имена остаются, модель их не видит.</figcaption>
+      </figure>
+    </section>
+
+    <section class="section wrap" id="pipeline" aria-labelledby="pipeline-title">
+      <h2 id="pipeline-title">Что происходит с записью</h2>
+      <p class="lede">Четыре шага. Три из них не выходят в сеть, и только четвёртый стоит денег.</p>
+      <ol class="rail">
+        <li class="reveal">
+          <h3>Декодирование</h3>
+          <p><span class="tag tag-ok">на этом компьютере</span> PyAV декодирует файл в моно 16 кГц прямо в процессе. Его установочный пакет (wheel) несёт в себе библиотеки FFmpeg, поэтому отдельный ffmpeg на машине не нужен, а сам аудиофайл не сохраняется.</p>
+        </li>
+        <li class="reveal">
+          <h3>Расшифровка</h3>
+          <p><span class="tag tag-ok">на этом компьютере</span> GigaAM v3, модель ONNX в int8, работает на процессоре кусками не длиннее 20 секунд, и каждый режется на самом тихом кадре рядом с этим пределом. Файл на 75 минут весом 137 МБ распознан за 1 минуту 25 секунд.</p>
+        </li>
+        <li class="reveal">
+          <h3>Обезличивание</h3>
+          <p><span class="tag tag-ok">на этом компьютере</span> Модель ruBERT находит сущности, которые определяются по смыслу, а слой правил закрывает идентификаторы, формат которых можно проверить механически: ИНН, номер карты, паспорт, телефон, одноразовые коды.</p>
+        </li>
+        <li class="reveal">
+          <h3>Выжимка</h3>
+          <p><span class="tag tag-warn">один запрос к провайдеру</span> Наружу уходит текст с метками, модель пишет выжимку, а метки в ответе заменяются исходными значениями здесь же. Восстановленный текст никуда не отправляется.</p>
+        </li>
+      </ol>
+      <p>Конвейер намеренно разделён на две части. Расшифровка 20-минутной записи занимает около 30 секунд и не стоит ничего, потому что ничего не покидает машину. Выжимка — это один запрос, и он стоит денег. Второй режим для той же записи стоит одного запроса и не требует расшифровки.</p>
+      <p class="fine">Реплики спикеров дают сегментация pyannote и голосовой эмбеддинг CAM++, сгруппированные косинусной кластеризацией. Обе модели необязательны: без них приложение всё равно расшифровывает, просто не может подписать реплики.</p>
+    </section>
+
+    <section class="section wrap" id="masking" aria-labelledby="masking-title">
+      <h2 id="masking-title">Что получает модель и чего она не получает никогда</h2>
+      <p class="lede">Весь текст с метками и оценка стоимости видны на экране до запроса. Расшифровка без выжимки — нормальный исход.</p>
+
+      <div class="compare">
+        <div>
+          <h3>В приложении</h3>
+          <p>&laquo;Здравствуйте, <strong>Иван Петров</strong>? Меня зовут <strong>Ольга Смирнова</strong>, казначейство.&raquo;</p>
+        </div>
+        <span class="compare-arrow" aria-hidden="true">&rarr;</span>
+        <div>
+          <h3>В запросе к модели</h3>
+          <p>&laquo;Здравствуйте, <code>[PERSON_1]</code>? Меня зовут <code>[PERSON_2]</code>, казначейство.&raquo;</p>
+        </div>
+      </div>
+
+      <figure class="shot reveal">
+        <a class="shot-open" href="screenshots/ru/app-review.png" target="_blank" rel="noopener"><img src="screenshots/ru/app-review.png" width="2560" height="1800" loading="lazy" alt="Расшифровка с подсвеченными персональными данными, а под ней текст той же записи с метками: имя заменено на [PERSON_1], телефон на [PHONE_1]."></a>
+        <figcaption>Одна и та же запись дважды: что остаётся на компьютере и какой текст с метками уходит наружу.</figcaption>
+      </figure>
+
+      <p>Человек — это одна метка, в каком бы падеже его ни назвали. &laquo;Ольга Николаевна&raquo;, &laquo;Ольги Николаевны Смирновой&raquo; и &laquo;Ольге Николаевне&raquo; становятся <code>[PERSON_1]</code>, а в ответе подставляется тот падеж, который попросит модель.</p>
+      <p>Модель читает текст окнами по 512 токенов с перекрытием 128 и порогом уверенности 0.3. Слой правил закрывает только пропуски, оставленные моделью: правило, спорящее с моделью, снижает точность там, где модель и так права.</p>
+    </section>
+
+    <section class="section wrap" id="screens" aria-labelledby="screens-title">
+      <h2 id="screens-title">Приложение</h2>
+      <p class="lede">Снимки с текущей сборки, сделанные в русском интерфейсе командой <code>SHOTS_LANGUAGE=ru npm --prefix web run shots</code>. Любую картинку можно открыть целиком. Встреча на них выдумана: имена, телефон, паспорт и адрес придуманы.</p>
+      <div class="cards">
+        <figure class="card reveal">
+          <a class="shot-open" href="screenshots/ru/app-empty.png" target="_blank" rel="noopener"><img src="screenshots/ru/app-empty.png" width="2560" height="1800" loading="lazy" alt="Пустое состояние. Запись принимает область перетаскивания, а уведомление говорит, что без ключа запись всё равно расшифруется и обезличится, но модель не ответит."></a>
+          <figcaption>Пустое состояние.</figcaption>
+        </figure>
+        <figure class="card reveal">
+          <a class="shot-open" href="screenshots/ru/app-diarization.png" target="_blank" rel="noopener"><img src="screenshots/ru/app-diarization.png" width="2560" height="1800" loading="lazy" alt="Расшифровка, разбитая на реплики. У каждой реплики метка спикера и таймкод, найденные в тексте персональные данные подсвечены."></a>
+          <figcaption>У реплики есть метка спикера и таймкод. Метки относительные: приложение никогда не говорит, кто именно говорил.</figcaption>
+        </figure>
+        <figure class="card reveal">
+          <a class="shot-open" href="screenshots/ru/app-search.png" target="_blank" rel="noopener"><img src="screenshots/ru/app-search.png" width="2560" height="1800" loading="lazy" alt="Поиск по расшифровке. Совпадение подсвечено в тексте, а поле над ним считает найденные места и переходит между ними."></a>
+          <figcaption>Поиск по расшифровке. Совпадения подсвечены, стрелки переключают между ними.</figcaption>
+        </figure>
+        <figure class="card reveal">
+          <a class="shot-open" href="screenshots/ru/app-history.png" target="_blank" rel="noopener"><img src="screenshots/ru/app-history.png" width="2560" height="1800" loading="lazy" alt="История: одна запись с датой, длительностью и пометкой, что выжимка сделана; поле поиска, которое читает и название, и текст; переименование и удаление в строке записи."></a>
+          <figcaption>До 50 записей, поиск по названию, переименование и удаление.</figcaption>
+        </figure>
+        <figure class="card reveal">
+          <a class="shot-open" href="screenshots/ru/app-settings.png" target="_blank" rel="noopener"><img src="screenshots/ru/app-settings.png" width="2560" height="2346" loading="lazy" alt="Панель настроек. Здесь выбирается провайдер, вводится ключ, живут режимы выжимки, поле своих требований и редактор своего режима."></a>
+          <figcaption>Провайдер, ключ и режимы выжимки.</figcaption>
+        </figure>
+        <figure class="card reveal">
+          <a class="shot-open" href="screenshots/ru/app-dark-results.png" target="_blank" rel="noopener"><img src="screenshots/ru/app-dark-results.png" width="2560" height="1800" loading="lazy" alt="Тот же документ с результатом в тёмной теме: выжимка сверху, расшифровка ниже."></a>
+          <figcaption>Светлая и тёмная темы, масштаб интерфейса от 85% до 175%.</figcaption>
+        </figure>
+      </div>
+
+      <h3>Ещё в приложении</h3>
+      <ul>
+        <li><strong>Русский и английский.</strong> Окно следует языку системы, а в «Настройках» можно закрепить любой из двух. Ошибки самого API, подсказки к проблемам и выгружаемые файлы следуют тому же выбору; запросы к модели остаются русскими, потому что русские и расшифровки.</li>
+        <li><strong>Шесть режимов выжимки и свой собственный.</strong> Решения и задачи, краткий пересказ, договорённости сторон, официальный протокол, письмо по итогам (follow-up), разбор интервью / 1-на-1. Свой режим — это название и описание того, что вытащить, а <em>Показать, что уйдёт</em> показывает текст запроса слово в слово, включая неизменяемые правила безопасности.</li>
+        <li><strong>Правка реплики.</strong> Распознавание ошибается в именах и числах. У каждой реплики есть «<em>править</em>», и исправленный текст заново обезличивается теми же правилами: имя, вписанное руками, всё равно уходит меткой. Уже сделанная выжимка никогда не переписывается за вашей спиной.</li>
+        <li><strong>Диктовка в любое приложение.</strong> Зажмите горячую клавишу, говорите, отпустите: текст появляется в том месте, где стоит курсор. Семь наборов звуков или свой WAV для сигналов старта и остановки, «тихие часы», выбранный микрофон и предел в пять минут, потому что клавиша, зажатая ладонью, записывает комнату.</li>
+        <li><strong>Запись самой встречи.</strong> Микрофон и системный звук пишутся вместе, поэтому звонок записывается без бота-участника, с субтитрами во время записи и подсказкой, когда звонок заканчивается.</li>
+        <li><strong>Несколько файлов сразу.</strong> Они ждут в очереди и обрабатываются по одному. Вся история выгружается одним файлом <code>.md</code> или <code>.json</code>.</li>
+        <li><strong>Вопросы по всем встречам и локальные модели.</strong> <em>Спросить</em> отвечает по истории с источниками под номерами. Ollama, LM Studio и llama.cpp находятся на своих портах, а модель может работать целиком на этой машине и вообще без ключа.</li>
+        <li><strong>Диагностика, которая называет причину.</strong> Что сломалось, на каком шаге и что с этим делать; отчёт для поддержки с вычищенными ключами и адресами. Сырой хвост журнала сознательно не показывается.</li>
+      </ul>
+    </section>
+
+    <section class="section wrap" id="install" aria-labelledby="install-title">
+      <h2 id="install-title">Установка</h2>
+      <p class="lede">Сборка для macOS лежит на <a href="https://github.com/aa-blinov/protokol/releases/latest">странице релизов</a>: <code>protokol-&lt;version&gt;-arm64.dmg</code>, arm64. Откройте образ, перетащите &laquo;Протокол&raquo; в «Программы» и запустите. При первом запуске приложение предложит скачать модели: 696 МиБ один раз, из источников, закреплённых по коммиту, с проверкой каждого файла по размеру и SHA-256. Интерфейс и сайдкар лежат в сборке, моделей в ней нет.</p>
+
+      <div class="command">
+        <button class="button button-ghost" type="button" data-copy="./download_models.sh&#10;./desktop/build.sh&#10;./desktop/verify.sh" data-copy-label="Скопировано">Скопировать</button>
+        <pre><code>./download_models.sh      # модели ONNX, около 0.7 ГБ, один раз
+./desktop/build.sh        # цель зависит от платформы: mac или linux
+./desktop/verify.sh       # сборка, модели и настоящий прогон распознавания</code></pre>
+      </div>
+
+      <div class="table-wrap" role="region" aria-label="Цели сборки" tabindex="0">
+        <table>
+          <thead>
+            <tr><th scope="col">Платформа</th><th scope="col">Команда</th><th scope="col">Артефакт</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">macOS 13 или новее, Apple Silicon</th><td><code>./desktop/build.sh --mac</code></td><td><code>protokol-&lt;version&gt;-arm64.dmg</code> и <code>.zip</code></td></tr>
+            <tr><th scope="row">Linux</th><td><code>./desktop/build.sh --linux</code></td><td><code>AppImage</code> и <code>.deb</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Ничего не кросс-компилируется. Сборка для macOS собирается на Mac, а цели для Linux — на Linux, потому что PyInstaller и onnxruntime дают бинарник только для той машины, которая его собрала.</p>
+
+      <p>Модели берутся из того же каталога, который предлагает интерфейс: девятнадцать моделей речи, от GigaAM до Whisper, NeMo и Vosk, а модель, которая записывает продиктованные цифры словами, помечена как таковая, потому что произнесённый номер телефона тогда ушёл бы без маски.</p>
+
+      <p>Для разработки на любой машине Docker запускает тот же сайдкар и тот же интерфейс:</p>
+      <div class="command">
+        <button class="button button-ghost" type="button" data-copy="./download_models.sh&#10;docker compose up --build" data-copy-label="Скопировано">Скопировать</button>
+        <pre><code>./download_models.sh
+docker compose up --build</code></pre>
+      </div>
+      <p class="fine">Интерфейс на <code>http://localhost:3000</code>, API на <code>http://localhost:8000/docs</code>.</p>
+    </section>
+
+    <section class="section wrap" id="policy" aria-labelledby="policy-title">
+      <h2 id="policy-title">Администратору</h2>
+      <p class="lede">Один JSON-файл задаёт правила машины. Он читается при запуске, поэтому после изменения приложение нужно перезапустить. Пропущенный ключ не применяется, а некорректное значение показывается в интерфейсе и пропускается, вместо того чтобы остановить приложение.</p>
+
+      <div class="table-wrap" role="region" aria-label="Ключи файла политики" tabindex="0">
+        <table>
+          <thead>
+            <tr><th scope="col">Ключ</th><th scope="col">Что делает</th><th scope="col">По умолчанию</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>base_url</code></td><td>Фиксирует адрес провайдера; из интерфейса его не изменить.</td><td>не зафиксирован</td></tr>
+            <tr><td><code>lock_settings</code></td><td>Блокирует все настройки в интерфейсе.</td><td><code>false</code></td></tr>
+            <tr><td><code>retention_days</code></td><td>Удаляет записи старше этого срока вместе с расшифровками.</td><td>не задан</td></tr>
+            <tr><td><code>allow_export</code></td><td><code>false</code> скрывает выгрузку <code>.txt</code>, печать и кнопки копирования.</td><td><code>true</code></td></tr>
+            <tr><td><code>zdr</code></td><td><code>true</code> разрешает только провайдеров с политикой нулевого хранения данных.</td><td><code>false</code></td></tr>
+            <tr><td><code>data_collection</code></td><td><code>deny</code> или <code>allow</code>, тот же переключатель, что <code>LLM_DATA_COLLECTION</code>.</td><td><code>deny</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p class="fine">Файл задаётся переменной <code>PROTOKOL_POLICY_FILE</code>, по умолчанию это <code>/Library/Application Support/Protokol/policy.json</code>. Пример — <code>policy.example.json</code>, руководство — <code>ADMIN.md</code>, оба в репозитории.</p>
+
+      <p>Что провайдеру разрешено делать с запросом, решают две настройки. <code>LLM_DATA_COLLECTION</code> по умолчанию равно <code>deny</code>, и это держит запрос подальше от провайдеров, которые хранят запросы или учат на них. <code>LLM_ZDR</code> со значением <code>1</code> разрешает только эндпоинты с политикой нулевого хранения данных; у некоторых моделей такой нет, и тогда запрос завершается ошибкой.</p>
+
+      <p>Приложение работает 14 дней с первого запуска. Дальше нужен подписанный файл лицензии, который ставится в «Настройках». История, кэш и настройки лежат рядом в <code>~/Library/Application Support/protokol-desktop/</code> с правами 0600, и приложение предупреждает, когда FileVault выключен. Интерфейс говорит по-русски и по-английски: он следует языку системы, а любой из двух можно закрепить в «Настройках».</p>
+    </section>
+
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <p>Протокол распространяется по лицензии MIT. © 2025-2026 Александр Блинов. <a href="https://github.com/aa-blinov/protokol/releases/latest">Последний релиз</a>: 1.1.0.</p>
+      <nav class="footer-nav" aria-label="Разделы">
+        <a href="#pipeline">Как это работает</a>
+        <a href="#masking">Обезличивание</a>
+        <a href="#screens">Приложение</a>
+        <a href="#install">Установка</a>
+        <a href="#policy">Администратору</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script src="site.js" defer></script>
+</body>
+</html>
