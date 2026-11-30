@@ -104,6 +104,8 @@ export interface AnalysisResult {
   /** Where the recording was recognised: `remote` means the audio left the machine. */
   stt_engine?: "local" | "remote";
   stt_model?: string;
+  /** Microphone and system audio were analysed as separate channels. */
+  dual_channel?: boolean;
 }
 
 export interface AnalysisProgress {
@@ -158,6 +160,11 @@ export interface Session {
   folder?: string;
   deletedAt?: string;
   attendees?: { name: string; email: string }[];
+  /** The speakers were redistributed after the summaries were made: they describe
+   *  the old split. Cleared once every mode in stale_summary_modes is regenerated. */
+  summary_stale?: boolean;
+  /** Summary modes still describing the speaker split from before a redistribution. */
+  stale_summary_modes?: string[];
 }
 
 const jsonHeaders = { "Content-Type": "application/json" };
@@ -828,6 +835,39 @@ export async function retranscript(turns: DialogueTurnInput[]): Promise<Retransc
     method: "POST",
     headers: jsonHeaders,
     body: JSON.stringify({ turns }),
+  });
+  if (!response.ok) await toError(response);
+  return response.json();
+}
+
+/** The same recognised words, split between a different number of voices. */
+export interface RediarizeResult {
+  analysis: AnalysisResult;
+  /** The summaries were made from the old split, so they no longer describe this one. */
+  summary_stale: boolean;
+}
+
+/** Redistributes the words of a recording over `speakers` voices.
+ *
+ *  The text is not recognised again: only the speaker turns change, and the
+ *  masked text is rebuilt from them by the API, as with a corrected turn. */
+export async function rediarize(
+  sessionId: string,
+  speakers: number,
+  analysis: AnalysisResult,
+): Promise<RediarizeResult> {
+  const response = await request("/api/rediarize", {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({
+      session_id: sessionId,
+      speakers,
+      // Send the document currently on screen, not a possibly older disk copy.
+      segments: analysis.segments,
+      transcript: analysis.transcript,
+      duration_sec: analysis.duration_sec,
+      dual_channel: analysis.dual_channel,
+    }),
   });
   if (!response.ok) await toError(response);
   return response.json();

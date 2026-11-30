@@ -1821,7 +1821,7 @@ def install_license(request: schemas.LicenceActivate) -> dict:
 #: sets `PROTOKOL_VERSION` in the bundle and the file beside it is read in a checkout, so
 #: this is the last resort -- and a test keeps it equal to the packages, because a version
 #: that lags behind makes the update banner lie about what is installed.
-APP_VERSION_FALLBACK = "1.3.0"
+APP_VERSION_FALLBACK = "1.3.1"
 
 
 def app_version() -> str:
@@ -1947,6 +1947,135 @@ def retranscript(request: schemas.RetranscriptRequest) -> schemas.RetranscriptRe
         entities=_entities_out(result),
         segments=segments,
     )
+
+
+@app.post("/api/rediarize", response_model=schemas.RediarizeResponse)
+def rediarize(request: schemas.RediarizeRequest) -> schemas.RediarizeResponse:
+    """Redistribute saved transcript words over newly detected speaker turns."""
+    sessions_list = read_sessions()
+    session = next((item for item in sessions_list if str(item.get("id", "")) == request.session_id), None)
+    if session is None:
+        raise HTTPException(404, "Запись не найдена")
+    old = session.get("analysis")
+    if not isinstance(old, dict):
+        raise HTTPException(404, "Расшифровка записи не найдена")
+    cache_key = str(old.get("cache_key", ""))
+    path = _find_audio(cache_key)
+    if path is None:
+        raise HTTPException(404, "Аудиозапись не найдена")
+    diarizer = get_diarizer()
+    if diarizer is None:
+        raise HTTPException(503, "Модели определения говорящих недоступны")
+
+    from dialogue import Word
+
+    def as_segment(raw: object) -> dict:
+        if isinstance(raw, dict):
+            return raw
+        if hasattr(raw, "model_dump"):
+            return raw.model_dump()
+        return vars(raw)
+
+    def speaker_id(segment: dict) -> int:
+        try:
+            return int(segment.get("speaker", 0))
+        except (TypeError, ValueError):
+            return 0
+
+    def is_mic_segment(segment: dict, dual: bool = False) -> bool:
+        label = str(segment.get("label") or "")
+        speaker = speaker_id(segment)
+        return speaker >= 100 or label == "Вы" or label.startswith("У микрофона") or (dual and speaker == 0)
+
+    source_segments = request.segments if request.segments is not None else (old.get("segments") or [])
+    source_transcript = request.transcript if request.transcript is not None else str(old.get("transcript", ""))
+    source_duration = request.duration_sec if request.duration_sec is not None else float(old.get("duration_sec", 0.0))
+    dual_channel = request.dual_channel if request.dual_channel is not None else old.get("dual_channel")
+    original_segments = [as_segment(raw) for raw in source_segments]
+    if not original_segments:
+        original_segments = [{
+            "speaker": 0, "label": None, "start": 0.0,
+            "end": source_duration,
+            "text": source_transcript,
+        }]
+
+    # The saved transcript has no word timings, so interpolate them inside each
+    # existing turn. The words themselves stay unchanged; only the speaker
+    # boundaries are recomputed from the saved audio.
+    source_words: list[tuple[dict, Word]] = []
+    for segment in original_segments:
+        pieces = str(segment.get("text", "")).split()
+        start, end = float(segment.get("start", 0)), float(segment.get("end", 0))
+        step = max(0.0, end - start) / max(1, len(pieces))
+        for index, piece in enumerate(pieces):
+            source_words.append((segment, Word(piece, start + index * step, start + (index + 1) * step)))
+
+    try:
+        audio = path.read_bytes()
+        _left, right = Stt.decode_stereo(audio)
+        # Newer sessions carry the flag, so renaming «Вы» cannot turn a two-channel
+        # meeting into mono. Older sessions fall back to the channel samples and the
+        # structural microphone labels.
+        dual = bool(dual_channel) if dual_channel is not None else any(
+            is_mic_segment(s) for s in original_segments
+        )
+        started = time.perf_counter()
+        if dual:
+            remote_items = [(s, w) for s, w in source_words if not is_mic_segment(s, dual=True)]
+            if not remote_items:
+                raise HTTPException(400, "В записи нет речи собеседников для перераспределения")
+            turns = diarizer.diarize(right, speakers=request.speakers)
+            right_turns = [(turn.speaker + 1, turn.start, turn.end) for turn in turns]
+            if not right_turns:
+                right_turns = [(1, 0.0, source_duration)]
+            reassigned = assign_words_to_turns([w for _, w in remote_items], right_turns)
+            rebuilt = [
+                (speaker_id(s), float(s.get("start", 0)), float(s.get("end", 0)), str(s.get("text", "")), s.get("label"))
+                for s in original_segments if is_mic_segment(s, dual=True)
+            ]
+            rebuilt.extend(
+                (speaker, a, b, text, f"Собеседник {speaker}")
+                for speaker, a, b, text in reassigned
+            )
+        else:
+            samples = Stt.decode(audio)
+            turns = diarizer.diarize(samples, speakers=request.speakers)
+            turn_spans = [(turn.speaker, turn.start, turn.end) for turn in turns]
+            if not turn_spans and source_words:
+                turn_spans = [(0, 0.0, source_duration)]
+            reassigned = assign_words_to_turns([w for _, w in source_words], turn_spans)
+            rebuilt = [(speaker, a, b, text, None) for speaker, a, b, text in reassigned]
+        elapsed = round(time.perf_counter() - started, 2)
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001 - a failed redistribution must leave history untouched
+        log.exception("speaker redistribution failed")
+        raise HTTPException(500, f"Не удалось перераспределить говорящих: {exc}") from exc
+
+    rebuilt.sort(key=lambda item: (item[1], item[0]))
+    dialogue_turns = [(speaker, start, text) for speaker, start, _end, text, _label in rebuilt]
+    labels = [label for *_rest, label in rebuilt]
+    transcript, offsets = build_dialogue(dialogue_turns, labels)
+    masked = mask(transcript, _spans(transcript))
+    analysis = dict(old)
+    analysis.update(
+        transcript=transcript,
+        masked_text=masked.masked_text,
+        entity_map=masked.entity_map,
+        entities=[entity.model_dump() for entity in _entities_out(masked)],
+        segments=[schemas.SpeakerSegment(speaker=s, label=label, start=start, end=end,
+                                         text=text, offset=offsets[i]).model_dump()
+                  for i, (s, start, end, text, label) in enumerate(rebuilt)],
+        timings={**old.get("timings", {}), "diarize": elapsed},
+        dual_channel=dual,
+        cached=False,
+    )
+    summaries = session.get("summaries") or {}
+    summary_stale = bool(summaries)
+    # History is saved by the browser through its existing serialized queue. Writing
+    # the whole list again from this slower request could purge audio for a recording
+    # added while diarization was running.
+    return schemas.RediarizeResponse(analysis=schemas.AnalysisResult(**analysis), summary_stale=summary_stale)
 
 
 @app.post("/api/mask", response_model=schemas.MaskResponse)
@@ -2194,6 +2323,7 @@ def _analyse(
         # and a screen that keeps claiming nothing was sent would be a lie.
         "stt_engine": stt_engine(),
         "stt_model": _stt_engine_model(),
+        "dual_channel": dual_channel,
         "cached": False,
     }
     analysis_cache.put(key, payload)
@@ -2266,29 +2396,29 @@ def summarize(request: schemas.SummarizeRequest) -> schemas.SummarizeResult:
     diagnostics.enter_stage("llm")
     _licensed()
     cached = analysis_cache.get(request.cache_key)
-    # The cache is bounded at eight entries, so a recording analysed last week is
-    # simply gone from it -- and saying "загрузите заново" about a file that is
-    # still in the history, still transcribed, and whose summary the user wants
-    # to re-run is both wrong and unusable. The masked text lives in the session
-    # file on this machine, so accept it from there when the cache misses.
-    if cached and cached.get("masked_text"):
-        masked_text = cached["masked_text"]
-        entity_map = cached.get("entity_map") or {}
-    else:
+    # The document in the browser is the source of truth. Its text may have been
+    # corrected or redistributed after the cache entry was written, and keeping the
+    # old cache_key is what lets playback and future operations find the audio.
+    # Prefer the text sent with the request; the cache remains a fallback for older
+    # callers that only know the key.
+    if request.masked_text.strip():
         # A text handed over by the interface is masked here again rather than
         # trusted. It was stored during an earlier run, possibly with masking off,
         # and a raw value stored back then would otherwise go to the provider on
         # the strength of the switch being on today. Masking an already masked text
         # finds nothing and changes nothing.
-        if not request.masked_text.strip():
-            raise HTTPException(
-                404,
-                "Расшифровка этой записи не сохранилась для повторной выжимки. "
-                "Загрузите файл заново, это займёт столько же времени, сколько занял первый раз.",
-            )
         again = mask(request.masked_text, _spans(request.masked_text))
         masked_text = again.masked_text
         entity_map = {**(request.entity_map or {}), **again.entity_map}
+    elif cached and cached.get("masked_text"):
+        masked_text = cached["masked_text"]
+        entity_map = cached.get("entity_map") or {}
+    else:
+        raise HTTPException(
+            404,
+            "Расшифровка этой записи не сохранилась для повторной выжимки. "
+            "Загрузите файл заново, это займёт столько же времени, сколько занял первый раз.",
+        )
     preset = request.preset or settings.current_preset()
     extra = _bound_requirements(
         settings.current_extra() if request.extra is None else request.extra,

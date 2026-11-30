@@ -96,6 +96,24 @@ The reason is the money: the transcription takes about 30 seconds for a
 and the summary is one call that costs money. A second mode therefore costs
 one call and no transcription, 0.025 s against 1.29 s on the same file.
 
+### The speaker count can be corrected without recognizing the words again
+
+`POST /api/rediarize` takes a saved session, the document currently shown in the
+browser, and a count from 1 to 10. It reads the lossless audio already stored
+under the session's `cache_key`, runs only the diarizer, and distributes the
+existing words over the new turns. Word times are interpolated inside the old
+turns because the session does not keep word-level timestamps. The recognised
+words are preserved, while the speaker labels and offsets are rebuilt and the
+text is masked again. For a two-channel meeting the microphone side is kept and
+only the system-audio side is clustered; the count in that editor is the number
+of interlocutors, not including «Вы». The endpoint returns the rebuilt analysis
+without rewriting history: the browser saves it through the same serialized
+queue as every other edit, so a slow diarization cannot purge audio for a
+recording added while it ran. Existing summaries stay in history but are marked
+stale per mode, so regenerating one mode does not clear the warning for the
+others. `/api/summarize` prefers the masked text sent with the current document
+over a possibly older cache entry under the same audio key.
+
 ### The rules may only fill the gaps
 
 `rules.fill_gaps` keeps the parts of a rule span that the model did not

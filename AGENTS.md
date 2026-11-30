@@ -11,7 +11,7 @@ This file is what you need to work on the project without reading all of it.
 cd api && python3.12 -m venv .venv      # not bare python3: on macOS that is Xcode's 3.9 or 3.10
 .venv/bin/pip install -r requirements.txt
 .venv/bin/pip install pytest            # the tests; requirements.txt does not carry it
-.venv/bin/python -m pytest tests -q     # 600 tests, no network and no model files
+.venv/bin/python -m pytest tests -q     # 612 tests, no network and no model files
 cd ../web && npm install && npm run dev # the interface on :3000, /api is proxied
 cd ../web && npm run build              # the interface the desktop app ships
 cd ../desktop && STTSHKA_PYTHON=python3 npx electron .
@@ -43,7 +43,7 @@ Python 3.11 or newer, Node 18 or newer. Always work inside a venv: pip refuses t
 | `api/presets.py` | The person's own summary focuses, in `presets.json` beside the settings file. |
 | `api/model_store.py` | The on-device models: pinned Hugging Face sources, the verified and resumable download, and delete. |
 | `api/storage.py` | The files written 0600, and the FileVault check. |
-| `api/tests/` | 600 tests in 44 files. Each test gets its own settings folder. |
+| `api/tests/` | 612 tests in 45 files. Each test gets its own settings folder. |
 | `desktop/main.js` | The shell: a free port, the sidecar, the window. |
 | `desktop/build.sh`, `desktop/verify.sh` | The bundle for this platform, and the check that runs on it. |
 | `web/src/` | The Svelte interface (`App.svelte` is the shell and the document). |
@@ -56,6 +56,7 @@ Python 3.11 or newer, Node 18 or newer. Always work inside a venv: pip refuses t
 
 - **The `e2e` head of GigaAM is a privacy requirement.** `api/stt.py` loads `gigaam-v3-e2e-rnnt`. The plain head writes dictated digits as words, the PII model does not read "восемь девятьсот..." as a phone number, and the number reaches the provider unmasked. Do not switch the head for a quality reason.
 - **Bump `analysis_cache.PIPELINE_VERSION` when the transcript changes.** The cache digest covers the audio bytes, the file suffix, the model directory, whether the speaker models are installed, and that version, and nothing else. A change in recognition or diarization that does not bump it returns the old transcript for the same audio.
+- **The saved audio key is not a transcript revision.** `/api/rediarize` keeps `cache_key` so playback still finds the file, but the transcript has changed. `/api/summarize` must prefer the current document's masked text over that cache entry. Rediarization returns the rebuilt analysis; the browser saves history through its serialized queue, because a slow server-side whole-history write can purge audio for a recording added while it ran.
 - **Remote recognition is the one thing that puts the recording on the wire.** `STT_ENGINE=remote`
   uploads the audio *before* masking — masking works on text, and this step produces the text —
   so the switch lives in a section that says so, the review screen repeats it, and the document

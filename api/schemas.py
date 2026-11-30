@@ -70,6 +70,18 @@ class RetranscriptResponse(BaseModel):
     segments: list[SpeakerSegment] = Field(default_factory=list)
 
 
+class RediarizeRequest(BaseModel):
+    session_id: str = Field(min_length=1)
+    speakers: int = Field(ge=1, le=10)
+    # The browser sends the document it is showing, so a rename or a turn correction
+    # saved in the last history-write debounce cannot be redistributed from an older
+    # copy. The server still owns the audio lookup and the masking.
+    segments: list[SpeakerSegment] | None = None
+    transcript: str | None = None
+    duration_sec: float | None = None
+    dual_channel: bool | None = None
+
+
 class ProcessResult(BaseModel):
     transcript: str
     masked_text: str
@@ -276,6 +288,12 @@ class AnalysisResult(BaseModel):
     # a screen that claims otherwise would be the one lie this product cannot tell.
     stt_engine: str = Field(default="local", description="Recognition engine: local or remote")
     stt_model: str = Field(default="", description="Model id that recognised the recording")
+    dual_channel: bool | None = Field(default=None, description="Microphone and system audio were analysed separately")
+
+
+class RediarizeResponse(BaseModel):
+    analysis: AnalysisResult
+    summary_stale: bool = True
 
 
 class AnalysisProgress(BaseModel):

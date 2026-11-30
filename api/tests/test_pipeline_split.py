@@ -294,6 +294,18 @@ class TestSummarize:
         assert response.status_code == 200
         assert "Иван" not in pipeline.calls[0][0]
 
+    def test_current_document_text_wins_over_a_warm_cache(self, client, pipeline, monkeypatch):
+        """A corrected or redistributed document must not summarise the cached old split."""
+        key = ndjson(upload(client))[-1]["result"]["cache_key"]
+        monkeypatch.setattr(api, "_spans", lambda text: [])
+        fresh = "Спикер 2 [0:00]: свежий текст после перераспределения."
+        response = client.post(
+            "/api/summarize",
+            json={"cache_key": key, "masked_text": fresh},
+        )
+        assert response.status_code == 200
+        assert pipeline.calls[0][0] == fresh
+
     def test_neither_cache_nor_text_is_a_clear_404(self, client, pipeline):
         response = client.post("/api/summarize", json={"cache_key": "nope", "masked_text": ""})
         assert response.status_code == 404

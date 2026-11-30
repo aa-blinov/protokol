@@ -91,7 +91,7 @@ The summary is a draft. The interface says so and asks for a check.
 - The redmadrobot benchmark, 2,839 sentences over 21 types: F1 94.8% for the model alone and 94.8% for the model with the rule layer, with recall rising from 92.9% to 93.6%.
 - Speaker labels on the owner's real 12-minute call with seven participants: the CAM++ embedder returned seven, the one it replaced returned four. Mean diarization error on 43 VoxConverse dev recordings at the current threshold is 22.8%.
 - A wire-level check of a proxied end-to-end run recorded a request body with tokens and no raw values, repeated on a 10-minute meeting and on a two-speaker recording.
-- 600 tests in `api/tests/`, plus browser checks in `web/e2e/run.mjs` and `web/e2e/ui.mjs` that drive the real interface against a stub provider and synthetic fixtures.
+- 612 tests in `api/tests/`, plus browser checks in `web/e2e/run.mjs` and `web/e2e/ui.mjs` that drive the real interface against a stub provider and synthetic fixtures.
 - Absent, and not to be invented: no customers, no testimonials, no download counts, no pricing, no comparison with other transcription tools.
 
 ## Product Principles

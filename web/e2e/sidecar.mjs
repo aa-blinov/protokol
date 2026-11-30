@@ -63,7 +63,13 @@ export function startSidecar({ port, envFile, stubUrl = null, bundled = false })
     return spawn(bundledSidecar, [], {
       cwd: resources,
       stdio,
-      env: { ...env, MODELS_DIR: path.join(resources, 'models'), WEB_DIST_DIR: path.join(resources, 'web') },
+      env: {
+        ...env,
+        // Models are downloaded outside the bundle. Allow the check to point at an
+        // existing installation instead of making the bundled target show first-run.
+        MODELS_DIR: process.env.MODELS_DIR || path.join(resources, 'models'),
+        WEB_DIST_DIR: path.join(resources, 'web'),
+      },
     });
   }
   return spawn(path.join(repo, 'api/.venv/bin/uvicorn'), ['main:app', '--host', '127.0.0.1', '--port', String(port)], {

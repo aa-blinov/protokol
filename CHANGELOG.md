@@ -11,6 +11,25 @@ All notable changes to protokol. Versions are ordered newest first.
   works on the code next.
 -->
 
+## [1.3.1] - 2026-12-01
+
+### Added
+
+- Speaker count can be corrected after analysis. “Изменить” next to the document’s
+  speaker count reruns diarization over the saved audio without transcribing the words
+  again, then redistributes the existing text between 1 and 10 voices. Names on the
+  redistributed voices are reset, and existing summaries are kept but marked stale per
+  mode until regenerated.
+
+### Fixed
+
+- The speaker editor preserves the saved audio key, so playback and future operations
+  still find the recording after redistribution.
+- Summarising prefers the document's current masked text over an older cache entry, so a
+  corrected or redistributed transcript is the one sent to the model.
+- Speaker redistribution no longer rewrites the whole history from a slow request, which
+  could otherwise remove audio for recordings added while it ran.
+
 ## [1.3.0] - 2026-11-30
 
 ### Security and privacy

@@ -9,6 +9,7 @@
     EmptyState,
     FilterChip,
     IconButton,
+    Modal,
     Notice,
     NumberField,
     Progress,
@@ -65,6 +66,7 @@
     getSettings,
     getUpcomingCalendar,
     isCancelled,
+    rediarize,
     restoreDictation,
     retranscript,
     saveFolders,
@@ -382,6 +384,12 @@
   // Одна правка за раз: два одновременных переобезличивания одного текста
   // возвращались в непредсказуемом порядке.
   let turnEditBusy = false;
+  // Перераспределение спикеров после разбора: число голосов задаёт человек,
+  // когда автоматическое разделение ошиблось.
+  let rediarizeOpen = false;
+  let rediarizeBusy = false;
+  let rediarizeCount: number | null = null;
+  let rediarizeError = "";
   let confirmDeleteId: string | null = null;
   let workingOn = "";
   let redoOpen = false;
@@ -558,6 +566,11 @@
   $: showDocument = view === "document" && current !== null;
   $: showReview = view === "review" && current !== null;
 
+  function isMicSegment(segment: AnalysisResult["segments"][number], dual = false): boolean {
+    const label = segment.label || "";
+    return segment.speaker >= 100 || label === "Вы" || label.startsWith("У микрофона") || (dual && segment.speaker === 0);
+  }
+
   $: currentAnalysis = current?.analysis ?? null;
   $: currentSummaries = current?.summaries ?? {};
   $: madeModes = Object.keys(currentSummaries);
@@ -568,7 +581,19 @@
         ? preset
         : (madeModes[madeModes.length - 1] ?? preset);
   $: activeSummary = currentSummaries[shown] ?? null;
-  $: docSpeakers = currentAnalysis ? new Set(currentAnalysis.segments.map((s) => s.speaker)).size : 0;
+  $: docSpeakers = currentAnalysis ? Math.max(1, new Set(currentAnalysis.segments.map((s) => s.speaker)).size) : 0;
+  $: analysisDualChannel = currentAnalysis
+    ? currentAnalysis.dual_channel ?? currentAnalysis.segments.some((segment) => isMicSegment(segment))
+    : false;
+  $: docInterlocutors = currentAnalysis
+    ? new Set(currentAnalysis.segments.filter((segment) => !isMicSegment(segment, analysisDualChannel)).map((segment) => segment.speaker)).size
+    : 0;
+  $: canRediarize = Boolean(
+    currentAnalysis?.cache_key && speakersReady && (!analysisDualChannel || docInterlocutors > 0),
+  );
+  $: staleSummaryModes = current?.stale_summary_modes
+    ?? (current?.summary_stale ? madeModes : []);
+  $: activeSummaryStale = staleSummaryModes.includes(shown);
   $: docTokens = currentAnalysis ? Object.keys(currentAnalysis.entity_map).length : 0;
   $: docHits = currentAnalysis ? findHits(currentAnalysis.transcript, docQuery) : [];
   // «Развернуть всё» leaves the substitution table alone: it opens on its own click.
@@ -739,7 +764,7 @@
   }
 
   async function runSummary(target: Session): Promise<boolean> {
-    if (!settings) return false;
+    if (!settings || rediarizeBusy) return false;
     const activePreset = preset || settings.preset;
     error = "";
     workingOn = target.name;
@@ -760,9 +785,18 @@
       // out: a rename or a note typed while the model was thinking is later than
       // `target` and has to survive.
       const latest = sessions.find((s) => s.id === target.id) ?? target;
+      // Only this mode is fresh now. Other modes made before the speaker split
+      // changed still describe the old one, so their warning stays until each is
+      // regenerated. Sessions saved before per-mode tracking treat all modes as
+      // stale when the warning is present.
+      const previouslyStale = latest.stale_summary_modes
+        ?? (latest.summary_stale ? Object.keys(latest.summaries) : []);
+      const staleModes = previouslyStale.filter((mode) => mode !== activePreset);
       const updated: Session = {
         ...latest,
         summaries: { ...latest.summaries, [activePreset]: result },
+        summary_stale: staleModes.length > 0,
+        stale_summary_modes: staleModes,
       };
       sessions = sessions.map((s) => (s.id === updated.id ? updated : s));
       if (current?.id === updated.id) current = updated;
@@ -999,7 +1033,7 @@
    * privacy rules.
    */
   async function editTurn(index: number, text: string): Promise<boolean> {
-    if (!current || turnEditBusy) return false;
+    if (!current || turnEditBusy || rediarizeBusy) return false;
     turnEditBusy = true;
     const edited = current.analysis.segments.map((segment, position) =>
       position === index ? { ...segment, text } : segment,
@@ -1044,6 +1078,73 @@
       return false;
     } finally {
       turnEditBusy = false;
+    }
+  }
+
+  function openRediarize() {
+    if (!current || !canRediarize || rediarizeBusy || busy === "summarising" || turnEditBusy) return;
+    rediarizeCount = Math.min(10, Math.max(1, (analysisDualChannel ? docInterlocutors : docSpeakers) || 1));
+    rediarizeError = "";
+    rediarizeOpen = true;
+  }
+
+  /** Before submission the editor can be closed without touching the recording. */
+  function cancelRediarize() {
+    if (rediarizeBusy) return;
+    rediarizeOpen = false;
+    rediarizeError = "";
+  }
+
+  /**
+   * The same words, split between the number of voices the person names.
+   *
+   * The text is not recognised again, so only the turns change. The summaries were
+   * made from the old turns; they are kept and marked as describing them.
+   */
+  async function runRediarize() {
+    if (!current || rediarizeBusy) return;
+    const speakers = Math.round(Number(rediarizeCount));
+    if (!Number.isFinite(speakers) || speakers < 1 || speakers > 10) {
+      rediarizeError = t('Укажите число от 1 до 10.');
+      return;
+    }
+    const targetId = current.id;
+    const source = current.analysis;
+    rediarizeBusy = true;
+    rediarizeError = "";
+    try {
+      const result = await rediarize(targetId, speakers, source);
+      // Merged into the record as it is now: a rename or a note made while the
+      // request ran is later than the copy the request started from.
+      const latest = sessions.find((s) => s.id === targetId);
+      if (!latest) {
+        // The meeting was deleted while the request ran: nothing left to update.
+        rediarizeOpen = false;
+        return;
+      }
+      const staleModes = Object.keys(latest.summaries);
+      const updated: Session = {
+        ...latest,
+        analysis: result.analysis,
+        summary_stale: staleModes.length > 0,
+        stale_summary_modes: staleModes,
+      };
+      sessions = sessions.map((s) => (s.id === targetId ? updated : s));
+      if (current?.id === targetId) current = updated;
+      rediarizeOpen = false;
+      const count = new Set(result.analysis.segments.map((s) => s.speaker)).size;
+      const done = t('Спикеры перераспределены: {count}', { count: String(count) });
+      announce(done);
+      toast({
+        title: done,
+        description: Object.keys(updated.summaries).length ? t('Выжимку нужно сделать заново.') : undefined,
+        tone: "success",
+      });
+    } catch (caught) {
+      // Ошибка остаётся в окне, а прежнее разделение не тронуто.
+      rediarizeError = caught instanceof Error ? caught.message : String(caught);
+    } finally {
+      rediarizeBusy = false;
     }
   }
 
@@ -2967,9 +3068,20 @@
                     ["masked value", "masked values"],
                   )}
                 </span>
-                {#if docSpeakers > 1}
+                {#if currentAnalysis}
                   <span class="text-line" aria-hidden="true">/</span>
-                  <span>{docSpeakers} {tn(docSpeakers, ["спикер", "спикера", "спикеров"], ["speaker", "speakers"])}</span>
+                  <span data-speaker-count>{docSpeakers} {tn(docSpeakers, ["спикер", "спикера", "спикеров"], ["speaker", "speakers"])}</span>
+                  <button
+                    type="button"
+                    class="no-print rounded-ui px-1 text-accent underline-offset-2 hover:underline disabled:opacity-50"
+                    aria-label={t('Изменить число спикеров')}
+                    aria-haspopup="dialog"
+                    disabled={!canRediarize || rediarizeBusy || busy === "summarising" || turnEditBusy}
+                    data-rediarize-open
+                    on:click={openRediarize}
+                  >
+                    {t('Изменить')}
+                  </button>
                 {/if}
                 {#if currentAnalysis.stt_engine === "remote"}
                   <span class="text-line" aria-hidden="true">/</span>
@@ -3106,6 +3218,9 @@
                   >
                     <ChevronDown class={`h-3.5 w-3.5 transition-transform ${folded.summary ? "-rotate-90" : ""}`} />
                     {t('Выжимка')}
+                    {#if activeSummaryStale}
+                      <Badge tone="warning">{t('устарела')}</Badge>
+                    {/if}
                   </button>
                   {#if activeSummary && settings.policy?.allow_export !== false}
                     <Button
@@ -3117,6 +3232,30 @@
                     </Button>
                   {/if}
                 </div>
+
+                {#if activeSummaryStale}
+                  <div class="mb-4" data-summary-stale>
+                    <Notice tone="warning" title={t('Распределение спикеров изменилось')}>
+                      <p class="text-xs">
+                        {t('Эта выжимка сделана по прежнему разделению на спикеров. Сделайте её заново, чтобы она совпадала с расшифровкой.')}
+                      </p>
+                      <div class="no-print mt-2">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          on:click={() => {
+                            folded = { ...folded, summary: false };
+                            preset = shown;
+                            redoOpen = true;
+                          }}
+                        >
+                          <RefreshCw class="mr-1.5 inline h-3.5 w-3.5" />
+                          {t('Сделать выжимку заново')}
+                        </Button>
+                      </div>
+                    </Notice>
+                  </div>
+                {/if}
 
                 {#if !folded.summary}
                   {#if settings.presets.length > 0}
@@ -3138,6 +3277,11 @@
                             <Check class="mr-1 inline h-3 w-3" />
                           {/if}
                           {item.label}
+                          {#if staleSummaryModes.includes(item.key)}
+                            <span class="ms-1 text-[10px] font-normal text-warning-text" data-summary-stale-mode={item.key}>
+                              {t('устарела')}
+                            </span>
+                          {/if}
                         </FilterChip>
                       {/each}
                     </div>
@@ -3227,7 +3371,7 @@
                   onRenameSpeaker={renameSpeaker}
                   suggestedSpeakers={(current.attendees ?? []).map((a) => a.name).filter(Boolean)}
                   onEditTurn={editTurn}
-                  turnEditBusy={turnEditBusy}
+                  turnEditBusy={turnEditBusy || rediarizeBusy}
                   currentTime={audioPlaying ? audioTime : -1}
                 />
               {/if}
@@ -3401,6 +3545,71 @@
   </div>
   {/if}
 </div>
+
+<Modal
+  open={rediarizeOpen}
+  title={t('Число спикеров')}
+  closeLabel={t('Закрыть')}
+  closeOnBackdrop={!rediarizeBusy}
+  closeOnEscape={!rediarizeBusy}
+  showClose={!rediarizeBusy}
+  on:close={cancelRediarize}
+>
+  <form
+    class="space-y-3"
+    data-rediarize
+    aria-busy={rediarizeBusy}
+    on:submit|preventDefault={() => void runRediarize()}
+  >
+    <p class="text-sm text-ink-soft">
+      {t('Слова расшифровки заново распределяются между указанным числом голосов. Текст не распознаётся повторно — меняется только то, кто что сказал. У перераспределённых голосов имена сбросятся, их можно будет задать заново.')}
+    </p>
+    {#if current && Object.keys(current.summaries).length > 0}
+      <p class="text-sm text-ink-soft">
+        {t('Готовые выжимки останутся, но будут помечены как устаревшие: их нужно сделать заново.')}
+      </p>
+    {/if}
+    {#if analysisDualChannel}
+      <p class="text-sm text-ink-soft">
+        {t('В двуканальной записи меняется только сторона собеседников. Речь у микрофона остаётся вашей.')}
+      </p>
+    {/if}
+    <div class="w-28">
+      <NumberField
+        bind:value={rediarizeCount}
+        label={analysisDualChannel ? t('Собеседников:') : t('Спикеров:')}
+        min={1}
+        max={10}
+        size="sm"
+        name="rediarize-speakers"
+        disabled={rediarizeBusy}
+        decrementLabel={t('Убрать спикера')}
+        incrementLabel={t('Добавить спикера')}
+      />
+    </div>
+    {#if rediarizeBusy}
+      <p class="text-xs text-ink-soft" role="status">{t('Перераспределяем спикеров…')}</p>
+    {/if}
+    {#if rediarizeError}
+      <Notice tone="danger" title={t('Не удалось перераспределить спикеров')}>
+        <p class="text-xs" data-rediarize-error>{rediarizeError}</p>
+        <p class="text-xs">{t('Расшифровка осталась прежней.')}</p>
+      </Notice>
+    {/if}
+    <div class="flex justify-end gap-2 pt-1">
+      <Button variant="secondary" size="sm" type="button" disabled={rediarizeBusy} on:click={cancelRediarize}>{t('Отмена')}</Button>
+      <Button
+        variant="primary"
+        size="sm"
+        type="submit"
+        loading={rediarizeBusy}
+        disabled={rediarizeBusy}
+      >
+        {t('Перераспределить')}
+      </Button>
+    </div>
+  </form>
+</Modal>
 
 {#if engineDown && !isDictationOverlay}
   <div

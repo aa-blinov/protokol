@@ -7,7 +7,8 @@
 // Covers: the privacy line in each settings state, the confirmation before an unsafe
 // switch, S3 save → reload, Return/Escape/focus, ⌘G, the standalone settings window, 175 %
 // zoom without horizontal overflow, print without controls, reduced motion, the file-only
-// onboarding, the split reverse map and the export labels.
+// onboarding, the split reverse map, the export labels and the speaker redistribution
+// (cancel, failure, success and the stale-summary mark).
 //
 // Optional: E2E_CHROME (browser executable, default Google Chrome).
 import { existsSync, readFileSync } from 'node:fs';
@@ -71,7 +72,7 @@ function session() {
     createdAt: '2026-11-20T10:00:00.000Z',
     summaries: {},
     analysis: {
-      cache_key: '',
+      cache_key: 'saved-audio-key',
       transcript,
       masked_text: masked,
       entity_map: { PERSON_1: REAL_NAME, PHONE_1: REAL_PHONE },
@@ -96,6 +97,10 @@ const api = {
   sessions: [session()],
   posts: [],
   s3Tests: 0,
+  // /api/rediarize: 'ok' answers with three speakers, 'fail' with a 500, and
+  // `delay` holds the answer long enough to see the busy state.
+  rediarize: { mode: 'ok', delay: 0, calls: [] },
+  summarizeCalls: [],
   reset(patch = {}) {
     this.settings = { ...baseSettings(), ...patch };
     if (patch.has_key === false && !patch.key_state) this.settings.key_state = 'missing';
@@ -103,8 +108,25 @@ const api = {
     this.sessions = [session()];
     this.posts = [];
     this.s3Tests = 0;
+    this.rediarize = { mode: 'ok', delay: 0, calls: [] };
+    this.summarizeCalls = [];
   },
 };
+
+const SPLIT_TAIL = 'договор подпишем.';
+
+/** The stored analysis with its second turn split between two new voices. */
+function rediarized() {
+  const analysis = structuredClone(session().analysis);
+  const [first, second] = analysis.segments;
+  const head = second.text.slice(0, second.text.length - SPLIT_TAIL.length - 1);
+  analysis.segments = [
+    first,
+    { ...second, speaker: 1, end: 7, text: head },
+    { ...second, speaker: 2, start: 7, text: SPLIT_TAIL, offset: second.offset + head.length + 1 },
+  ];
+  return analysis;
+}
 
 function readBody(req) {
   return new Promise((resolve) => {
@@ -160,6 +182,28 @@ async function handleApi(req, res, url) {
   if (p === '/api/sessions') {
     api.sessions = await readBody(req);
     return send(200, { ok: true });
+  }
+  if (p === '/api/rediarize' && req.method === 'POST') {
+    const body = await readBody(req);
+    api.rediarize.calls.push(body);
+    if (api.rediarize.delay) await new Promise((resolve) => setTimeout(resolve, api.rediarize.delay));
+    if (api.rediarize.mode === 'fail') return send(500, { detail: 'Аудио этой встречи больше нет в кэше' });
+    return send(200, { analysis: rediarized(), summary_stale: true });
+  }
+  if (p === '/api/summarize' && req.method === 'POST') {
+    const body = await readBody(req);
+    api.summarizeCalls.push(body);
+    return send(200, {
+      reply: `НОВАЯ-${body.preset}`,
+      reply_unmasked: `НОВАЯ-${body.preset}`,
+      llm_model: 'test/model',
+      preset: body.preset,
+      tokens_in: 10,
+      tokens_out: 10,
+      cost: { input: null, output: null, total: null },
+      timings: {},
+      warnings: [],
+    });
   }
   if (p === '/api/local-models') {
     return send(200, {
@@ -492,6 +536,157 @@ async function askNeedsModel(browser, base) {
   await second.context.close();
 }
 
+async function rediarizeSpeakers(browser, base) {
+  api.reset();
+  api.sessions[0].summaries = {
+    decisions: {
+      reply: '[PERSON_1] подпишет договор.',
+      reply_unmasked: `${REAL_NAME} подпишет договор.`,
+      llm_model: 'test/model',
+      preset: 'decisions',
+      tokens_in: 10,
+      tokens_out: 10,
+      cost: { input: null, output: null, total: null },
+      timings: {},
+    },
+    brief: {
+      reply: 'Краткая выжимка по старому разделению.',
+      reply_unmasked: 'Краткая выжимка по старому разделению.',
+      llm_model: 'test/model',
+      preset: 'brief',
+      tokens_in: 10,
+      tokens_out: 10,
+      cost: { input: null, output: null, total: null },
+      timings: {},
+    },
+  };
+  const before = JSON.stringify(api.sessions[0].analysis);
+  const { page, context } = await newPage(browser, base);
+  await openDocument(page);
+  const count = page.locator('[data-speaker-count]');
+  const form = page.locator('[data-rediarize]');
+  const field = form.getByRole('spinbutton', { name: 'Спикеров:' });
+  const stale = page.locator('[data-summary-stale]');
+  check('спикеры: в шапке 2 спикера', /^2 спикера/.test((await count.innerText()).trim()), await count.innerText());
+
+  await page.locator('[data-rediarize-open]').click();
+  await form.waitFor();
+  check('спикеры: «Изменить» открывает окно с текущим числом', (await field.inputValue()) === '2', await field.inputValue());
+  check('спикеры: окно говорит, что текст не распознаётся заново и выжимку надо переделать',
+    /не распознаётся повторно/.test(await form.innerText()) && /сделать заново/.test(await form.innerText()));
+
+  await form.getByRole('button', { name: 'Отмена' }).click();
+  await form.waitFor({ state: 'hidden' });
+  check('спикеры: «Отмена» закрывает окно без запроса и без изменений',
+    api.rediarize.calls.length === 0 && /^2 спикера/.test((await count.innerText()).trim()) && (await stale.count()) === 0);
+
+  // A failure keeps the old split and says why, inside the editor.
+  api.rediarize.mode = 'fail';
+  await page.locator('[data-rediarize-open]').click();
+  await field.fill('3');
+  await form.getByRole('button', { name: 'Перераспределить' }).click();
+  const failure = form.locator('[data-rediarize-error]');
+  await failure.waitFor();
+  check('спикеры: ошибка показана в окне с причиной', /больше нет в кэше/.test(await failure.innerText()), await failure.innerText());
+  check('спикеры: после ошибки разделение прежнее',
+    /^2 спикера/.test((await count.innerText()).trim()) && !(await screenText(page)).includes('Спикер 3') && (await stale.count()) === 0);
+  await page.waitForTimeout(500);
+  check('спикеры: после ошибки история не переписана', JSON.stringify(api.sessions[0].analysis) === before && !api.sessions[0].summary_stale);
+  await form.getByRole('button', { name: 'Отмена' }).click();
+  await form.waitFor({ state: 'hidden' });
+
+  // Success: busy while it runs, one request however often it is submitted.
+  api.rediarize = { mode: 'ok', delay: 800, calls: [] };
+  await page.locator('[data-rediarize-open]').click();
+  check('спикеры: после ошибки окно открывается чистым', (await form.locator('[data-rediarize-error]').count()) === 0);
+  await field.fill('3');
+  await form.getByRole('button', { name: 'Перераспределить' }).click();
+  await page.waitForTimeout(150);
+  const submit = form.locator('button[type=submit]');
+  check('спикеры: во время запроса кнопка заблокирована и видно состояние',
+    (await submit.isDisabled()) && /Перераспределяем спикеров/.test(await form.innerText()));
+  await page.keyboard.press('Escape');
+  check('спикеры: запущенный запрос нельзя закрыть по Escape',
+    (await form.isVisible()) && (await form.getByRole('button', { name: 'Отмена' }).isDisabled())
+      && (await page.getByRole('button', { name: 'Закрыть', exact: true }).count()) === 0);
+  await page.evaluate(() => document.querySelector('[data-rediarize]')?.requestSubmit());
+  await form.waitFor({ state: 'hidden' });
+  check('спикеры: объявлено о завершении', /Спикеры перераспределены: 3/.test(await screenText(page)));
+  check('спикеры: повторная отправка не ушла вторым запросом', api.rediarize.calls.length === 1, String(api.rediarize.calls.length));
+  check('спикеры: запрос несёт встречу, число и текущий текст',
+    api.rediarize.calls[0]?.session_id === 'sess-1' && api.rediarize.calls[0]?.speakers === 3
+      && api.rediarize.calls[0]?.segments?.length === 2 && api.rediarize.calls[0]?.cache_key === undefined,
+    JSON.stringify(api.rediarize.calls[0]));
+  check('спикеры: в шапке 3 спикера', /^3 спикера/.test((await count.innerText()).trim()), await count.innerText());
+  check('спикеры: в расшифровке появился третий голос', (await screenText(page)).includes('Спикер 3'));
+  check('спикеры: над выжимкой предупреждение, выжимка на месте',
+    (await stale.isVisible()) && /Распределение спикеров изменилось/.test(await stale.innerText()) && (await screenText(page)).includes(`${REAL_NAME} подпишет договор.`));
+  await page.waitForTimeout(700);
+  const saved = api.sessions[0];
+  check('спикеры: история сохранила новое разделение и пометку', saved.summary_stale === true && saved.analysis.segments.length === 3,
+    `${saved.summary_stale} / ${saved.analysis.segments.length}`);
+  check('спикеры: устаревшими отмечены оба режима', JSON.stringify(saved.stale_summary_modes) === JSON.stringify(['decisions', 'brief']),
+    JSON.stringify(saved.stale_summary_modes));
+
+  // The mark survives a restart: it is read back from the history.
+  const again = await newPage(browser, base);
+  await openDocument(again.page);
+  check('спикеры: пометка «устарела» сохраняется после перезапуска', await again.page.locator('[data-summary-stale]').isVisible());
+  await again.context.close();
+
+  // Regenerating one mode must not clear the warning for the other one.
+  await page.getByRole('button', { name: 'Сделать выжимку заново' }).click();
+  await page.getByRole('button', { name: 'Составить выжимку', exact: true }).click();
+  await page.getByText('НОВАЯ-decisions', { exact: true }).waitFor();
+  await page.waitForTimeout(500);
+  check('спикеры: свежий режим без предупреждения, другой помечен устаревшим',
+    (await stale.count()) === 0 && (await page.locator('[data-summary-stale-mode="brief"]').isVisible())
+      && JSON.stringify(api.sessions[0].stale_summary_modes) === JSON.stringify(['brief']),
+    JSON.stringify(api.sessions[0].stale_summary_modes));
+  await page.getByRole('button', { name: /Краткий пересказ/ }).click();
+  check('спикеры: у старого режима предупреждение видно', await stale.isVisible());
+  await page.getByRole('button', { name: 'Изменить выжимку' }).click();
+  await page.locator('label', { hasText: 'Краткий пересказ' }).click();
+  await page.getByRole('button', { name: 'Составить выжимку', exact: true }).click();
+  await page.getByText('НОВАЯ-brief', { exact: true }).waitFor();
+  await page.waitForTimeout(500);
+  check('спикеры: после всех режимов предупреждение снимается',
+    (await stale.count()) === 0 && (await page.locator('[data-summary-stale-mode]').count()) === 0
+      && api.sessions[0].summary_stale === false && api.sessions[0].stale_summary_modes.length === 0,
+    JSON.stringify(api.sessions[0].stale_summary_modes));
+  await context.close();
+
+  // A one-voice transcript has no segments, but it is still a document whose
+  // speaker count can be corrected.
+  api.reset();
+  api.sessions[0].analysis.segments = [];
+  api.sessions[0].analysis.transcript = 'Запись с одним голосом.';
+  const single = await newPage(browser, base);
+  await openDocument(single.page);
+  check('спикеры: у одноголосой записи доступно изменение числа',
+    /^1 спикер/.test((await single.page.locator('[data-speaker-count]').innerText()).trim())
+      && (await single.page.locator('[data-rediarize-open]').isVisible()));
+  await single.context.close();
+
+  // In a two-channel document the header counts «Вы», but the editor asks only
+  // for the other side and starts from its current count.
+  api.reset();
+  api.sessions[0].analysis.dual_channel = true;
+  api.sessions[0].analysis.segments = [
+    { speaker: 0, label: 'Иван', start: 0, end: 4, text: 'Микрофон.', offset: 0 },
+    { speaker: 1, label: 'Собеседник 1', start: 4, end: 9, text: 'Собеседник.', offset: 11 },
+  ];
+  const dual = await newPage(browser, base);
+  await openDocument(dual.page);
+  await dual.page.locator('[data-rediarize-open]').click();
+  const dualForm = dual.page.locator('[data-rediarize]');
+  const dualField = dualForm.getByRole('spinbutton', { name: 'Собеседников:' });
+  check('спикеры: двуканальная запись спрашивает число собеседников, не включая «Вы»',
+    (await dualField.inputValue()) === '1' && /сторона собеседников/.test(await dualForm.innerText()),
+    await dualField.inputValue());
+  await dual.context.close();
+}
+
 async function english(browser, base) {
   api.reset({ ui_language: 'en', stt_engine: 'remote' });
   const { page, context } = await newPage(browser, base);
@@ -513,7 +708,7 @@ async function main() {
   const base = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch({ executablePath: chromePath, headless: true });
   try {
-    for (const step of [privacyStates, unsafeSwitches, s3Persists, keyboard, standalone, zoomOverflow, printAndMotion, onboarding, reverseMapAndExport, askNeedsModel, english]) {
+    for (const step of [privacyStates, unsafeSwitches, s3Persists, keyboard, standalone, zoomOverflow, printAndMotion, onboarding, reverseMapAndExport, askNeedsModel, rediarizeSpeakers, english]) {
       try {
         await step(browser, base);
       } catch (error) {
