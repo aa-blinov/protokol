@@ -51,6 +51,12 @@ def test_decodes_wav_to_16k_mono():
     assert len(samples) == int(0.5 * TARGET_SAMPLE_RATE)
 
 
+def test_decode_returns_disk_backed_readonly_memmap():
+    samples = Stt._decode(make_wav_bytes(seconds=0.25))
+    assert isinstance(samples, np.memmap)
+    assert not samples.flags.writeable
+
+
 def test_resamples_a_stereo_44k1_input_to_target_rate():
     # The real user files are rarely 16 kHz mono; this is the path that would
     # silently produce a wrong duration if the resampler were misconfigured.

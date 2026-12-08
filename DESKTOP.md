@@ -181,8 +181,31 @@ PROTOKOL_NOTARY_PROFILE="protokol-notary" \
 Сборка проверяет подпись распакованного приложения и внутри смонтированного DMG,
 отправляет DMG на нотаризацию, приклеивает билет и проверяет Gatekeeper. Сертификат
 Developer ID и учётная запись Apple Developer нужны владельцу продукта; без них
-подписанную сборку не получить. Проверена только ad-hoc-ветка: путь с Developer ID и
-нотаризацией на настоящем сертификате ещё не запускался.
+подписанную сборку не получить.
+
+### Коммерческий release workflow
+
+`.github/workflows/release.yml` запускается по тегу `v*` на self-hosted runner с
+метками `macOS` и `ARM64`. Runner должен иметь:
+
+- Python 3.12 и Node.js 22;
+- Xcode Command Line Tools и Chrome для `desktop/verify.sh`;
+- установленный сертификат `Developer ID Application` в связке ключей;
+- профиль `notarytool`, который передаётся переменной `PROTOKOL_NOTARY_PROFILE`;
+- секреты репозитория `PROTOKOL_SIGN_IDENTITY` и `PROTOKOL_NOTARY_PROFILE`.
+
+Workflow сверяет версию тега с `web/package.json` и `desktop/package.json`, собирает
+подписанный и нотаризованный DMG/ZIP, скачивает модели, запускает полную проверку
+бандла и реального инференса и только затем публикует артефакты. Без подписывающих
+секретов release останавливается: ad-hoc сборка не является commercial-артефактом.
+
+### Автообновление
+
+Подписанная сборка получает `build.extraMetadata.protokol.autoUpdate=true`. При запуске
+она проверяет GitHub release feed `latest-mac.yml`, скачивает обновление и спрашивает
+пользователя перед установкой и перезапуском. Ad-hoc-сборка не запускает updater и
+использует прежнюю ручную ссылку. Release workflow публикует `latest-mac.yml` вместе
+с DMG и ZIP.
 
 ## Структура проекта
 

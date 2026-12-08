@@ -1,13 +1,6 @@
 name: ci
 
-# Install, test, build. Replace the commands with the stack's own; keep the
-# structure. The house-style check is a separate workflow, so that a failure
-# of the standard is visibly different from a failure of the code.
-
 on:
-  # Every branch, because the default branch of a repository in this
-  # collection is not always main: most are on master, and one is on prod.
-  # A filter on main would mean the check never ran.
   push:
   pull_request:
   workflow_dispatch:
@@ -21,25 +14,65 @@ concurrency:
 
 jobs:
   check:
-    name: Check and test
+    name: Test and build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
-      # Replace this block with the stack's toolchain.
       - uses: actions/setup-python@v7
         with:
-          python-version: '3.12'
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: api/requirements.txt
 
-      - name: Install
+      - name: Install Python dependencies
         run: |
-          python3 -m pip install --upgrade pip
-          # pip install -e '.[dev]'
+          python -m pip install --upgrade pip
+          python -m pip install -r api/requirements.txt pytest
 
-      - name: Test
-        # run: python3 -m pytest -q
-        run: echo "Replace with the test command for this stack."
+      - name: Test API
+        working-directory: api
+        run: python -m pytest tests -q
 
-      - name: Build
-        # run: python3 -m build
-        run: echo "Replace with the build command for this stack."
+      - name: Check Python dependencies
+        working-directory: api
+        run: python -m pip check
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            desktop/package-lock.json
+
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci
+
+      - name: Check translations
+        working-directory: web
+        run: npm run i18n:check
+
+      - name: Build web
+        working-directory: web
+        run: npm run build
+
+      - name: Audit production dependencies
+        working-directory: web
+        run: npm audit --omit=dev
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci
+
+      - name: Test desktop shell helpers
+        working-directory: desktop
+        run: npm test
+
+      - name: Audit desktop production dependencies
+        working-directory: desktop
+        run: npm audit --omit=dev
+
+      - name: Check diff formatting
+        run: git diff --check

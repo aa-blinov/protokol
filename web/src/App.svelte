@@ -51,6 +51,7 @@
   } from "@lucide/svelte";
   import { onDestroy, onMount, tick } from "svelte";
   import {
+    acceptHistorySnapshot,
     analyseAudio,
     askMeetings,
     clearDictations,
@@ -1653,6 +1654,7 @@
       getSessions()
         .then((loaded) => {
           sessions = loaded.map((s) => ({ ...s, name: cleanSessionTitle(s.name) }));
+          acceptHistorySnapshot(sessions);
           sessionsLoaded = true;
         })
         .catch(() => {

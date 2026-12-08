@@ -12,10 +12,48 @@ from __future__ import annotations
 
 import os
 import subprocess
+from contextlib import contextmanager
 from pathlib import Path
+from threading import Lock
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows is not a desktop target
+    fcntl = None
 
 _UNCHECKED = object()
 _filevault_state: object = _UNCHECKED
+_thread_locks: dict[str, Lock] = {}
+_registry_lock = Lock()
+
+
+@contextmanager
+def file_lock(path: Path):
+    """Interprocess lock for read-modify-write files such as history."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    key = str(path.resolve())
+    with _registry_lock:
+        thread_lock = _thread_locks.setdefault(key, Lock())
+    lock_path = path.with_name(path.name + ".lock")
+    descriptor = os.open(lock_path, os.O_WRONLY | os.O_CREAT, 0o600)
+    with thread_lock:
+        try:
+            with os.fdopen(descriptor, "a+") as handle:
+                if fcntl is not None:
+                    fcntl.flock(handle, fcntl.LOCK_EX)
+                try:
+                    yield
+                finally:
+                    if fcntl is not None:
+                        fcntl.flock(handle, fcntl.LOCK_UN)
+        except Exception:
+            # os.fdopen owns the descriptor after entry; if it failed before that,
+            # close the raw descriptor so a malformed path cannot leak it.
+            try:
+                os.close(descriptor)
+            except OSError:
+                pass
+            raise
 
 
 def write_private(path: Path, text: str) -> None:

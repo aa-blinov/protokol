@@ -269,6 +269,13 @@ class OpenRouterClient:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
 
+    def _is_openrouter(self) -> bool:
+        try:
+            host = (urlsplit(self.base_url if "//" in self.base_url else f"//{self.base_url}").hostname or "").lower()
+        except ValueError:
+            return False
+        return host == "openrouter.ai" or host.endswith(".openrouter.ai")
+
     def complete(
         self,
         masked_text: str,
@@ -317,18 +324,20 @@ class OpenRouterClient:
             "max_tokens": max_tokens,
         }
         if not is_local_url(self.base_url):
-            # Where the prompt may be processed. Asked for on every request, so it
-            # is not a setting someone can forget to turn on.
-            payload["provider"] = {
-                "data_collection": PROVIDER_DATA_COLLECTION,
-                **({"zdr": True} if config.LLM_ZDR else {}),
-            }
-            # An explicit level for this call wins over the environment default. "none"
-            # switches reasoning off, which is what chunk compression needs: reasoning
-            # used the whole 4000-token cap on an 8000-character part and left no text.
-            effort = reasoning if reasoning is not None else config.LLM_REASONING_EFFORT
-            if effort:
-                payload["reasoning"] = {"effort": effort}
+            # `provider` and `reasoning` are OpenRouter extensions, not part of the
+            # OpenAI-compatible schema. Sending them to a strict third-party server
+            # rejects the whole request, so only the OpenRouter profile carries them.
+            if self._is_openrouter():
+                payload["provider"] = {
+                    "data_collection": PROVIDER_DATA_COLLECTION,
+                    **({"zdr": True} if config.LLM_ZDR else {}),
+                }
+                # An explicit level for this call wins over the environment default.
+                # "none" switches reasoning off for chunk compression: reasoning used
+                # the whole 4000-token cap on an 8000-character part and left no text.
+                effort = reasoning if reasoning is not None else config.LLM_REASONING_EFFORT
+                if effort:
+                    payload["reasoning"] = {"effort": effort}
 
         data = self._post_with_retries(payload).json()
         choices = data.get("choices") or []

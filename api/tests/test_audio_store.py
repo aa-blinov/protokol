@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import io
 import os
+import time
 import wave
 from pathlib import Path
 
 import numpy as np
+import pytest
 from fastapi.testclient import TestClient
 
 import main
@@ -87,3 +89,46 @@ def test_write_sessions_purges_unreferenced_audio(tmp_path: Path, monkeypatch) -
     assert resp.status_code == 200
     assert (tmp_path / "audio" / f"{keep_key}.wav").is_file()
     assert not (tmp_path / "audio" / f"{drop_key}.webm").exists()
+
+
+def test_failed_analysis_does_not_save_raw_audio(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(main.settings, "settings_path", lambda: tmp_path / "settings.env")
+    monkeypatch.setattr(main.Stt, "decode", staticmethod(lambda audio: np.zeros(16000, dtype=np.int16)))
+    monkeypatch.setattr(main, "get_diarizer", lambda: None)
+
+    def fail_stt():
+        raise RuntimeError("STT failed")
+
+    monkeypatch.setattr(main, "get_stt", fail_stt)
+
+    with pytest.raises(RuntimeError, match="STT failed"):
+        list(main._analyse(b"not-a-real-recording", ".wav", diarize=False))
+
+    assert not (tmp_path / "audio").exists() or not list((tmp_path / "audio").iterdir())
+
+
+def test_health_purges_only_old_orphan_audio(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(main.settings, "settings_path", lambda: tmp_path / "settings.env")
+    keep_key, old_key, fresh_key = "1" * 32, "2" * 32, "3" * 32
+    client = TestClient(main.app)
+    response = client.put(
+        "/api/sessions",
+        json=[{
+            "id": "s1",
+            "name": "keep.wav",
+            "createdAt": "2026-11-28T10:00:00Z",
+            "analysis": {"cache_key": keep_key},
+            "summaries": {},
+        }],
+    )
+    assert response.status_code == 200
+    for key in (keep_key, old_key, fresh_key):
+        main._save_audio(key, ".webm", key.encode())
+    old = tmp_path / "audio" / f"{old_key}.webm"
+    os.utime(old, (time.time() - 7200, time.time() - 7200))
+
+    assert client.get("/api/health").status_code == 200
+
+    assert (tmp_path / "audio" / f"{keep_key}.webm").is_file()
+    assert (tmp_path / "audio" / f"{fresh_key}.webm").is_file()
+    assert not old.exists()

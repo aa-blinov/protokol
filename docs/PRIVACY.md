@@ -8,18 +8,20 @@ With local recognition selected, audio is decoded and transcribed on this comput
 
 ## Network flows
 
-- **Remote speech recognition:** only when explicitly selected, the recording itself is uploaded to the configured recognition provider before masking. The resulting transcript is then masked locally.
-- **Language model:** masked transcript text and the selected summary instructions are sent to the configured provider. The app requests that the provider not retain prompts; provider handling is governed by that provider's terms.
+- **Remote speech recognition:** only when explicitly selected for meeting files, the recording itself is uploaded to the configured recognition provider before masking. The resulting transcript is then masked locally. Dictation and live captions always use the on-device recogniser.
+- **Language model:** masked transcript text and the selected summary instructions are sent to the configured provider. “Ask” re-masks saved transcripts, summaries, notes, titles, questions and glossary entries with the current PII layer before sending them, including recordings created while masking was disabled. OpenRouter requests also carry `data_collection: deny` by default; generic OpenAI-compatible providers do not receive OpenRouter-only extension fields, and their handling is governed by their own terms.
 - **S3:** when configured and invoked, selected user content is uploaded to the configured bucket using the configured credentials.
 - **Calendar:** an optional configured calendar feed is fetched, or macOS Calendar may be queried when the user invokes calendar features. Calendar events can contain names and meeting details.
-- **Updates and models:** release metadata, update packages, and model files are fetched from their configured project/model hosts. These requests disclose ordinary network metadata such as IP address and request timing.
-- **Diagnostics:** diagnostic reports contain stage, timing, and error information with redaction. They are kept locally unless the user chooses to share them.
+- **Updates and models:** release metadata, update packages, and model files are fetched from their configured project/model hosts. Signed builds can download updates automatically and ask before installing them; ad-hoc builds use a manual download link. These requests disclose ordinary network metadata such as IP address and request timing.
+- **Diagnostics and audit:** diagnostic reports contain stage, timing, and error information with redaction. The audit trail records action types and numeric metadata only; it never stores transcript text, names, provider keys or request bodies. Both stay local unless the user chooses to share them.
 
 Protokol does not run advertising or tracking analytics.
 
 ## Retention and deletion
 
-Recordings and transcripts remain in local history until the user deletes them or the configured retention policy removes them. Deleting an item removes its local stored content. Provider-side retention is controlled by the provider and its settings/terms; S3 objects remain until removed from that bucket. Keychain credentials can be removed by clearing the corresponding provider settings or deleting the app's `protokol` generic-password entries in Keychain Access.
+Recordings and transcripts remain in local history until the user deletes them or the configured retention policy removes them. Audio is written only after a successful analysis; failed or cancelled analyses do not leave a raw recording, and unreferenced audio older than one hour is cleaned up. Deleting an item removes its local stored content. Provider-side retention is controlled by the provider and its settings/terms; S3 objects remain until removed from that bucket. Keychain credentials can be removed by clearing the corresponding provider settings or deleting the app's `protokol` generic-password entries in Keychain Access.
+
+Meeting uploads are limited to 200 MB and four hours of decoded audio by default; live chunks and dictation have smaller limits. These ceilings prevent a malformed or enormous file from exhausting the sidecar's memory before an error can be shown.
 
 ## User controls
 

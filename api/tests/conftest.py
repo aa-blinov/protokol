@@ -14,4 +14,8 @@ def isolated_settings(tmp_path, monkeypatch):
     # Never touch the developer's real Keychain from a test run. The production
     # path is exercised through a fake backend in test_keychain.py.
     monkeypatch.setenv("PROTOKOL_KEYCHAIN_DISABLE", "1")
+    # Commercial builds enforce licences by default. Individual licence tests turn
+    # this back on explicitly; the rest of the suite exercises behaviour, not sales.
+    import config
+    monkeypatch.setattr(config, "LICENSING_ENABLED", False)
     yield tmp_path

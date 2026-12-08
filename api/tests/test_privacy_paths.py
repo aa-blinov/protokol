@@ -127,6 +127,59 @@ class TestAskAcrossMeetings:
         assert "[PERSON_2]" in prompts
 
 
+class TestAskRawHistory:
+    def test_a_recording_made_with_masking_off_is_masked_again(self, client, monkeypatch):
+        sent: list[str] = []
+        raw = "Иван Петров, 79161234567"
+
+        def fake_complete(self, masked_text, model="", prompt=None, system="", **kwargs):
+            sent.append(prompt or "")
+            return llm.LlmResult(reply="Ответ", model="test", tokens_in=1, tokens_out=1)
+
+        monkeypatch.setattr(llm.OpenRouterClient, "complete", fake_complete)
+        monkeypatch.setattr(
+            api,
+            "read_sessions",
+            lambda: [{
+                "id": "raw",
+                "name": "Старая запись",
+                "createdAt": "2026-01-01",
+                "analysis": {"masked_text": raw, "entity_map": {}},
+                "summaries": {},
+                "notes": [],
+            }],
+        )
+        response = client.post("/api/ask", json={"question": "Что обсуждали?"})
+
+        assert response.status_code == 200
+        assert "Иван Петров" not in sent[0]
+        assert "79161234567" not in sent[0]
+        assert "[PERSON_1]" in sent[0]
+        assert "[PHONE_1]" in sent[0]
+
+    def test_an_unknown_name_in_the_question_is_masked_too(self, client, monkeypatch):
+        sent: list[str] = []
+
+        def fake_complete(self, masked_text, model="", prompt=None, system="", **kwargs):
+            sent.append(prompt or "")
+            return llm.LlmResult(reply="Ответ", model="test", tokens_in=1, tokens_out=1)
+
+        monkeypatch.setattr(llm.OpenRouterClient, "complete", fake_complete)
+        monkeypatch.setattr(api, "read_sessions", lambda: [{
+            "id": "s1",
+            "name": "Встреча",
+            "createdAt": "2026-01-01",
+            "analysis": {"masked_text": "Обсудили релиз.", "entity_map": {}},
+            "summaries": {},
+            "notes": [],
+        }])
+        response = client.post("/api/ask", json={"question": "Что сказал Иван Петров?"})
+
+        assert response.status_code == 200
+        assert "Иван Петров" not in sent[0]
+        assert "[PERSON_1]" in sent[0]
+
+
 class TestMaskedTextFromTheInterface:
     def test_a_raw_text_is_masked_before_it_is_sent(self, client, monkeypatch):
         sent: list[str] = []

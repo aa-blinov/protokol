@@ -64,6 +64,28 @@ Python 3.11 or newer, Node 18 or newer. Always work inside a venv: pip refuses t
   stream of two-second pieces out of the room is not the same decision as one file. `allow_remote_stt`
   in the policy file beats the setting, and `analysis_cache.key_for` includes the engine and its
   model: without that, switching engines serves the other engine's transcript for the same audio.
+  Dictation also goes through `get_local_stt`: the remote switch is a decision about meeting
+  files, not permission to stream a global hotkey.
+- **History is not a privacy boundary.** A recording made while masking was off can hold raw
+  text in `masked_text`. `/api/summarize` and `ask.py` run the current masker again before any
+  provider call. `masking.mask_preserving_tokens` keeps existing placeholders out of the NER
+  model; without it a re-mask can corrupt `[PERSON_1]` and its reverse map.
+- **The LLM accepts a `MaskedDocument`, not a string.** `api/pipeline.py` is the provider-neutral
+  boundary for STT, masking and completion. New LLM paths must go through it or reproduce the
+  same invariant explicitly.
+- **Licence enforcement is centralised.** `LICENSED_PATHS` in `api/main.py` is the fail-closed
+  list for STT/LLM routes. A new paid endpoint must be added there; a local `_licensed()` call
+  in one route is not enough.
+- **History is a locked, revisioned file.** HTTP and MCP mutate `sessions.json` under
+  `storage.file_lock`; the browser sends `If-Match` and merges on 412. Do not replace it with
+  an unlocked whole-file write or a read-modify-write outside the lock.
+- **Decoded audio is a memmap, not a bytes object.** `Stt._decode_samples` writes PCM to a
+  temporary file and returns a read-only `np.memmap`. Chunk energy and diarization convert only
+  a bounded window to float32; converting the whole recording recreates the memory peak.
+- **Audit events carry no content.** `api/audit.py` keeps only action names and numeric/boolean
+  metadata. Never pass transcripts, names, filenames, keys or request bodies to `audit.record`.
+- **Auto-update is signed-build only.** `desktop/build.sh` sets the metadata flag only when a
+  Developer ID identity is present. Ad-hoc builds must keep the manual update path.
 - **A service keeps its words and its sentence in different places.** `remote_stt.PROVIDERS`
   holds one profile per dialect: OpenAI-compatible (also Groq, Together, LM Studio,
   whisper.cpp), Deepgram and ElevenLabs Scribe. Deepgram takes the audio as the raw body

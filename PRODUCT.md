@@ -50,20 +50,22 @@ Confirmed by the code:
 - A person is one token whatever the case, and the reply is restored in the case the model asks for, using the Russian morphology dictionaries.
 - Speaker labels are relative. Diarization is optional: pyannote segmentation finds the turn boundaries, a CAM++ embedding says who spoke, and the turns are clustered at 0.46. Without those two models the app runs without speaker labels.
 - The transcript is recognised in one pass over the whole recording, and every word is attached to the turn it started in.
-- The pipeline is split. `/api/analyse` produces the transcript, the speakers and the masked text, `/api/summarize` produces the summary over an already analysed recording.
+- The pipeline is split. `/api/analyse` produces the transcript, the speakers and the masked text, `/api/summarize` produces the summary over an already analysed recording. A provider-neutral orchestrator and a typed `MaskedDocument` keep raw text from crossing the LLM boundary by accident.
 - The analysed transcript is cached under a digest of the audio bytes, the format, the model directory and a pipeline version, and the cache holds eight recordings.
 - The pre-flight estimate counts the requests the pipeline will really make: a transcript over 24,000 characters is compressed in chunks of 8,000 first, and the estimate says how many requests that is.
-- The request carries `data_collection: deny` by default, and it can be restricted to endpoints with a zero data retention policy.
+- OpenRouter requests carry `data_collection: deny` by default and can be restricted to zero-data-retention endpoints. Generic OpenAI-compatible providers do not receive OpenRouter-only extension fields.
 - Three summary modes. A free-text requirement is masked like the transcript, and a requirement that names personal data the recording does not hold is refused before the request goes out.
-- A 14-day trial from the first launch, then a licence file signed with Ed25519 and checked offline against a public key in the binary.
+- A 14-day trial from the first launch, then a licence file signed with Ed25519 and checked offline against a public key in the binary. Enforcement is enabled by default and centralised across every STT/LLM capability.
 - Provider credentials live in macOS Keychain on macOS and in an owner-only `secrets.json` fallback on other systems. Non-secret settings remain in the settings file next to the application data, or in `.env` in the repository. Secrets are never bundled into the artefact or returned to the renderer.
-- The history keeps up to 50 recordings, the analysis cache keeps 8, and the retention period is set by the user or by the policy file.
+- The history keeps up to 50 recordings, the analysis cache keeps 8, and the retention period is set by the user or by the policy file. Audio is saved only after a successful analysis and orphaned files older than an hour are removed.
+- Dictation always uses on-device recognition; the remote engine applies only to meeting files the person explicitly chooses to send out.
+- Uploads are bounded before they are read into memory: 200 MB for meetings, 10 MB for live chunks and 25 MB for dictation, with a four-hour decoded-audio ceiling.
 - The interface speaks Russian and English. The Russian string is the key and the English is a map beside it (`web/src/lib/i18n/en.ts`), so a line nobody has translated shows Russian rather than a blank. The sidecar writes its errors, its problem hints and its exported files in the same language (`api/messages.py`, keyed the same way), because it is the sidecar that writes them. The prompts sent to the model are Russian and stay Russian: they read Russian transcripts.
 
 Deliberately not true, and worth knowing before a change:
 
 - The app is not signed with a Developer ID and not notarised. A local build is signed ad hoc and runs on the machine that built it.
-- There is no automatic update and no log of the requests that were made.
+- Signed/notarised builds support automatic updates; ad-hoc development builds use the manual update link. An append-only audit log records actions and numeric metadata, never transcript or secret content.
 - The files on disk hold the transcript with the names in the clear. They are written 0600, the app warns when FileVault is off, and it does not encrypt them itself.
 - The speaker labels carry no names, and on noisy recordings the number of labels can be off by one or two.
 - Overlapped speech is not separated. A word belongs to one turn.

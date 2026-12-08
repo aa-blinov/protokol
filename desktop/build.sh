@@ -146,7 +146,11 @@ if [ "$TARGET" = mac ]; then
     mkdir -p "$ROOT/desktop/bin"
     swiftc -O "$ROOT/desktop/keymon.swift" -o "$ROOT/desktop/bin/keymon"
   fi
-  npx electron-builder --mac dir --arm64
+  if [ -n "$IDENTITY" ]; then
+    npx electron-builder --mac dir --arm64 --config.extraMetadata.protokol.autoUpdate=true
+  else
+    npx electron-builder --mac dir --arm64
+  fi
 
   APP_DIR="$ROOT/desktop/release/mac-arm64/protokol.app"
   [ -d "$APP_DIR" ] || fail "electron-builder не собрал $APP_DIR"

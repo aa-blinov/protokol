@@ -34,8 +34,9 @@ _load_env_file()
 # for the things it fixes. It is read here, before any of these values are taken.
 import policy as _policy_file  # noqa: E402
 
-# Licensing enforcement is kept in the codebase for later, disabled by default.
-LICENSING_ENABLED = os.getenv("PROTOKOL_LICENSING", "0").strip().lower() in ("1", "true", "yes")
+# Commercial builds enforce the trial/licence by default. Development and tests can
+# opt out explicitly with PROTOKOL_LICENSING=0.
+LICENSING_ENABLED = os.getenv("PROTOKOL_LICENSING", "1").strip().lower() in ("1", "true", "yes")
 
 POLICY = _policy_file.load()
 if POLICY.base_url:
@@ -72,6 +73,14 @@ LLM_REASONING_EFFORT = os.getenv("LLM_REASONING_EFFORT", "")
 
 # Inference threads. Kept modest so the app stays responsive while a model runs.
 INFERENCE_THREADS = int(os.getenv("INFERENCE_THREADS", "4"))
+
+# Upload and decode ceilings. The desktop UI accepts long meetings, but an
+# unbounded read turns a malformed or enormous file into a sidecar OOM before any
+# stage can report a useful error. Values are configurable for server deployments.
+MAX_AUDIO_UPLOAD_BYTES = max(1, int(os.getenv("PROTOKOL_MAX_AUDIO_MB", "200"))) * 1024 * 1024
+MAX_LIVE_CHUNK_BYTES = max(1, int(os.getenv("PROTOKOL_MAX_LIVE_CHUNK_MB", "10"))) * 1024 * 1024
+MAX_DICTATION_UPLOAD_BYTES = max(1, int(os.getenv("PROTOKOL_MAX_DICTATION_MB", "25"))) * 1024 * 1024
+MAX_DECODED_SECONDS = max(1, int(os.getenv("PROTOKOL_MAX_AUDIO_SECONDS", "14400")))
 
 # Apple Silicon has a CoreML execution provider in onnxruntime. Measured on an
 # M4 Pro and checked with onnxruntime's own

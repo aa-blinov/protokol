@@ -6,6 +6,7 @@ is masked first and placeholders are only restored in the response, locally.
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import io
 import json
@@ -25,7 +26,7 @@ from urllib.parse import urlparse
 import av
 import httpx
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
@@ -33,6 +34,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import config
 import analysis_cache
+import audit
 import diagnostics
 import ask as ask_mod
 import calendar_ics
@@ -42,6 +44,7 @@ import mcp_server
 import messages
 import model_store
 import llm
+import pipeline
 import schemas
 import storage
 import numpy as np
@@ -64,6 +67,33 @@ AUDIO_FORMATS = (
     "WAV", "MP3", "M4A", "AAC", "OGG", "Opus", "FLAC", "WebM", "MP4", "MOV",
 )
 
+
+def _upload_too_large(max_bytes: int) -> HTTPException:
+    limit_mb = max(1, round(max_bytes / (1024 * 1024)))
+    return HTTPException(413, f"Файл больше допустимого размера ({limit_mb} МБ).")
+
+
+async def _read_audio_upload(file: UploadFile, max_bytes: int) -> bytes:
+    """Read an upload without ever materialising more than the configured limit."""
+    size = getattr(file, "size", None)
+    if isinstance(size, int) and size > max_bytes:
+        raise _upload_too_large(max_bytes)
+    data = await file.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        raise _upload_too_large(max_bytes)
+    return data
+
+
+def _read_audio_upload_sync(file: UploadFile, max_bytes: int) -> bytes:
+    size = getattr(file, "size", None)
+    if isinstance(size, int) and size > max_bytes:
+        raise _upload_too_large(max_bytes)
+    data = file.file.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        raise _upload_too_large(max_bytes)
+    return data
+
+
 log = logging.getLogger("protokol")
 diagnostics.install()
 
@@ -71,7 +101,7 @@ diagnostics.install()
 # nudged back, do it: the person is working in other windows while it runs.
 if os.getenv("PROTOKOL_NICE", "0").strip().lower() in ("1", "true", "yes", "on"):
     diagnostics.lower_priority(5)
-app = FastAPI(title="STT → PII → OpenRouter", version="0.1.0")
+app = FastAPI(title="STT → PII → LLM", version=os.getenv("PROTOKOL_VERSION", "1.3.1"))
 
 # No CORS middleware on purpose. The interface is served by this same process in
 # the bundle, and the dev server proxies `/api` (web/vite.config.ts), so a
@@ -89,6 +119,19 @@ TOKEN_HEADER = "x-protokol-token"
 # The health check is what the shell polls before it has a window to hand a token
 # to, and it says nothing about the recordings.
 TOKEN_EXEMPT = ("/api/health", "/api/privacy")
+
+# Every route that spends local inference or calls the model is a licensed
+# capability. Keeping the list here makes a new STT/LLM route fail closed instead
+# of silently bypassing the trial when someone forgets a decorator or a call.
+LICENSED_PATHS = frozenset({
+    "/api/transcribe",
+    "/api/transcribe/live",
+    "/api/dictate",
+    "/api/analyse",
+    "/api/summarize",
+    "/api/process",
+    "/api/ask",
+})
 
 
 @app.middleware("http")
@@ -128,6 +171,18 @@ async def _require_token(request: Request, call_next):
         if not hmac.compare_digest(request.headers.get(TOKEN_HEADER, ""), API_TOKEN):
             return JSONResponse(
                 {"detail": messages.translate("Нет доступа к локальному API.")}, status_code=401
+            )
+    return await call_next(request)
+
+
+@app.middleware("http")
+async def _require_license(request: Request, call_next):
+    if config.LICENSING_ENABLED and request.url.path in LICENSED_PATHS:
+        try:
+            licensing.require_active()
+        except licensing.LicenceError as error:
+            return JSONResponse(
+                {"detail": messages.translate(str(error))}, status_code=402
             )
     return await call_next(request)
 
@@ -316,6 +371,15 @@ def get_llm() -> OpenRouterClient:
     if not key and not settings.is_local_llm(base_url):
         raise HTTPException(503, "Ключ API не задан, укажите его в настройках")
     return OpenRouterClient(key, base_url)
+
+
+def get_pipeline(stt: pipeline.SttEngine | None = None) -> pipeline.PipelineOrchestrator:
+    """One provider-neutral entry point for transcription, masking and completion."""
+    return pipeline.PipelineOrchestrator(
+        stt,
+        lambda text: mask(text, _spans(text)),
+        get_llm,
+    )
 
 
 def _note_llm_success() -> None:
@@ -507,17 +571,6 @@ def _policy_state() -> schemas.PolicyState:
     )
 
 
-def _licensed() -> None:
-    diagnostics.enter_stage("licence")
-    """Transcription and summaries stop when the trial is over and no licence is installed."""
-    if not config.LICENSING_ENABLED:
-        return
-    try:
-        licensing.require_active()
-    except licensing.LicenceError as error:
-        raise HTTPException(402, str(error)) from error
-
-
 def _within_retention(sessions: list[dict]) -> list[dict]:
     """Drop recordings older than the retention period. Zero keeps everything.
 
@@ -628,19 +681,73 @@ def _purge_audio_except(referenced: set[str]) -> None:
                 pass
 
 
-@app.get("/api/sessions")
-def read_sessions() -> list[dict]:
-    """Previously processed recordings, newest first."""
-    path = _sessions_path()
-    if not path.is_file():
-        return []
+def _purge_orphan_audio(max_age_seconds: int = 3600) -> int:
+    """Delete audio left by a crash once it is too old to be an active analysis.
+
+    A successful analysis is saved before the browser writes its history, so a
+    fresh unreferenced file is normal for a few seconds. After an hour it can only
+    be the remnant of a failed/cancelled request or a dead process.
+    """
+    folder = _audio_dir()
+    if not folder.is_dir():
+        return 0
+    referenced = {
+        session["analysis"]["cache_key"]
+        for session in read_sessions()
+        if isinstance(session.get("analysis"), dict) and session["analysis"].get("cache_key")
+    }
+    cutoff = time.time() - max_age_seconds
+    removed = 0
+    for item in folder.iterdir():
+        if not item.is_file() or item.suffix == ".tmp" or item.stem in referenced:
+            continue
+        try:
+            if item.stat().st_mtime >= cutoff:
+                continue
+            item.unlink()
+            removed += 1
+        except OSError:
+            pass
+    return removed
+
+
+def _history_revision(path: Path | None = None) -> str:
+    path = path or _sessions_path()
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return []
+        raw = path.read_bytes()
+    except OSError:
+        raw = b"[]"
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _load_sessions() -> tuple[list[dict], str]:
+    path = _sessions_path()
+    with storage.file_lock(path):
+        if not path.is_file():
+            data = []
+        else:
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (json.JSONDecodeError, OSError):
+                data = []
+        revision = _history_revision(path)
     if not isinstance(data, list):
-        return []
-    return _within_retention([_migrate_session(item) for item in data])
+        data = []
+    return _within_retention([_migrate_session(item) for item in data]), revision
+
+
+def read_sessions() -> list[dict]:
+    """Internal caller's unlocked view of the current history."""
+    return _load_sessions()[0]
+
+
+@app.get("/api/sessions", response_model=None)
+def list_sessions(response: Response) -> list[dict]:
+    """Previously processed recordings, newest first."""
+    data, revision = _load_sessions()
+    response.headers["ETag"] = f'"{revision}"'
+    response.headers["X-History-Revision"] = revision
+    return data
 
 
 def _migrate_session(session: dict) -> dict:
@@ -660,20 +767,30 @@ def _migrate_session(session: dict) -> dict:
 
 
 @app.put("/api/sessions")
-def write_sessions(payload: list[dict]) -> dict[str, int]:
-    """Replace the stored history. Written whole, so a crash cannot truncate it."""
+def write_sessions(payload: list[dict], if_match: str | None = Header(default=None)) -> JSONResponse:
+    """Replace history atomically, refusing a stale browser/MCP snapshot."""
     diagnostics.enter_stage("storage")
-    kept = _within_retention(payload[:50])
-    storage.write_private(_sessions_path(), json.dumps(kept, ensure_ascii=False))
-    # A recording that left the history takes its transcript off the disk with it.
-    referenced = {
-        session["analysis"]["cache_key"]
-        for session in kept
-        if isinstance(session.get("analysis"), dict) and session["analysis"].get("cache_key")
-    }
-    analysis_cache.purge_except(referenced)
-    _purge_audio_except(referenced)
-    return {"saved": len(kept)}
+    path = _sessions_path()
+    with storage.file_lock(path):
+        current = _history_revision(path)
+        if if_match and if_match.strip().strip('"') != current:
+            raise HTTPException(412, "История изменилась в другом окне. Обновите её перед сохранением.")
+        kept = _within_retention(payload[:50])
+        storage.write_private(path, json.dumps(kept, ensure_ascii=False))
+        # A recording that left the history takes its transcript off the disk with it.
+        referenced = {
+            session["analysis"]["cache_key"]
+            for session in kept
+            if isinstance(session.get("analysis"), dict) and session["analysis"].get("cache_key")
+        }
+        analysis_cache.purge_except(referenced)
+        _purge_audio_except(referenced)
+        audit.record("history.saved", count=len(kept))
+        revision = _history_revision(path)
+    return JSONResponse(
+        {"saved": len(kept)},
+        headers={"ETag": f'"{revision}"', "X-History-Revision": revision},
+    )
 
 
 def _folders_path() -> Path:
@@ -854,6 +971,11 @@ def update_settings(request: schemas.SettingsUpdate) -> schemas.SettingsResult:
                 )
         settings.save_stt_engine(engine)
         _reset_stt()
+    changed = sum(
+        value not in (None, "", [], {})
+        for value in request.model_dump(exclude_unset=True).values()
+    )
+    audit.record("settings.updated", changed=changed)
     detail = "Сохранено" if not key else "Ключ проверен и сохранён"
     return schemas.SettingsResult(ok=True, detail=detail, settings=_settings_state())
 
@@ -1053,6 +1175,7 @@ def ask_across_meetings(request: schemas.AskRequest) -> schemas.AskResponse:
             session_ids=request.session_ids,
             folder=request.folder,
             mask_pii=masking_required(),
+            masker=lambda text: mask(text, _spans(text)),
         )
     except ValueError as error:
         raise HTTPException(400, str(error)) from error
@@ -1060,6 +1183,7 @@ def ask_across_meetings(request: schemas.AskRequest) -> schemas.AskResponse:
         _note_llm_error(error)
         raise HTTPException(502, str(error)) from error
     _note_llm_success()
+    audit.record("llm.ask", tokens_in=result.get("tokens_in"), tokens_out=result.get("tokens_out"))
     return schemas.AskResponse(**result)
 
 
@@ -1313,8 +1437,9 @@ def mcp_endpoint(payload: dict) -> Response:
     reply = mcp_server.handle_jsonrpc(
         payload,
         load_sessions=read_sessions,
-        save_sessions=write_sessions,
+        save_sessions=lambda sessions: write_sessions(sessions),
         load_folders=read_folders,
+        mutate_sessions=mcp_server._default_mutate_sessions,
     )
     if reply is None:
         return Response(status_code=204)
@@ -1557,13 +1682,16 @@ def _apply_dictation_preset(raw_text: str, preset: str) -> str:
         return raw_text
     diagnostics.enter_stage("llm")
     try:
-        client = get_llm()
         if masking_required():
-            masked = mask(raw_text, _spans(raw_text))
+            service = get_pipeline()
+            document = service.mask(raw_text)
             system = f"{llm.SAFETY_PREFIX}\n{instruction}"
-            res = client.complete(masked.masked_text, settings.current_model(), system=system)
-            return unmask(res.reply, masked.entity_map).strip() or raw_text
-        res = client.complete(raw_text, settings.current_model(), system=instruction)
+            res = service.complete(
+                document,
+                pipeline.CompletionRequest(model=settings.current_model(), system=system),
+            )
+            return unmask(res.reply, document.entity_map).strip() or raw_text
+        res = get_llm().complete(raw_text, settings.current_model(), system=instruction)
         return res.reply.strip() or raw_text
     except Exception:
         log.exception("dictation preset failed; falling back to raw text")
@@ -1572,14 +1700,18 @@ def _apply_dictation_preset(raw_text: str, preset: str) -> str:
 
 @app.post("/api/dictate")
 def dictate_audio(audio: UploadFile = File(...), preset: str = Form(default="")) -> dict:
-    """Fast local speech-to-text for global hotkey dictation (runs in threadpool, non-blocking)."""
-    data = audio.file.read()
+    """Fast local speech-to-text for global hotkey dictation (runs in threadpool, non-blocking).
+
+    Dictation is always on-device. The remote engine is a decision about meeting
+    files, not a standing permission to stream the room through a global hotkey.
+    """
+    data = _read_audio_upload_sync(audio, config.MAX_DICTATION_UPLOAD_BYTES)
     if not data:
         raise HTTPException(400, "Пустая запись диктовки.")
     suffix = Path(audio.filename or "dictation.webm").suffix or ".webm"
     chosen_preset = preset.strip().lower() or settings.current_dictation_preset()
     try:
-        stt_engine = get_stt()
+        stt_engine = get_local_stt()
         if settings.dictation_vad():
             samples = stt_engine.decode(data)
             duration = len(samples) / TARGET_SAMPLE_RATE
@@ -1710,6 +1842,11 @@ def delete_sound(name: str) -> dict:
     return sounds.state_out()
 
 
+@app.get("/api/audit")
+def read_audit() -> dict:
+    return {"items": audit.read()}
+
+
 @app.get("/api/logs")
 def read_problems() -> dict:
     """What went wrong and what to do, not a tail of log lines.
@@ -1783,6 +1920,7 @@ def privacy_policy() -> PlainTextResponse:
 
 @app.get("/api/health")
 def health() -> dict:
+    _purge_orphan_audio()
     return {
         "stt": (config.GIGAAM_DIR / "config.json").is_file(),
         "ner": (config.PII_NER_DIR / "model.optimized.fp16.onnx").is_file(),
@@ -1812,9 +1950,11 @@ def read_license() -> dict:
 def install_license(request: schemas.LicenceActivate) -> dict:
     """Install a licence file. It is refused unless its signature checks out."""
     try:
-        return licensing.activate(request.text)
+        state = licensing.activate(request.text)
     except licensing.LicenceError as error:
         raise HTTPException(400, str(error)) from error
+    audit.record("license.activated", seats=state.get("seats"))
+    return state
 
 
 #: The number in `web/package.json` when this file was last released with it. The shell
@@ -1844,6 +1984,8 @@ def readable_audio_error(message: str) -> str:
     is usually fine and the container is unusual: re-saving it as .m4a or .mp3 is
     one step in QuickTime, Voice Memos or any messenger.
     """
+    if "recording is longer than" in message:
+        return "Запись слишком длинная. Разделите её на части и загрузите по отдельности."
     if "Cannot decode audio" in message or "no samples" in message:
         return (
             "Этот файл не читается как звук. Поддерживаются: "
@@ -1865,16 +2007,15 @@ def read_formats() -> dict:
 
 @app.post("/api/transcribe", response_model=schemas.TranscribeResponse)
 async def transcribe(file: UploadFile = File(...)) -> schemas.TranscribeResponse:
-    _licensed()
-    audio = await file.read()
+    audio = await _read_audio_upload(file, config.MAX_AUDIO_UPLOAD_BYTES)
     if not audio:
         raise HTTPException(400, "Empty file")
     suffix = _suffix(file.filename)
     try:
-        text, duration = get_stt().transcribe(audio, suffix)
+        result = get_pipeline(get_stt()).transcribe(audio, suffix)
     except ValueError as error:
         raise HTTPException(400, readable_audio_error(str(error))) from error
-    return schemas.TranscribeResponse(text=text, duration_sec=round(duration, 2))
+    return schemas.TranscribeResponse(text=result.text, duration_sec=round(result.duration_sec, 2))
 
 
 @app.post("/api/transcribe/live")
@@ -1883,7 +2024,7 @@ async def transcribe_live_chunk(
     dual_channel: bool = Form(False),
 ) -> dict:
     """Lightweight chunk transcription for live captions during recording."""
-    audio = await file.read()
+    audio = await _read_audio_upload(file, config.MAX_LIVE_CHUNK_BYTES)
     if not audio:
         return {"turns": []}
     # Live captions stay on this Mac even with remote recognition on: the recording
@@ -1893,17 +2034,17 @@ async def transcribe_live_chunk(
     try:
         if dual_channel:
             left, right = Stt.decode_stereo(audio)
-            if len(left) > 0 and int(np.max(np.abs(left))) > 50:
+            if len(left) > 0 and Stt.has_signal(left):
                 txt = stt.transcribe_samples(left).strip()
                 if txt:
                     turns.append({"speaker": "Вы", "text": txt})
-            if len(right) > 0 and int(np.max(np.abs(right))) > 50:
+            if len(right) > 0 and Stt.has_signal(right):
                 txt = stt.transcribe_samples(right).strip()
                 if txt:
                     turns.append({"speaker": "Собеседник", "text": txt})
         else:
             samples = Stt.decode(audio)
-            if len(samples) > 0 and int(np.max(np.abs(samples))) > 50:
+            if len(samples) > 0 and Stt.has_signal(samples):
                 txt = stt.transcribe_samples(samples).strip()
                 if txt:
                     turns.append({"speaker": "Речь", "text": txt})
@@ -2131,9 +2272,9 @@ def _analyse(
         engine=stt_engine(),
         engine_model=_stt_engine_model(),
     )
-    _save_audio(key, suffix, audio)
     cached = analysis_cache.get(key)
     if cached is not None:
+        _save_audio(key, suffix, audio)
         yield ("done", 100, "Расшифровка уже готова", {**cached, "cached": True})
         return
 
@@ -2171,7 +2312,7 @@ def _analyse(
                 )
             return words
 
-        if len(left) > 0 and int(np.max(np.abs(left))) > 50:
+        if len(left) > 0 and Stt.has_signal(left):
             left_turns = []
             if diarize and diarize_mic:
                 diarizer = get_diarizer()
@@ -2201,7 +2342,7 @@ def _analyse(
                     if turn_text:
                         raw_turns.append((spk, "Вы", start, end, turn_text))
 
-        if len(right) > 0 and int(np.max(np.abs(right))) > 50:
+        if len(right) > 0 and Stt.has_signal(right):
             diarizer = get_diarizer() if diarize else None
             right_turns = []
             if diarizer is not None:
@@ -2307,6 +2448,11 @@ def _analyse(
     masked = mask(text, _spans(text))
     timings["mask"] = round(time.perf_counter() - mask_started, 2)
 
+    # Save only after every local stage succeeded. A failed or cancelled analysis
+    # must not leave the raw recording behind with no history entry to own it.
+    _save_audio(key, suffix, audio)
+    if stt_engine() == "remote":
+        audit.record("stt.remote", duration=round(duration, 2))
     payload = {
         "cache_key": key,
         "transcript": text,
@@ -2360,10 +2506,9 @@ async def analyse(
     the run even when it is installed, which saves its time and memory. ``dual_channel``
     True treats stereo channels as microphone ("Вы") and system audio ("Собеседник").
     """
-    _licensed()
     if speakers is not None and not 1 <= speakers <= 10:
         raise HTTPException(400, "Число участников: от 1 до 10, либо оставьте поле пустым.")
-    audio = await file.read()
+    audio = await _read_audio_upload(file, config.MAX_AUDIO_UPLOAD_BYTES)
     if not audio:
         raise HTTPException(400, "Empty file")
     suffix = _suffix(file.filename)
@@ -2394,7 +2539,6 @@ async def analyse(
 def summarize(request: schemas.SummarizeRequest) -> schemas.SummarizeResult:
     """The summary alone, over an already-analysed recording."""
     diagnostics.enter_stage("llm")
-    _licensed()
     cached = analysis_cache.get(request.cache_key)
     # The document in the browser is the source of truth. Its text may have been
     # corrected or redistributed after the cache entry was written, and keeping the
@@ -2402,23 +2546,22 @@ def summarize(request: schemas.SummarizeRequest) -> schemas.SummarizeResult:
     # Prefer the text sent with the request; the cache remains a fallback for older
     # callers that only know the key.
     if request.masked_text.strip():
-        # A text handed over by the interface is masked here again rather than
-        # trusted. It was stored during an earlier run, possibly with masking off,
-        # and a raw value stored back then would otherwise go to the provider on
-        # the strength of the switch being on today. Masking an already masked text
-        # finds nothing and changes nothing.
-        again = mask(request.masked_text, _spans(request.masked_text))
-        masked_text = again.masked_text
-        entity_map = {**(request.entity_map or {}), **again.entity_map}
+        source_text = request.masked_text
+        known_map = request.entity_map or {}
     elif cached and cached.get("masked_text"):
-        masked_text = cached["masked_text"]
-        entity_map = cached.get("entity_map") or {}
+        source_text = cached["masked_text"]
+        known_map = cached.get("entity_map") or {}
     else:
         raise HTTPException(
             404,
             "Расшифровка этой записи не сохранилась для повторной выжимки. "
             "Загрузите файл заново, это займёт столько же времени, сколько занял первый раз.",
         )
+    # The browser and the cache are not trusted as a privacy boundary. Old records
+    # may predate the current masking switch, so both pass through the same masker.
+    service = get_pipeline()
+    document = service.mask(source_text, known_map)
+    entity_map = document.entity_map
     preset = request.preset or settings.current_preset()
     extra = _bound_requirements(
         settings.current_extra() if request.extra is None else request.extra,
@@ -2429,13 +2572,20 @@ def summarize(request: schemas.SummarizeRequest) -> schemas.SummarizeResult:
         extra = (extra + "\n" if extra else "") + jargon_line
     started = time.perf_counter()
     try:
-        result = get_llm().complete_meeting(
-            masked_text, request.model, preset, extra, body=presets.body_for(preset)
+        result = service.summarize(
+            document,
+            pipeline.SummaryRequest(
+                model=request.model,
+                preset=preset,
+                extra=extra,
+                body=presets.body_for(preset),
+            ),
         )
     except LlmError as error:
         _note_llm_error(error)
         raise HTTPException(502, str(error)) from error
     _note_llm_success()
+    audit.record("llm.summary", tokens_in=result.tokens_in, tokens_out=result.tokens_out)
     elapsed = round(time.perf_counter() - started, 2)
     cost = llm.exact_cost(
         result.tokens_in,
@@ -2519,8 +2669,7 @@ async def process(
 
     Every line is a ``ProcessProgress`` object; the last one carries the result.
     """
-    _licensed()
-    audio = await file.read()
+    audio = await _read_audio_upload(file, config.MAX_AUDIO_UPLOAD_BYTES)
     if not audio:
         raise HTTPException(400, "Empty file")
 
@@ -2578,37 +2727,41 @@ async def process(
             started = time.perf_counter()
             diagnostics.enter_stage("masking")
             yield _line("mask", 45, "Маскирование персональных данных")
-            result = mask(text, _spans(text))
+            service = get_pipeline(stt)
+            document = service.mask(text)
             timings["mask"] = round(time.perf_counter() - started, 2)
 
             try:
-                extra = _bound_requirements(settings.current_extra(), result.entity_map)
+                extra = _bound_requirements(settings.current_extra(), document.entity_map)
             except HTTPException as error:
                 yield _line("error", 100, str(error.detail))
                 return
-            jargon_line = _jargon_line(result.entity_map)
+            jargon_line = _jargon_line(document.entity_map)
             if jargon_line:
                 extra = (extra + "\n" if extra else "") + jargon_line
             started = time.perf_counter()
             yield _line("llm", 70, f"Запрос к {llm_model}")
-            completion = get_llm().complete_meeting(
-                result.masked_text,
-                llm_model,
-                settings.current_preset(),
-                extra,
-                body=presets.body_for(settings.current_preset()),
+            completion = service.summarize(
+                document,
+                pipeline.SummaryRequest(
+                    model=llm_model,
+                    preset=settings.current_preset(),
+                    extra=extra,
+                    body=presets.body_for(settings.current_preset()),
+                ),
             )
             timings["llm"] = round(time.perf_counter() - started, 2)
             _note_llm_success()
+            audit.record("llm.summary", tokens_in=completion.tokens_in, tokens_out=completion.tokens_out)
 
             payload = schemas.ProcessResult(
                 transcript=text,
-                masked_text=result.masked_text,
-                entity_map=result.entity_map,
-                entities=_entities_out(result),
+                masked_text=document.text,
+                entity_map=document.entity_map,
+                entities=_entities_out(document),
                 llm_model=completion.model,
                 reply=completion.reply,
-                reply_unmasked=unmask(completion.reply, result.entity_map),
+                reply_unmasked=unmask(completion.reply, document.entity_map),
                 duration_sec=round(duration, 2),
                 segments=segments,
                 timings=timings,
@@ -2705,6 +2858,7 @@ def upload_to_s3(payload: schemas.S3UploadRequest) -> dict[str, object]:
         uri = s3_store.upload_text(cfg, key, payload.content)
     except ValueError as exc:
         raise HTTPException(502, str(exc)) from exc
+    audit.record("s3.upload", bytes=len(payload.content.encode("utf-8")))
     return {"ok": True, "uri": uri, "key": key}
 
 

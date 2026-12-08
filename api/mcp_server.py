@@ -14,9 +14,12 @@ from pathlib import Path
 from typing import Any, Callable
 
 import ask as ask_mod
+import audit
 import calendar_ics
 import config
+import pii
 import settings
+import storage
 from storage import write_private
 
 SUPPORTED_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
@@ -174,6 +177,16 @@ def _default_save_sessions(sessions: list[dict[str, Any]]) -> None:
     write_private(path, json.dumps(sessions, ensure_ascii=False))
 
 
+def _default_mutate_sessions(mutator: Callable[[list[dict[str, Any]]], Any]) -> Any:
+    """Run one MCP edit against a fresh, interprocess-locked history snapshot."""
+    path = settings.settings_path().parent / "sessions.json"
+    with storage.file_lock(path):
+        sessions = _default_load_sessions()
+        result = mutator(sessions)
+        _default_save_sessions(sessions)
+        return result
+
+
 def _default_load_folders() -> list[str]:
     path = settings.settings_path().parent / "folders.json"
     if not path.is_file():
@@ -238,6 +251,7 @@ def _call_tool(
     load_sessions: Callable[[], list[dict[str, Any]]],
     save_sessions: Callable[[list[dict[str, Any]]], Any],
     load_folders: Callable[[], list[str]],
+    mutate_sessions: Callable[[Callable[[list[dict[str, Any]]], Any]], Any] | None = None,
 ) -> tuple[Any, bool]:
     sessions = load_sessions()
 
@@ -359,6 +373,7 @@ def _call_tool(
                 session_ids=arguments.get("meeting_ids"),
                 folder=arguments.get("folder"),
                 mask_pii=settings.mask_pii() or config.POLICY.mask_pii is True,
+                masker=pii.mask_text,
             ),
             False,
         )
@@ -382,40 +397,49 @@ def _call_tool(
         if name == "set_jargon":
             terms = [str(t).strip() for t in (arguments.get("terms") or []) if str(t).strip()]
             settings.save_jargon(terms)
+            audit.record("mcp.set_jargon", count=len(terms))
             return {"ok": True, "jargon": settings.current_jargon()}, False
 
         target_id = str(arguments.get("id") or "")
-        updated = False
-        for item in sessions:
-            if not isinstance(item, dict) or item.get("id") != target_id:
-                continue
-            if name == "rename_meeting":
-                title = str(arguments.get("title") or "").strip()
-                if not title:
-                    return {"error": "title is required"}, True
-                item["name"] = title
-                updated = True
-            elif name == "add_meeting_note":
-                text = str(arguments.get("text") or "").strip()
-                if not text:
-                    return {"error": "text is required"}, True
-                notes = item.setdefault("notes", [])
-                notes.append({"timeSec": max(0, int(arguments.get("time_sec") or 0)), "text": text})
-                updated = True
-            elif name == "trash_meeting":
-                from datetime import datetime, timezone
 
-                item["deletedAt"] = datetime.now(timezone.utc).isoformat()
-                updated = True
-            elif name == "restore_meeting":
-                item.pop("deletedAt", None)
-                updated = True
-            break
+        def apply(current: list[dict[str, Any]]) -> tuple[Any, bool]:
+            updated = False
+            for item in current:
+                if not isinstance(item, dict) or item.get("id") != target_id:
+                    continue
+                if name == "rename_meeting":
+                    title = str(arguments.get("title") or "").strip()
+                    if not title:
+                        return {"error": "title is required"}, True
+                    item["name"] = title
+                    updated = True
+                elif name == "add_meeting_note":
+                    text = str(arguments.get("text") or "").strip()
+                    if not text:
+                        return {"error": "text is required"}, True
+                    notes = item.setdefault("notes", [])
+                    notes.append({"timeSec": max(0, int(arguments.get("time_sec") or 0)), "text": text})
+                    updated = True
+                elif name == "trash_meeting":
+                    from datetime import datetime, timezone
 
-        if not updated:
-            return {"error": f"Meeting not found: {target_id}"}, True
-        save_sessions(sessions)
-        return {"ok": True, "id": target_id}, False
+                    item["deletedAt"] = datetime.now(timezone.utc).isoformat()
+                    updated = True
+                elif name == "restore_meeting":
+                    item.pop("deletedAt", None)
+                    updated = True
+                break
+            if not updated:
+                return {"error": f"Meeting not found: {target_id}"}, True
+            audit.record(f"mcp.{name}")
+            return {"ok": True, "id": target_id}, False
+
+        if mutate_sessions is not None:
+            return mutate_sessions(apply)
+        payload, is_error = apply(sessions)
+        if not is_error:
+            save_sessions(sessions)
+        return payload, is_error
 
     return {"error": f"Unknown tool: {name}"}, True
 
@@ -426,6 +450,7 @@ def handle_jsonrpc(
     load_sessions: Callable[[], list[dict[str, Any]]] = _default_load_sessions,
     save_sessions: Callable[[list[dict[str, Any]]], Any] = _default_save_sessions,
     load_folders: Callable[[], list[str]] = _default_load_folders,
+    mutate_sessions: Callable[[Callable[[list[dict[str, Any]]], Any]], Any] | None = _default_mutate_sessions,
 ) -> dict[str, Any] | None:
     """Handle one JSON-RPC 2.0 MCP message. Returns ``None`` for notifications."""
     if not isinstance(message, dict):
@@ -447,7 +472,7 @@ def handle_jsonrpc(
             "result": {
                 "protocolVersion": version,
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "protokol", "version": "0.4.0"},
+                "serverInfo": {"name": "protokol", "version": "1.3.1"},
             },
         }
 
@@ -467,6 +492,7 @@ def handle_jsonrpc(
             load_sessions=load_sessions,
             save_sessions=save_sessions,
             load_folders=load_folders,
+            mutate_sessions=mutate_sessions,
         )
         text = payload if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False, indent=2)
         return {

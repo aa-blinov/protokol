@@ -5,11 +5,14 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter
+from collections.abc import Callable
 from typing import Any
 
 import llm
 import masking
 import settings
+
+Masker = Callable[[str], masking.MaskResult]
 
 MAX_ASK_SESSIONS = 8
 MAX_CONTEXT_CHARS = 24_000
@@ -52,6 +55,21 @@ def _free_token(token: str, used: set[str]) -> str:
     while f"{kind}_{number}" in bare:
         number += 1
     return f"{kind}_{number}"
+
+
+def _mask_text(text: str, entity_map: dict[str, str], masker: Masker) -> tuple[str, dict[str, str]]:
+    """Mask known values first, then catch PII the recording did not know about.
+
+    A recording made while masking was off has no useful reverse map. Running the
+    current masker over it is what keeps «Спросить» from sending that old raw text
+    after masking has been switched back on. New tokens are renamed when they collide
+    with a token already used by another recording.
+    """
+    def mask_prose(segment: str) -> masking.MaskResult:
+        return masker(_mask_with_maps(segment, [entity_map]))
+
+    result = masking.mask_preserving_tokens(text, mask_prose, entity_map)
+    return result.masked_text, result.entity_map
 
 
 def _tokens(text: str) -> list[str]:
@@ -172,11 +190,14 @@ def ask_meetings(
     session_ids: list[str] | None = None,
     folder: str | None = None,
     mask_pii: bool = True,
+    masker: Masker | None = None,
 ) -> dict[str, Any]:
     """Answer ``question`` across ``sessions`` and return answer + cited sources."""
     clean_q = question.strip()
     if not clean_q:
         raise ValueError("Введите вопрос")
+    if mask_pii and masker is None:
+        raise ValueError("Не настроено маскирование персональных данных.")
 
     selected = select_sessions(sessions, clean_q, session_ids=session_ids, folder=folder)
     if not selected:
@@ -187,7 +208,6 @@ def ask_meetings(
 
     q_terms = set(_tokens(clean_q))
     merged_map: dict[str, str] = {}
-    session_maps: list[dict[str, str]] = []
     context_blocks: list[str] = []
     sources: list[dict[str, Any]] = []
     used_chars = 0
@@ -197,14 +217,49 @@ def ask_meetings(
         entity_map = analysis.get("entity_map") or {}
         if not isinstance(entity_map, dict):
             entity_map = {}
+        local_map = {
+            token: value
+            for token, value in entity_map.items()
+            if isinstance(token, str) and isinstance(value, str)
+        }
+        body = _session_text(item, use_masked=mask_pii)
+        title = str(item.get("name") or "Встреча")
+        summary_lines: list[str] = []
+        notes_lines: list[str] = []
+        if mask_pii:
+            assert masker is not None
+            body, local_map = _mask_text(body, local_map, masker)
+            for mode, summary in (item.get("summaries") or {}).items():
+                if not isinstance(summary, dict) or not summary.get("reply"):
+                    continue
+                line = f"Выжимка ({mode}): {summary['reply'][:700]}"
+                line, local_map = _mask_text(line, local_map, masker)
+                summary_lines.append(line)
+            for note in (item.get("notes") or []):
+                if not isinstance(note, dict) or not note.get("text"):
+                    continue
+                line = f"- {note['text']}"
+                line, local_map = _mask_text(line, local_map, masker)
+                notes_lines.append(line)
+            title, local_map = _mask_text(title, local_map, masker)
+        else:
+            summary_lines = [
+                f"Выжимка ({mode}): {summary['reply'][:700]}"
+                for mode, summary in (item.get("summaries") or {}).items()
+                if isinstance(summary, dict) and summary.get("reply")
+            ]
+            notes_lines = [
+                f"- {note['text']}"
+                for note in (item.get("notes") or [])
+                if isinstance(note, dict) and note.get("text")
+            ]
+
         # Each recording numbers its people from one, so `PERSON_1` in two
         # meetings are two people. A token that is already taken by a different
         # value is renamed in this block, or the answer would restore the wrong
         # person from another meeting.
         renamed: dict[str, str] = {}
-        for token, raw_val in entity_map.items():
-            if not isinstance(token, str) or not isinstance(raw_val, str):
-                continue
+        for token, raw_val in local_map.items():
             taken = merged_map.get(token)
             if taken is None or taken == raw_val:
                 merged_map.setdefault(token, raw_val)
@@ -212,28 +267,14 @@ def ask_meetings(
             fresh = _free_token(token, set(merged_map))
             renamed[token] = fresh
             merged_map[fresh] = raw_val
-        block_map = {renamed.get(token, token): value for token, value in entity_map.items() if isinstance(value, str)}
-        session_maps.append(block_map)
-
-        body = _session_text(item, use_masked=mask_pii)
-        excerpt = _best_excerpt(body, q_terms)
+        block_map = {renamed.get(token, token): value for token, value in local_map.items()}
         if renamed:
-            excerpt = masking.rename_tokens(excerpt, renamed)
-        summary_lines = [
-            f"Выжимка ({mode}): {s['reply'][:700]}"
-            for mode, s in (item.get("summaries") or {}).items()
-            if isinstance(s, dict) and s.get("reply")
-        ]
-        if renamed:
+            body = masking.rename_tokens(body, renamed)
             summary_lines = [masking.rename_tokens(line, renamed) for line in summary_lines]
-        notes_lines = [
-            f"- {_mask_with_maps(str(n.get('text', '')), [block_map])}"
-            for n in (item.get("notes") or [])
-            if isinstance(n, dict) and n.get("text")
-        ]
-        title = _mask_with_maps(str(item.get("name") or "Встреча"), [block_map])
+            notes_lines = [masking.rename_tokens(line, renamed) for line in notes_lines]
+            title = masking.rename_tokens(title, renamed)
+        excerpt = _best_excerpt(body, q_terms)
         created_at = item.get("createdAt") or ""
-
         block_parts = [f"[{idx}] Встреча: {title} ({created_at})"]
         if summary_lines:
             block_parts.append("\n".join(summary_lines[:2]))
@@ -248,7 +289,7 @@ def ask_meetings(
         context_blocks.append(block)
         used_chars += len(block)
 
-        raw_preview = masking.unmask(excerpt[:260], entity_map) if mask_pii else excerpt[:260]
+        raw_preview = masking.unmask(excerpt[:260], block_map) if mask_pii else excerpt[:260]
         sources.append(
             {
                 "index": idx,
@@ -260,10 +301,20 @@ def ask_meetings(
         )
 
     # The question is as personal as the transcripts it asks about: «что обещал
-    # Петров?» carries a name, and it travels in the same prompt.
-    masked_q = _mask_with_maps(clean_q, session_maps) if mask_pii else clean_q
-    jargon = settings.current_jargon() if mask_pii else []
-    kept_jargon = [_mask_with_maps(str(entry), session_maps) for entry in jargon if str(entry).strip()]
+    # Петров?» carries a name, and it travels in the same prompt. Values unknown to
+    # the selected recordings are masked too and restored only from the local map.
+    if mask_pii:
+        assert masker is not None
+        masked_q, merged_map = _mask_text(clean_q, merged_map, masker)
+        kept_jargon: list[str] = []
+        for entry in settings.current_jargon():
+            if not str(entry).strip():
+                continue
+            masked_entry, merged_map = _mask_text(str(entry), merged_map, masker)
+            kept_jargon.append(masked_entry)
+    else:
+        masked_q = clean_q
+        kept_jargon = []
     jargon_note = f"\nСловарь терминов и имён (пиши их точно так): {', '.join(kept_jargon)}." if kept_jargon else ""
     prompt = (
         f"Вопрос пользователя: {masked_q}{jargon_note}\n\n"

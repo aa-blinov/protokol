@@ -115,6 +115,30 @@ def test_live_transcribe_skips_silent_chunk(monkeypatch):
     assert not called
 
 
+def test_dictation_stays_local_even_when_remote_recognition_is_selected(monkeypatch):
+    class FakeStt:
+        def transcribe(self, audio, suffix=".wav"):
+            return "Локальный текст", 1.0
+
+    monkeypatch.setattr(api, "get_local_stt", lambda: FakeStt())
+
+    def remote_forbidden():
+        raise AssertionError("dictation must not use the remote STT engine")
+
+    monkeypatch.setattr(api, "get_stt", remote_forbidden)
+    wav_bytes = _mono_wav(np.full(16000, 1000, dtype=np.int16))
+
+    with TestClient(api.app) as client:
+        response = client.post(
+            "/api/dictate",
+            files={"audio": ("dictation.wav", wav_bytes, "audio/wav")},
+            data={"preset": "none"},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["text"] == "Локальный текст"
+
+
 def test_diarizer_split_locks_release_before_clustering(monkeypatch):
     d = Diarizer.__new__(Diarizer)
     d._vad_lock = threading.Lock()

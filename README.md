@@ -8,7 +8,7 @@ Transcribe a meeting recording on your own machine, mask the personal data in th
 
 **Download:** the macOS build is on the [releases page](https://github.com/aa-blinov/protokol/releases/latest) — `protokol-<version>-arm64.dmg`. The app runs without a licence for 14 days from the first launch.
 
-Product documentation: [docs/PRODUCT.md](docs/PRODUCT.md). For administrators: [docs/ADMIN.md](docs/ADMIN.md). Issuing licences: [docs/LICENSING.md](docs/LICENSING.md).
+Product documentation: [docs/PRODUCT.md](docs/PRODUCT.md). For administrators: [docs/ADMIN.md](docs/ADMIN.md). Issuing licences: [docs/LICENSING.md](docs/LICENSING.md). Commercial release gates: [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md).
 
 ---
 
@@ -39,7 +39,10 @@ Docker, for development on any machine:
 docker compose up --build
 ```
 
-The interface is on http://localhost:3000 and the API on http://localhost:8000/docs.
+The interface is on http://localhost:3000 and the API on http://localhost:8000/docs. Both
+published ports bind to `127.0.0.1` by default because the sidecar has no user authentication.
+For a hosted deployment, put an authenticated reverse proxy in front and set `API_BIND` /
+`WEB_BIND` explicitly; do not expose the sidecar directly.
 
 The app runs without a licence for 14 days from the first launch. After that it needs a signed licence file, installed in Settings.
 
@@ -70,7 +73,10 @@ The app runs without a licence for 14 days from the first launch. After that it 
 - **Russian and English.** The interface follows the system language and can be pinned either way in Settings: the labels, the API's own errors, the problem hints and the exported files all speak it. The English lives in `web/src/lib/i18n/en.ts` (keyed by the Russian string, so an untranslated line shows Russian instead of a blank) and in `api/messages_en.py` for what the sidecar writes. The prompts sent to the model stay Russian: they work on Russian transcripts.
 - **Diagnostics that name the cause.** «Показать проблемы» lists what failed, in which stage, and what to do about it; «Скопировать отчёт» gives support a text with keys and URLs redacted. A raw log tail is deliberately not shown.
 - **The window survives the engine.** If the sidecar stops, the history and the open transcript stay on screen with a restart button.
-- **An update checker** that reads this repository's releases.
+- **An update checker** that reads this repository's releases. Signed/notarised builds also
+  download updates automatically and ask before installing them; ad-hoc builds keep the manual link.
+- **An append-only audit trail** for settings, licences, history, remote STT, LLM calls, S3
+  exports and MCP writes. It records actions and numeric metadata, never transcript content or keys.
 
 ## Screenshots
 
@@ -123,9 +129,9 @@ Non-secret settings live in one file next to the settings, `.env` by default, or
 | `LLM_PRESET` | `decisions` | The default summary mode. |
 | `LLM_EXTRA` | none | Extra requirements for the summary. |
 | `LLM_PROVIDER_KEYS` | none | The keys of several providers, as one JSON object keyed by address. |
-| `LLM_DATA_COLLECTION` | `deny` | What the provider may do with the prompt. `deny` keeps requests away from providers that store prompts or train on them. |
-| `LLM_ZDR` | `0` | `1` allows only endpoints with a zero data retention policy. Some models have none, and the request then fails. |
-| `LLM_REASONING_EFFORT` | none | How hard the model reasons: `low`, `medium` or `high`. |
+| `LLM_DATA_COLLECTION` | `deny` | OpenRouter-only: what the provider may do with the prompt. `deny` keeps requests away from providers that store prompts or train on them. |
+| `LLM_ZDR` | `0` | OpenRouter-only: `1` allows only endpoints with a zero data retention policy. Some models have none, and the request then fails. |
+| `LLM_REASONING_EFFORT` | none | OpenRouter-only: how hard the model reasons: `low`, `medium` or `high`. Generic OpenAI-compatible endpoints do not receive these extension fields. |
 | `INFERENCE_THREADS` | `4` | The ONNX Runtime threads. |
 | `USE_COREML` | `0` | The CoreML execution provider on Apple Silicon. Off, because it measured slower on these models. |
 | `MODELS_DIR` | `models/` beside `api/` | Where the ONNX models are. |
@@ -139,6 +145,11 @@ Non-secret settings live in one file next to the settings, `.env` by default, or
 | `UI_LANGUAGE` | `system` | `system`, `ru` or `en`. Written by the settings panel; the window also names its resolved language in `X-UI-Language` on every call. |
 | `DICTATION_HOTKEY` | `RightCmd` | The dictation key. |
 | `DICTATION_MAX_SECONDS` | `300` | A dictation stops itself after this long. `0` is no limit. |
+| `PROTOKOL_LICENSING` | `1` | Enforce the 14-day trial and signed licence. Set `0` only for development. |
+| `PROTOKOL_MAX_AUDIO_MB` | `200` | Maximum meeting upload read into memory. |
+| `PROTOKOL_MAX_LIVE_CHUNK_MB` | `10` | Maximum live-caption chunk. |
+| `PROTOKOL_MAX_DICTATION_MB` | `25` | Maximum dictation upload. |
+| `PROTOKOL_MAX_AUDIO_SECONDS` | `14400` | Maximum decoded recording length (four hours). |
 
 An administrator can fix the rules of the machine with one JSON file, read at start and applied after a restart. A key that is left out is not enforced, and a bad value is reported in the interface and skipped rather than stopping the app.
 
@@ -160,7 +171,7 @@ The example file is [docs/policy.example.json](docs/policy.example.json), and th
 cd api && python3.12 -m venv .venv         # not bare python3: on macOS that is Xcode's 3.9 or 3.10
 .venv/bin/pip install -r requirements.txt
 .venv/bin/pip install pytest               # for the tests; requirements.txt does not carry it
-.venv/bin/python -m pytest tests -q        # 612 tests, no network and no model files
+.venv/bin/python -m pytest tests -q        # no network and no model files
 cd ../web && npm install && npm run dev    # the interface on :3000, /api is proxied
 cd ../web && npm run build                 # the interface the desktop app ships
 cd ../desktop && STTSHKA_PYTHON=python3 npx electron .
@@ -191,6 +202,8 @@ api/.venv/bin/python benchmarks/run_pii_bench_ru.py <folder with the parquet fil
 | `api/masking.py` | The tokens, the reverse map and the requirement binding. |
 | `api/names.py` | Russian person names: one person, one token. |
 | `api/llm.py` | The provider client, the prompts and the cost estimate. |
+| `api/pipeline.py` | The provider-neutral STT/mask/LLM contract and orchestrator. |
+| `api/pii.py` | The shared local PII service used by the standalone MCP server. |
 | `api/settings.py` | The key, the model and the address. |
 | `api/policy.py` | The organisation's policy file. |
 | `api/licensing.py`, `api/ed25519.py` | The trial and the licence signature. |

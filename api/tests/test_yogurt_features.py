@@ -172,10 +172,9 @@ def test_jargon_persists_and_enters_ask_prompt(monkeypatch):
     assert "Протокол, GigaAM" in captured[0]
 
 
-def test_mcp_write_tools_require_opt_in(monkeypatch):
+def test_mcp_write_tools_require_opt_in(monkeypatch, tmp_path):
     sessions_box = [json.loads(json.dumps(SAMPLE_SESSIONS[0]))]
-    monkeypatch.setattr(api, "read_sessions", lambda: sessions_box)
-    monkeypatch.setattr(api, "write_sessions", lambda s: {"saved": len(s)})
+    api.storage.write_private(api._sessions_path(), json.dumps(sessions_box, ensure_ascii=False))
     monkeypatch.setenv("MCP_ALLOW_WRITE", "0")
 
     with TestClient(api.app) as client:
@@ -191,7 +190,8 @@ def test_mcp_write_tools_require_opt_in(monkeypatch):
             json={"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "rename_meeting", "arguments": {"id": "s1", "title": "Новое название"}}},
         )
         assert ok.json()["result"]["isError"] is False
-        assert sessions_box[0]["name"] == "Новое название"
+        stored = json.loads(api._sessions_path().read_text(encoding="utf-8"))
+        assert stored[0]["name"] == "Новое название"
 
 
 def test_mcp_config_uses_current_executable_and_no_system_python():

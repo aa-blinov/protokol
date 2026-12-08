@@ -11,6 +11,46 @@ All notable changes to protokol. Versions are ordered newest first.
   works on the code next.
 -->
 
+## [Unreleased]
+
+### Security and privacy
+
+- “Ask” now re-masks saved transcripts, summaries, notes, titles, questions and glossary
+  entries with the current PII layer before sending them to the model. Recordings made
+  while masking was disabled can no longer leak when masking is enabled later.
+- Re-masking preserves existing placeholder tokens and their reverse map instead of
+  letting the NER model classify the inside of `[PERSON_1]`.
+- Licence enforcement is enabled by default and centralised for every STT/LLM route,
+  including “Ask”, dictation and live captions. Development can opt out with
+  `PROTOKOL_LICENSING=0`.
+- Dictation always uses the on-device recogniser, even when meeting files are configured
+  for remote recognition.
+- Audio is stored only after a successful analysis. Unreferenced recordings left by a
+  crash are removed after an hour, and failed or cancelled analyses leave no raw file.
+- Audio uploads are capped before they are read into memory (200 MB for meetings, 10 MB
+  for live chunks, 25 MB for dictation), and decoded audio is capped at four hours.
+- Long audio is decoded to a disk-backed memmap, STT chunking converts only the search
+  window to float32, and diarization materialises one 10-second window at a time.
+- History writes use an interprocess lock and revision token. Stale browser snapshots are
+  refused and merged against newer MCP edits instead of silently overwriting them.
+- Added an append-only audit trail for settings, licences, history saves, remote STT,
+  LLM calls, S3 exports and MCP writes. It stores actions and numeric metadata only.
+
+### Reliability and release
+
+- STT and LLM now share a provider-neutral pipeline contract. LLM calls accept a typed
+  `MaskedDocument`, so raw text cannot accidentally cross the provider boundary.
+- OpenRouter-only `provider` and `reasoning` fields are no longer sent to strict generic
+  OpenAI-compatible providers.
+- Docker publishes both ports on loopback by default; the unauthenticated sidecar is no
+  longer exposed to the LAN by a default `docker compose up`.
+- CI now installs dependencies, runs the API tests, checks translations, builds the web
+  app and audits production packages. The release workflow builds, verifies and publishes
+  a signed/notarised macOS artefact from an Apple Silicon self-hosted runner.
+- Signed/notarised builds can download and install updates through `electron-updater`;
+  ad-hoc development builds keep the manual update link. The release publishes the
+  `latest-mac.yml` feed required by the updater.
+
 ## [1.3.1] - 2026-12-01
 
 ### Added

@@ -13,6 +13,9 @@ const http = require("node:http");
 const net = require("node:net");
 const path = require("node:path");
 const { sameOrigin: allowedOrigin } = require("./origin");
+const { autoUpdater } = require("electron-updater");
+const { setupAutoUpdater } = require("./updater");
+const packageJson = require("./package.json");
 
 const STARTUP_TIMEOUT_MS = 120_000; // first run compiles/loads ONNX models
 
@@ -23,6 +26,7 @@ const apiToken = crypto.randomUUID();
 const HEALTH_PATH = "/api/health";
 
 let sidecar = null;
+let autoUpdateService = null;
 let sidecarPort = null;
 let sidecarLog = "";
 // The process whose exit still matters. A sidecar we killed ourselves during a
@@ -808,6 +812,7 @@ app.on("activate", () => {
 
 app.on("before-quit", () => {
   quitting = true;
+  autoUpdateService?.dispose();
   if (settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.destroy();
   stopKeymon();
   globalShortcut.unregisterAll();
@@ -828,6 +833,14 @@ app.on("child-process-gone", (_event, details) => recoverMainWindow(`child-proce
 process.on("uncaughtException", () => recoverMainWindow("uncaughtException"));
 
 app.whenReady().then(() => {
+  autoUpdateService = setupAutoUpdater({
+    app,
+    autoUpdater,
+    dialog,
+    mainWindow,
+    enabled: packageJson.build?.extraMetadata?.protokol?.autoUpdate === true,
+  });
+
   // Capture system audio on macOS 14.2+ (CoreAudio Taps / ScreenCaptureKit) without virtual drivers.
   session.defaultSession.setDisplayMediaRequestHandler(
     (_request, callback) => {

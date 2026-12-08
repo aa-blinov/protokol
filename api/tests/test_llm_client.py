@@ -88,6 +88,18 @@ def test_zdr_and_reasoning_are_sent_when_configured(wire, monkeypatch):
     assert sent[0]["reasoning"] == {"effort": "low"}
 
 
+def test_openrouter_extensions_are_not_sent_to_generic_providers(wire, monkeypatch):
+    queue, sent = wire
+    queue.append(ok("Сводка"))
+    monkeypatch.setattr(config, "LLM_ZDR", True)
+    monkeypatch.setattr(config, "LLM_REASONING_EFFORT", "low")
+    llm.OpenRouterClient("test-key", "https://llm.example.ru/v1").complete(
+        "текст", "test/model", system="sys"
+    )
+    assert "provider" not in sent[0]
+    assert "reasoning" not in sent[0]
+
+
 def test_unknown_data_collection_value_falls_back_to_deny():
     assert llm._provider_data_collection("publish-everything") == "deny"
     assert llm._provider_data_collection("allow") == "allow"

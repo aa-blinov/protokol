@@ -71,6 +71,53 @@ class TestSessionsRoundTrip:
         assert [s["name"] for s in body] == ["b.mp3"]
 
 
+class TestHistoryRevisions:
+    def test_read_exposes_a_revision(self, client):
+        client.put("/api/sessions", json=[make_session("a.mp3")])
+        response = client.get("/api/sessions")
+        assert response.headers["X-History-Revision"]
+        assert response.headers["ETag"] == f'"{response.headers["X-History-Revision"]}"'
+
+    def test_stale_write_is_refused(self, client):
+        client.put("/api/sessions", json=[make_session("a.mp3")])
+        revision = client.get("/api/sessions").headers["X-History-Revision"]
+        client.put("/api/sessions", json=[make_session("b.mp3")])
+        response = client.put(
+            "/api/sessions",
+            json=[make_session("stale.mp3")],
+            headers={"If-Match": f'"{revision}"'},
+        )
+        assert response.status_code == 412
+        assert [item["name"] for item in client.get("/api/sessions").json()] == ["b.mp3"]
+
+    def test_current_revision_write_returns_the_next_revision(self, client):
+        client.put("/api/sessions", json=[make_session("a.mp3")])
+        revision = client.get("/api/sessions").headers["X-History-Revision"]
+        response = client.put(
+            "/api/sessions",
+            json=[make_session("b.mp3")],
+            headers={"If-Match": f'"{revision}"'},
+        )
+        assert response.status_code == 200
+        assert response.headers["X-History-Revision"] != revision
+
+    def test_mcp_edit_invalidates_a_browser_snapshot(self, client):
+        import mcp_server
+
+        client.put("/api/sessions", json=[make_session("a.mp3")])
+        revision = client.get("/api/sessions").headers["X-History-Revision"]
+        mcp_server._default_mutate_sessions(
+            lambda sessions: sessions[0].update({"name": "renamed-by-mcp"})
+        )
+        response = client.put(
+            "/api/sessions",
+            json=[make_session("stale-browser.mp3")],
+            headers={"If-Match": f'"{revision}"'},
+        )
+        assert response.status_code == 412
+        assert client.get("/api/sessions").json()[0]["name"] == "renamed-by-mcp"
+
+
 class TestSessionsLimits:
     def test_history_is_capped(self, client):
         client.put("/api/sessions", json=[make_session(f"{i}.mp3") for i in range(80)])

@@ -30,6 +30,7 @@ so a cut rarely lands mid-word.
 from __future__ import annotations
 
 import io
+import os
 import tempfile
 import wave
 from pathlib import Path
@@ -184,16 +185,25 @@ class Stt:
         if len(samples) <= max_len or len(samples) < frame:
             return [samples]
 
-        frames = np.lib.stride_tricks.sliding_window_view(samples.astype(np.float32), frame)[::hop]
-        energy = np.sqrt(np.mean(frames * frames, axis=1) + 1e-9)
-
+        total_frames = max(0, (len(samples) - frame) // hop + 1)
         chunks: list[np.ndarray] = []
         start = 0
         while len(samples) - start > max_len:
             limit = start + max_len
-            low = min(max(start + int(max_len * 0.6), 0) // hop, len(energy) - 1)
-            high = min(limit // hop, len(energy))
-            cut = (low + int(np.argmin(energy[low:high]))) * hop + frame // 2
+            low = min(max(start + int(max_len * 0.6), 0) // hop, total_frames - 1)
+            high = min(limit // hop, total_frames)
+            if high <= low:
+                cut = limit
+            else:
+                # Only the last 40% of the upcoming chunk is searched. Converting
+                # the whole recording to float32 here used to add a second full-size
+                # allocation on top of the decoded PCM.
+                window_start = low * hop
+                window_end = min(len(samples), (high - 1) * hop + frame)
+                window = samples[window_start:window_end].astype(np.float32)
+                frames = np.lib.stride_tricks.sliding_window_view(window, frame)[::hop]
+                energy = np.sqrt(np.mean(frames * frames, axis=1) + 1e-9)
+                cut = (low + int(np.argmin(energy))) * hop + frame // 2
             cut = min(max(cut, start + hop), limit)
             chunks.append(samples[start:cut])
             start = cut
@@ -215,19 +225,46 @@ class Stt:
                 resampler = av.AudioResampler(
                     format=av.AudioFormat("s16"), layout=layout, rate=TARGET_SAMPLE_RATE
                 )
-                pcm_buf = bytearray()
-                for frame in container.decode(container.streams.audio[0]):
-                    for output in resampler.resample(frame):
-                        pcm_buf.extend(output.to_ndarray().reshape(-1).astype(np.int16, copy=False).tobytes())
-                for output in resampler.resample(None):  # flush the resampler tail
-                    pcm_buf.extend(output.to_ndarray().reshape(-1).astype(np.int16, copy=False).tobytes())
+                channels = 1 if layout == "mono" else 2
+                max_values = TARGET_SAMPLE_RATE * config.MAX_DECODED_SECONDS * channels
+                descriptor, path = tempfile.mkstemp(prefix="protokol-pcm-", suffix=".pcm")
+                written = 0
+                try:
+                    # Decode straight to a temporary PCM file. The returned memmap
+                    # keeps the working set bounded instead of holding the complete
+                    # recording in a Python bytes/bytearray plus a NumPy copy.
+                    with os.fdopen(descriptor, "wb") as output_file:
+                        def append(output) -> None:
+                            nonlocal written
+                            data = output.to_ndarray().reshape(-1).astype(np.int16, copy=False).tobytes()
+                            output_file.write(data)
+                            written += len(data) // 2
+                            if written > max_values:
+                                hours = config.MAX_DECODED_SECONDS / 3600
+                                raise ValueError(
+                                    f"Cannot decode audio: recording is longer than {hours:g} hours"
+                                )
+
+                        for frame in container.decode(container.streams.audio[0]):
+                            for output in resampler.resample(frame):
+                                append(output)
+                        for output in resampler.resample(None):  # flush the resampler tail
+                            append(output)
+                    if written == 0:
+                        raise ValueError("Cannot decode audio: no samples decoded")
+                    return np.memmap(path, dtype=np.int16, mode="r")
+                finally:
+                    # POSIX keeps the mapping alive after unlink; macOS and Linux
+                    # are the supported desktop targets.
+                    Path(path).unlink(missing_ok=True)
         except FFmpegError as error:
             # main.py maps ValueError to a 400 with this message, so keep the type.
             raise ValueError(f"Cannot decode audio: {error}") from error
 
-        if not pcm_buf:
-            raise ValueError("Cannot decode audio: no samples decoded")
-        return np.frombuffer(pcm_buf, dtype=np.int16).copy()
+    @staticmethod
+    def has_signal(samples: np.ndarray, threshold: int = 50) -> bool:
+        """Peak check without allocating a full ``abs(samples)`` temporary."""
+        return len(samples) > 0 and (int(samples.max()) > threshold or int(samples.min()) < -threshold)
 
     @staticmethod
     def _write_wav(samples: np.ndarray, target: Path) -> None:

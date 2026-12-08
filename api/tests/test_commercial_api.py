@@ -142,6 +142,29 @@ def test_expired_trial_stops_transcription(client, scratch, monkeypatch):
     assert "пробный период" in response.json()["detail"].lower()
 
 
+@pytest.mark.parametrize(
+    "method,path,kwargs",
+    [
+        ("POST", "/api/transcribe", {"files": {"file": ("a.wav", b"RIFF")}}),
+        ("POST", "/api/transcribe/live", {"files": {"file": ("a.wav", b"RIFF")}}),
+        ("POST", "/api/dictate", {"files": {"file": ("a.wav", b"RIFF")}}),
+        ("POST", "/api/analyse", {"files": {"file": ("a.wav", b"RIFF")}}),
+        ("POST", "/api/summarize", {"json": {"cache_key": "x"}}),
+        ("POST", "/api/process", {"files": {"file": ("a.wav", b"RIFF")}}),
+        ("POST", "/api/ask", {"json": {"question": "test"}}),
+    ],
+)
+def test_expired_trial_stops_every_paid_route(client, scratch, monkeypatch, method, path, kwargs):
+    monkeypatch.setattr(config, "LICENSING_ENABLED", True)
+    started = (dt.date.today() - dt.timedelta(days=30)).isoformat()
+    storage.write_private(scratch / "trial.json", json.dumps({"started": started}))
+
+    response = client.request(method, path, **kwargs)
+
+    assert response.status_code == 402
+    assert "пробный период" in response.json()["detail"].lower()
+
+
 def test_installing_a_valid_licence_restores_access(client, scratch):
     payload = {"customer": "ООО Ромашка", "edition": "team", "seats": 25, "issued": "2026-10-15", "expires": None}
     text = json.dumps(payload, ensure_ascii=False, sort_keys=True)

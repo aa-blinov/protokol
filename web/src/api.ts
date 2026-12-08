@@ -1154,20 +1154,70 @@ export async function getAppUpdate(): Promise<AppUpdateInfo> {
  *  Not localStorage: the desktop shell takes a random free port on every launch
  *  and Chromium scopes localStorage to the origin including the port, so the
  *  history was empty again after each restart. */
+let historyRevision: string | null = null;
+let historySnapshot: Session[] = [];
+
+function cloneSessions(sessions: Session[]): Session[] {
+  return JSON.parse(JSON.stringify(sessions)) as Session[];
+}
+
+/** Keep the merge base aligned after the UI normalises loaded titles. */
+export function acceptHistorySnapshot(sessions: Session[]): void {
+  historySnapshot = cloneSessions(sessions);
+}
+
 export async function getSessions(): Promise<Session[]> {
   const response = await request("/api/sessions");
   if (!response.ok) await toError(response);
+  historyRevision = response.headers.get("X-History-Revision");
   const stored = (await response.json()) as unknown[];
-  return stored.map(toSession).filter((session): session is Session => session !== null);
+  const sessions = stored.map(toSession).filter((session): session is Session => session !== null);
+  historySnapshot = cloneSessions(sessions);
+  return sessions;
+}
+
+function mergeSessionHistory(base: Session[], local: Session[], latest: Session[]): Session[] {
+  const baseById = new Map(base.map((session) => [session.id, session]));
+  const localById = new Map(local.map((session) => [session.id, session]));
+  const latestIds = new Set(latest.map((session) => session.id));
+  const merged = latest
+    .filter((session) => !baseById.has(session.id) || localById.has(session.id))
+    .map((session) => {
+      const before = baseById.get(session.id);
+      const mine = localById.get(session.id);
+      if (!mine) return session;
+      if (!before || JSON.stringify(mine) !== JSON.stringify(before)) return mine;
+      return session;
+    });
+  for (const session of local) {
+    if (!baseById.has(session.id) && !latestIds.has(session.id)) merged.unshift(session);
+  }
+  return merged.slice(0, 50);
 }
 
 export async function saveSessions(sessions: Session[]): Promise<void> {
-  const response = await request("/api/sessions", {
-    method: "PUT",
-    headers: jsonHeaders,
-    body: JSON.stringify(sessions.slice(0, 50)),
-  });
-  if (!response.ok) await toError(response);
+  const base = cloneSessions(historySnapshot);
+  let submitted = sessions.slice(0, 50);
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const response = await request("/api/sessions", {
+      method: "PUT",
+      headers: {
+        ...jsonHeaders,
+        ...(historyRevision ? { "If-Match": `"${historyRevision}"` } : {}),
+      },
+      body: JSON.stringify(submitted),
+    });
+    if (response.status === 412 && attempt === 0) {
+      const latest = await getSessions();
+      submitted = mergeSessionHistory(base, sessions, latest);
+      continue;
+    }
+    if (!response.ok) await toError(response);
+    historyRevision = response.headers.get("X-History-Revision") || historyRevision;
+    historySnapshot = cloneSessions(submitted);
+    return;
+  }
+  throw new Error("История изменилась в другом окне. Обновите страницу и повторите сохранение.");
 }
 
 /** Reads one stored entry, in the current shape or in the old one.

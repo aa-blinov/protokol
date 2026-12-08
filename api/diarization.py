@@ -371,19 +371,39 @@ class Diarizer:
         self._vad_lock = Lock()
         self._emb_lock = Lock()
 
-    def _frames(self, samples: np.ndarray) -> list[tuple[int, int]]:
-        """Per-frame (sample position, local speaker) — ``-1`` for silence."""
-        waveform = samples[None, :].astype(np.float32)
+    def _waveform_windows(self, samples: np.ndarray) -> list[np.ndarray]:
+        """10 s float32 windows with the same geometry as onnx_asr's encoder.
+
+        Decoded audio is a read-only memmap. Converting the whole recording to
+        float32 here used to create another full-size allocation; only one model
+        window is materialised at a time.
+        """
         window = int(_WINDOW_SECONDS * SAMPLE_RATE)
         overlap = int(_OVERLAP_SECONDS * SAMPLE_RATE)
-        # The segmentation model windows in fixed 10 s frames, so an input
-        # shorter than one window has to be padded (with silence) or the
-        # sliding-window view is larger than the array and raises. A short clip
-        # is single-speaker in practice; padding keeps it on the normal path.
-        if waveform.shape[1] < window:
-            waveform = np.pad(waveform, ((0, 0), (0, window - waveform.shape[1])))
+        step = window - overlap
+        if len(samples) < window:
+            padded = np.zeros(window, dtype=np.float32)
+            padded[: len(samples)] = samples.astype(np.float32)
+            return [padded[None, :]]
+        batches = [
+            samples[start : start + window].astype(np.float32)[None, :]
+            for start in range(0, len(samples) - window + 1, step)
+        ]
+        remainder = len(samples) % step
+        if remainder:
+            tail = samples[-(remainder + overlap) :].astype(np.float32)
+            batches.append(np.pad(tail, (0, step - remainder))[None, :])
+        return batches
+
+    def _frames(self, samples: np.ndarray) -> list[tuple[int, int]]:
+        """Per-frame (sample position, local speaker) — ``-1`` for silence."""
+        window = int(_WINDOW_SECONDS * SAMPLE_RATE)
+        overlap = int(_OVERLAP_SECONDS * SAMPLE_RATE)
         overlap_frames = self._vad._sample2frame(overlap)
-        windows = [_marginals(batch[0]) for batch in self._vad._encode(waveform, window, overlap)]
+        windows = [
+            _marginals(next(self._vad._encode(batch, window, overlap))[0])
+            for batch in self._waveform_windows(samples)
+        ]
         frames: list[tuple[int, int]] = []
         for number, piece in enumerate(_stitch(windows, overlap_frames)):
             begin = number * (window - overlap)

@@ -11,6 +11,7 @@ model asks for with a tag: ``[PERSON_1|gen]``.
 """
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import names
@@ -98,6 +99,64 @@ class MaskResult:
     masked_text: str
     entity_map: dict[str, str]
     entities: list[MaskedEntity]
+
+
+_PLACEHOLDER_RE = re.compile(r"\[[A-Z][A-Z0-9_]*_\d+(?:\|[a-z]+)?\]", re.IGNORECASE)
+
+
+def mask_preserving_tokens(
+    text: str,
+    masker: Callable[[str], MaskResult],
+    known_map: dict[str, str] | None = None,
+) -> MaskResult:
+    """Run a masker only over prose, never over placeholders already in the text.
+
+    Re-masking is the privacy boundary for old history and edited documents. A NER
+    model can still tag the inside of ``[PERSON_1]`` as a name, which would corrupt
+    the token and its reverse map. Each prose segment is masked independently and
+    token collisions are renamed before the pieces are joined back together.
+    """
+    merged: dict[str, str] = dict(known_map or {})
+    entities: list[MaskedEntity] = []
+    pieces: list[str] = []
+    cursor = 0
+
+    def mask_segment(segment: str, base: int) -> None:
+        if not segment:
+            return
+        result = masker(segment)
+        renamed: dict[str, str] = {}
+        for token, value in result.entity_map.items():
+            if token in merged and merged[token] != value:
+                kind = token.rsplit("_", 1)[0]
+                number = 1
+                while f"{kind}_{number}" in merged:
+                    number += 1
+                fresh = f"{kind}_{number}"
+                renamed[token] = fresh
+                merged[fresh] = value
+            else:
+                merged.setdefault(token, value)
+        pieces.append(rename_tokens(result.masked_text, renamed) if renamed else result.masked_text)
+        entities.extend(
+            MaskedEntity(
+                token=renamed.get(entity.token, entity.token),
+                type=entity.type,
+                label=entity.label,
+                start=base + entity.start,
+                end=base + entity.end,
+                text=entity.text,
+                score=entity.score,
+            )
+            for entity in result.entities
+        )
+
+    for match in _PLACEHOLDER_RE.finditer(text):
+        mask_segment(text[cursor:match.start()], cursor)
+        pieces.append(match.group(0))
+        cursor = match.end()
+    mask_segment(text[cursor:], cursor)
+    return MaskResult("".join(pieces), merged, entities)
 
 
 def resolve_overlaps(spans: list[Span]) -> list[Span]:

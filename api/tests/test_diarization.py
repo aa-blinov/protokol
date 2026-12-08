@@ -26,6 +26,30 @@ from diarization import (  # noqa: E402
 )
 
 
+@pytest.mark.parametrize("seconds", [5, 10, 13.125, 20, 25])
+def test_waveform_windows_match_the_original_encoder_geometry(seconds):
+    window = 10 * 16000
+    overlap = 5 * 16000
+    step = window - overlap
+    samples = np.arange(int(seconds * 16000), dtype=np.int16)
+    waveform = samples.astype(np.float32)[None, :]
+    if len(samples) < window:
+        waveform = np.pad(waveform, ((0, 0), (0, window - len(samples))))
+    expected = [part.copy() for part in np.lib.stride_tricks.sliding_window_view(waveform, window, axis=-1)[0, ::step, :]]
+    remainder = len(samples) % step
+    if remainder:
+        expected.append(
+            np.pad(waveform[0, -(remainder + overlap) :], (0, step - remainder))
+        )
+
+    actual = Diarizer.__new__(Diarizer)._waveform_windows(samples)
+
+    assert len(actual) == len(expected)
+    for got, wanted in zip(actual, expected):
+        assert got.shape == (1, window)
+        assert np.array_equal(got[0], wanted)
+
+
 def test_merge_turns_joins_same_speaker_across_a_short_gap():
     turns = [Turn(0.0, 3.0, 0), Turn(3.2, 6.0, 0)]
     assert merge_turns(turns) == [Turn(0.0, 6.0, 0)]

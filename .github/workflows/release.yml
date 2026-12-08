@@ -1,21 +1,24 @@
 name: release
 
-# Tag-triggered release. A tag of v* produces a release with the artefacts
-# the project ships, and the changelog section for that version becomes the
-# release body.
-
 on:
   push:
-    tags: ['v*']
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  release:
-    name: Release
-    runs-on: ubuntu-latest
+  macos:
+    name: Build, verify and publish signed macOS release
+    # PyInstaller and electron-builder cannot cross-compile. The commercial path
+    # needs an Apple Silicon Mac with the Developer ID certificate installed and
+    # a notarytool keychain profile; see DESKTOP.md.
+    runs-on: [self-hosted, macOS, ARM64]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -23,22 +26,74 @@ jobs:
 
       - uses: actions/setup-python@v7
         with:
-          python-version: '3.12'
+          python-version: "3.12"
 
-      - name: Extract the version
-        id: version
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            desktop/package-lock.json
+
+      - name: Check version consistency
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "Building $VERSION"
+          python - "$VERSION" <<'PY'
+          import json
+          import pathlib
+          import sys
 
-      - name: Build
-        # Replace with the real build. The rule is that the artefact that
-        # ships is produced by the same command the README documents.
-        run: echo "Replace with the build command for this stack."
+          version = sys.argv[1]
+          root = pathlib.Path(".")
+          packages = [
+              json.loads((root / "web/package.json").read_text())["version"],
+              json.loads((root / "desktop/package.json").read_text())["version"],
+          ]
+          if any(item != version for item in packages):
+              raise SystemExit(f"tag {version} does not match package versions {packages}")
+          PY
 
-      - name: Publish
+      - name: Install locked JavaScript dependencies
+        run: |
+          npm ci --prefix web
+          npm ci --prefix desktop
+
+      - name: Require signing credentials
+        env:
+          PROTOKOL_SIGN_IDENTITY: ${{ secrets.PROTOKOL_SIGN_IDENTITY }}
+          PROTOKOL_NOTARY_PROFILE: ${{ secrets.PROTOKOL_NOTARY_PROFILE }}
+        run: |
+          test -n "$PROTOKOL_SIGN_IDENTITY" || {
+            echo "PROTOKOL_SIGN_IDENTITY is required for a commercial release" >&2
+            exit 1
+          }
+          test -n "$PROTOKOL_NOTARY_PROFILE" || {
+            echo "PROTOKOL_NOTARY_PROFILE is required for a commercial release" >&2
+            exit 1
+          }
+
+      - name: Build signed and notarised app
+        env:
+          PROTOKOL_SIGN_IDENTITY: ${{ secrets.PROTOKOL_SIGN_IDENTITY }}
+          PROTOKOL_NOTARY_PROFILE: ${{ secrets.PROTOKOL_NOTARY_PROFILE }}
+        run: ./desktop/build.sh --mac
+
+      - name: Download models for bundle verification
+        run: ./download_models.sh
+
+      - name: Verify bundle, models and real inference
+        env:
+          MODELS_DIR: ${{ github.workspace }}/models
+        run: ./desktop/verify.sh
+
+      - name: Publish release
         uses: softprops/action-gh-release@v3
         with:
-          generate_release_notes: true
+          generate_release_notes: false
           body_path: CHANGELOG.md
+          fail_on_unmatched_files: true
+          files: |
+            desktop/release/*.dmg
+            desktop/release/*.zip
+            desktop/release/latest-mac.yml

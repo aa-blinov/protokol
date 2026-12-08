@@ -9,6 +9,7 @@
   "license": "MIT",
   "scripts": {
     "start": "electron .",
+    "test": "node --test origin.test.js updater.test.js",
     "build:mac": "electron-builder --mac",
     "build:mac:arm64": "electron-builder --mac dmg zip --arm64"
   },
@@ -29,9 +30,20 @@
       "main.js",
       "preload.js",
       "origin.js",
+      "updater.js",
       "icon.png",
       "PrivacyInfo.xcprivacy"
     ],
+    "publish": {
+      "provider": "github",
+      "owner": "aa-blinov",
+      "repo": "protokol"
+    },
+    "extraMetadata": {
+      "protokol": {
+        "autoUpdate": false
+      }
+    },
     "extraResources": [
       {
         "from": "../api/dist/protokol-api",
@@ -120,5 +132,8 @@
       "maintainer": "protokol",
       "executableName": "protokol"
     }
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }
