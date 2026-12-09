@@ -130,7 +130,7 @@ jobs:
         working-directory: api
         run: |
           python -m pip install -r requirements.txt
-          python -c "import model_store, threading; list(model_store.download([m.id for m in model_store.MODELS], threading.Event()))"
+          python -c "import model_store, threading; list(model_store.download(['stt', 'pii', 'diarization'], threading.Event()))"
 
       - name: Verify Windows bundle and inference
         run: ./desktop/verify.ps1
