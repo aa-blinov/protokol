@@ -8,6 +8,7 @@ import pytest
 
 import ed25519
 import licensing
+from assertions import assert_private
 from licensing import LicenceError
 
 TEST_SEED = bytes(range(32))
@@ -44,7 +45,9 @@ def test_trial_lasts_fourteen_days(home):
 def test_trial_marker_is_private_and_written_once(home):
     licensing.status(TODAY)
     marker = home / "trial.json"
-    assert stat.S_IMODE(marker.stat().st_mode) == 0o600
+    from assertions import assert_private
+
+    assert_private(marker)
     before = marker.read_text(encoding="utf-8")
     licensing.status(TODAY + 3 * DAY)
     assert marker.read_text(encoding="utf-8") == before
@@ -62,7 +65,7 @@ def test_valid_licence_activates_and_is_stored_privately(home):
     assert result["state"] == "licensed"
     assert result["customer"] == "ООО Ромашка" and result["seats"] == 25
     stored = home / "license.json"
-    assert stat.S_IMODE(stored.stat().st_mode) == 0o600
+    assert_private(stored)
     assert licensing.status(TODAY + 30 * DAY)["state"] == "licensed"
 
 

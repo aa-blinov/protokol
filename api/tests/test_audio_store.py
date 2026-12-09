@@ -47,7 +47,9 @@ def test_save_and_serve_audio(tmp_path: Path, monkeypatch) -> None:
     saved = tmp_path / "audio" / f"{key}.wav"
     assert saved.is_file()
     assert saved.read_bytes() == payload
-    assert (os.stat(saved).st_mode & 0o777) == 0o600
+    from assertions import assert_private
+
+    assert_private(saved)
 
     client = TestClient(main.app)
     resp = client.get(f"/api/audio/{key}")

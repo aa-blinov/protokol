@@ -117,7 +117,9 @@ class TestFile:
 
     def test_the_file_is_private(self, log_dir):
         diagnostics.error("секрет")
-        assert oct(diagnostics.log_path().stat().st_mode)[-3:] == "600"
+        from assertions import assert_private
+
+        assert_private(diagnostics.log_path())
 
     def test_a_credential_never_reaches_the_file(self, log_dir):
         diagnostics.error("не удалось войти: Authorization: Bearer sk-or-v1-abcdef1234567890")

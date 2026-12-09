@@ -1,8 +1,8 @@
 """Owner-only files and the FileVault answer."""
 
 import os
-import stat
 
+from assertions import assert_private
 import storage
 
 
@@ -10,7 +10,7 @@ def test_write_private_sets_owner_only_mode(tmp_path):
     target = tmp_path / "sessions.json"
     storage.write_private(target, "[]")
     assert target.read_text(encoding="utf-8") == "[]"
-    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+    assert_private(target)
 
 
 def test_write_private_fixes_a_leftover_temporary_file(tmp_path):
@@ -20,7 +20,7 @@ def test_write_private_fixes_a_leftover_temporary_file(tmp_path):
     os.chmod(leftover, 0o644)
     storage.write_private(target, "new")
     assert target.read_text(encoding="utf-8") == "new"
-    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+    assert_private(target)
 
 
 def test_parse_filevault_answers():

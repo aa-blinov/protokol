@@ -27,7 +27,9 @@ def test_keychain_fallback_round_trip_and_private_file(monkeypatch, tmp_path):
     monkeypatch.setattr(keychain, "_on_macos", lambda: False, raising=False)
     keychain.set("provider", "secret")
     assert keychain.get("provider") == "secret"
-    assert (tmp_path / "secrets.json").stat().st_mode & 0o777 == 0o600
+    from assertions import assert_private
+
+    assert_private(tmp_path / "secrets.json")
 
 
 def test_key_state_requires_verification(monkeypatch, tmp_path):

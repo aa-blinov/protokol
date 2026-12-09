@@ -23,4 +23,6 @@ def test_folders_roundtrip_and_dedupe(tmp_path: Path, monkeypatch) -> None:
     assert client.get("/api/folders").json() == ["Работа", "Личное"]
     stored = tmp_path / "folders.json"
     assert stored.is_file()
-    assert (os.stat(stored).st_mode & 0o777) == 0o600
+    from assertions import assert_private
+
+    assert_private(stored)

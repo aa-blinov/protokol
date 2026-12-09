@@ -46,8 +46,9 @@ def test_an_own_focus_is_written_private(client, tmp_path):
     client.post("/api/presets", json={"label": "Цены", "body": "Что сказал заказчик о ценах."})
     path = tmp_path / "presets.json"
     assert path.is_file()
-    mode = stat.S_IMODE(path.stat().st_mode)
-    assert mode == 0o600, oct(mode)
+    from assertions import assert_private
+
+    assert_private(path)
     assert json.loads(path.read_text(encoding="utf-8"))["items"][0]["label"] == "Цены"
 
 

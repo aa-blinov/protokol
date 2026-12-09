@@ -30,7 +30,9 @@ def test_audit_keeps_scalars_and_drops_strings(tmp_path, monkeypatch):
     assert "api_key" not in item
     assert "Иван Петров" not in json.dumps(item, ensure_ascii=False)
     assert "sk-secret" not in json.dumps(item)
-    assert os.stat(audit.path()).st_mode & 0o777 == 0o600
+    from assertions import assert_private
+
+    assert_private(audit.path())
 
 
 def test_audit_reads_newest_first_and_is_available_from_the_api(tmp_path, monkeypatch):

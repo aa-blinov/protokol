@@ -18,6 +18,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from assertions import assert_private
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import main as api  # noqa: E402
@@ -117,7 +119,7 @@ class TestUpload:
         assert added["seconds"] == pytest.approx(0.2, abs=0.01)
         kept = tmp_path / "sounds" / "Мой сигнал.wav"
         assert kept.is_file()
-        assert oct(kept.stat().st_mode)[-3:] == "600"
+        assert_private(kept)
 
     def test_a_cue_set_to_it_makes_the_pair_custom(self, client):
         added = client.post(

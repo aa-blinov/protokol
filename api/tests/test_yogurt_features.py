@@ -217,6 +217,8 @@ def test_mcp_config_uses_current_executable_and_no_system_python():
 
 def test_mcp_install_for_all_agents(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setenv("APPDATA", str(tmp_path / "Roaming"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / ".config"))
     opencode_dir = tmp_path / ".config" / "opencode"
     opencode_dir.mkdir(parents=True)
     (opencode_dir / "opencode.jsonc").write_text('{\n  // comment\n  "theme": "dark",\n}\n', encoding="utf-8")

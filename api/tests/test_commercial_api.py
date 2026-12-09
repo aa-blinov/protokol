@@ -54,7 +54,9 @@ def _ago(days):
 def test_history_file_is_written_owner_only(client, scratch):
     response = client.put("/api/sessions", json=[])
     assert response.status_code == 200
-    assert stat.S_IMODE((scratch / "sessions.json").stat().st_mode) == 0o600
+    from assertions import assert_private
+
+    assert_private(scratch / "sessions.json")
 
 
 def test_removing_a_recording_removes_its_cache_entry(client, scratch):
