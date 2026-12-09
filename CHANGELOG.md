@@ -11,6 +11,23 @@ All notable changes to protokol. Versions are ordered newest first.
   works on the code next.
 -->
 
+## [1.3.3] - 2026-12-09
+
+### Changed
+
+- The product is named **Protokol** in the app, window, menu, tray, installer, reports,
+  documentation and release metadata.
+- The interface is English by default. Russian remains an explicit optional choice in
+  Settings; the old `system` language value falls back to English.
+- Windows 10/11 x64 is now a supported desktop target: `build.ps1` creates an NSIS
+  installer and `verify.ps1` checks the bundled sidecar, models, masking and OpenAPI.
+- The Python sidecar uses Windows file locks and Windows working-set diagnostics;
+  decoded PCM files are cleaned up safely on every platform.
+- Windows dictation uses `Ctrl+Shift+Space` as the default toggle shortcut and pastes
+  through PowerShell. Hold-to-talk and macOS output muting remain macOS-only.
+- Update checks select the asset for the running platform, and CI tests and builds the
+  Windows app on a Windows runner.
+
 ## [1.3.2] - 2026-12-09
 
 ### Security and privacy
@@ -257,7 +274,7 @@ All notable changes to protokol. Versions are ordered newest first.
 - **The release files are named in Latin.** GitHub drops the Cyrillic part of an
   uploaded asset name, so the 1.0.0 download arrived as `-1.0.0-arm64.dmg` and the
   release page read like a broken upload. `build.artifactName` now names every build
-  `protokol-<version>-<arch>.<ext>`. The application is still «Протокол».
+  `protokol-<version>-<arch>.<ext>`. The application is still «Protokol».
 
 ### Changed
 

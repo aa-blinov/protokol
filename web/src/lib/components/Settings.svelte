@@ -114,7 +114,7 @@
     },
     {
       id: "settings-models",
-      label: t('Модели на этом Mac'),
+      label: t('Модели на этом компьютере'),
       keywords: "модели models скачать download gguf локальная local ollama llama",
     },
     {
@@ -216,12 +216,11 @@
     { value: "dark" as const, label: t('Тёмная') },
   ];
 
-  // A language is named in its own words: a window that says "Russian" in English
-  // to a Russian reader has not been looked at. `system` is the machine's choice.
+  // A language is named in its own words. English is the product default;
+  // Russian remains available for people who prefer it.
   const LANGUAGE_OPTIONS = [
-    { value: "system" as const, label: t('Системный') },
-    { value: "ru" as const, label: "Русский" },
     { value: "en" as const, label: "English" },
+    { value: "ru" as const, label: "Русский" },
   ];
 
   const SCALE_OPTIONS = [
@@ -263,7 +262,7 @@
   let textScale = initialState?.text_scale ?? 1;
   // The language is not part of this form: a window that changed its words has to be
   // built again, so the choice is saved on the spot and the window reloads.
-  let uiLanguage = initialState?.ui_language ?? "system";
+  let uiLanguage = initialState?.ui_language ?? "en";
   let languageError = "";
 
   // Recognition. The one switch in this dialog whose cost is not money: with
@@ -1332,7 +1331,7 @@
               name="stt-engine"
               orientation="horizontal"
               options={[
-                { value: "local", label: t('На этом Mac') },
+                { value: "local", label: t('На этом компьютере') },
                 { value: "remote", label: t('Удалённый сервис') },
               ]}
               value={sttEngine}
@@ -1432,11 +1431,11 @@
 
           {#if sttEngine === "remote"}
             <p class="text-xs text-ink-soft">
-              {t('Живые субтитры во время записи остаются на этом Mac даже при удалённом распознавании: они уходят кусками по паре секунд, и поток из комнаты наружу — не то же самое, что один файл.')}
+              {t('Живые субтитры во время записи остаются на этом компьютере даже при удалённом распознавании: они уходят кусками по паре секунд, и поток из комнаты наружу — не то же самое, что один файл.')}
             </p>
           {/if}
           <p class="text-xs text-ink-faint">
-            {t('Локальные модели распознавания — в разделе «Модели на этом Mac».')}
+            {t('Локальные модели распознавания — в разделе «Модели на этом компьютере».')}
           </p>
         </div>
       </Section>
@@ -1602,7 +1601,7 @@
               {/each}
             </div>
             <p class="mt-1 text-xs text-ink-faint">
-              {t('Системный берёт язык macOS. Окно перезагрузится: язык выбирается до первого кадра.')}
+              {t('Окно перезагрузится: язык выбирается до первого кадра.')}
             </p>
             {#if languageError}
               <p class="mt-1 text-xs text-danger">{languageError}</p>
@@ -1621,12 +1620,12 @@
               {/each}
             </div>
             <p class="mt-1 text-xs text-ink-faint">
-              {t('Системная следует оформлению macOS. Выбор применяется сразу.')}
+              {t('Системная следует оформлению системы. Выбор применяется сразу.')}
             </p>
           </div>
           <div>
             <Checkbox id="start-login-cb" bind:checked={startAtLogin} disabled={locked}>
-              <span class="text-sm text-ink">{t('Запускать Протокол при входе в систему')}</span>
+              <span class="text-sm text-ink">{t('Запускать Protokol при входе в систему')}</span>
             </Checkbox>
             <p class="mt-1 pl-6 text-xs text-ink-faint">
               {t('Чтобы быстрая диктовка по горячей клавише всегда работала в фоне.')}
@@ -1729,7 +1728,7 @@
       </Section>
 
       <Section spacing="sm" id="settings-models">
-        <h3 class="mb-4 text-[15px] font-semibold text-ink">{t('Модели на этом Mac')}</h3>
+        <h3 class="mb-4 text-[15px] font-semibold text-ink">{t('Модели на этом компьютере')}</h3>
         <LocalModels onChanged={onModelsChanged} />
       </Section>
 
@@ -1893,14 +1892,14 @@
     open={confirmRemoteOpen}
     title={t('Отправлять запись в удалённый сервис?')}
     confirmLabel={t('Да, распознавать удалённо')}
-    cancelLabel={t('Оставить на этом Mac')}
+    cancelLabel={t('Оставить на этом компьютере')}
     onConfirm={confirmRemote}
     onCancel={declineRemote}
   >
     <p>
       {t('Аудио каждой новой встречи уйдёт в сервис распознавания целиком — с голосами, именами и номерами. Обезличивание работает уже по тексту, который вернёт сервис.')}
     </p>
-    <p>{t('Живые субтитры во время записи останутся на этом Mac. Вернуть локальное распознавание можно в любой момент.')}</p>
+    <p>{t('Живые субтитры во время записи останутся на этом компьютере. Вернуть локальное распознавание можно в любой момент.')}</p>
   </ConfirmDialog>
 
   <ConfirmDialog

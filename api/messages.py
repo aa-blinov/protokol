@@ -4,12 +4,9 @@ The Russian text in the code is the key, exactly as in the interface
 (`web/src/lib/i18n`): a missing translation falls back to the Russian, so a
 message written tomorrow appears as it is rather than as a broken template.
 
-`system` is the window's answer to give, not ours. It knows `navigator.language`;
-the sidecar would be guessing from the machine's locale, which is not the same
-thing -- the browser checks and a person with an English macOS but a Russian
-interface would each get the wrong half. So the window names its language in a
-header on every request, and the settings value is only the fallback for a client
-that does not send one.
+The window names its language in a header on every request. English is the
+default for a client that does not send one; Russian remains an explicit optional
+choice. The sidecar never guesses from the machine's locale.
 """
 
 from __future__ import annotations
@@ -31,7 +28,7 @@ FIELDS = ("detail", "hint", "message", "stage")
 _CYRILLIC = re.compile(r"[А-Яа-яЁё]")
 _PLACEHOLDER = re.compile(r"\{(\w+)\}")
 
-_language: ContextVar[str] = ContextVar("ui_language", default="ru")
+_language: ContextVar[str] = ContextVar("ui_language", default="en")
 
 
 def _templates() -> list[tuple[re.Pattern[str], str]]:
@@ -55,12 +52,12 @@ _TEMPLATES = _templates()
 
 
 def resolve(header_value: str | None, setting: str | None) -> str:
-    """`en` or `ru` from the header first, then the stored choice, then Russian."""
+    """`en` or `ru` from the header first, then the stored choice, then English."""
     for raw in (header_value, setting):
         code = (raw or "").strip().lower()[:2]
         if code in LANGUAGES:
             return code
-    return "ru"
+    return "en"
 
 
 def set_language(header_value: str | None, setting: str | None) -> str:

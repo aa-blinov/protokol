@@ -101,7 +101,7 @@ diagnostics.install()
 # nudged back, do it: the person is working in other windows while it runs.
 if os.getenv("PROTOKOL_NICE", "0").strip().lower() in ("1", "true", "yes", "on"):
     diagnostics.lower_priority(5)
-app = FastAPI(title="STT → PII → LLM", version=os.getenv("PROTOKOL_VERSION", "1.3.2"))
+app = FastAPI(title="STT → PII → LLM", version=os.getenv("PROTOKOL_VERSION", "1.3.3"))
 
 # No CORS middleware on purpose. The interface is served by this same process in
 # the bundle, and the dev server proxies `/api` (web/vite.config.ts), so a
@@ -1125,9 +1125,19 @@ def _parse_semver(tag: str) -> tuple[int, ...]:
     return tuple(nums)
 
 
+def _preferred_update_asset(assets: list[dict], platform: str | None = None) -> str | None:
+    platform = platform or sys.platform
+    suffixes = (".exe",) if platform == "win32" else (".dmg", ".zip") if platform == "darwin" else (".AppImage", ".deb")
+    for suffix in suffixes:
+        for asset in assets:
+            if isinstance(asset, dict) and str(asset.get("name", "")).endswith(suffix):
+                return str(asset.get("browser_download_url") or "") or None
+    return None
+
+
 @app.get("/api/app/update")
 def check_app_update() -> dict:
-    """Check GitHub Releases for a newer version of Протокол."""
+    """Check GitHub Releases for a newer version of Protokol."""
     current = app_version()
     try:
         resp = httpx.get(
@@ -1141,17 +1151,13 @@ def check_app_update() -> dict:
         latest_tag = str(data.get("tag_name") or "").strip()
         latest = latest_tag.lstrip("v")
         assets = data.get("assets") or []
-        dmg = next(
-            (a.get("browser_download_url") for a in assets if isinstance(a, dict) and str(a.get("name", "")).endswith(".dmg")),
-            None,
-        )
         available = bool(latest) and _parse_semver(latest) > _parse_semver(current)
         return {
             "current_version": current,
             "latest_version": latest,
             "update_available": available,
             "release_url": data.get("html_url") or "",
-            "download_url": dmg or data.get("html_url") or "",
+            "download_url": _preferred_update_asset(assets) or data.get("html_url") or "",
         }
     except Exception:
         return {"current_version": current, "update_available": False}
@@ -1225,18 +1231,24 @@ def _mcp_server_entry() -> dict[str, object]:
 
 def _mcp_target_paths() -> dict[str, Path]:
     home = Path.home()
+    if sys.platform == "darwin":
+        app_support = home / "Library" / "Application Support"
+    elif sys.platform == "win32":
+        app_support = Path(os.getenv("APPDATA") or (home / "AppData" / "Roaming"))
+    else:
+        app_support = Path(os.getenv("XDG_CONFIG_HOME") or (home / ".config"))
     opencode_dir = home / ".config" / "opencode"
     opencode_jsonc = opencode_dir / "opencode.jsonc"
     return {
         "claude-code": home / ".claude.json",
-        "claude-desktop": home / "Library" / "Application Support" / "Claude" / "claude_desktop_config.json",
+        "claude-desktop": app_support / "Claude" / "claude_desktop_config.json",
         "cursor": home / ".cursor" / "mcp.json",
         "codex": home / ".codex" / "config.toml",
         "opencode": opencode_jsonc if opencode_jsonc.is_file() else opencode_dir / "opencode.json",
         "agy": home / ".gemini" / "config" / "mcp_config.json",
         "windsurf": home / ".codeium" / "windsurf" / "mcp_config.json",
         "gemini-cli": home / ".gemini" / "settings.json",
-        "vscode": home / "Library" / "Application Support" / "Code" / "User" / "mcp.json",
+        "vscode": app_support / "Code" / "User" / "mcp.json",
     }
 
 
@@ -1921,6 +1933,7 @@ def privacy_policy() -> PlainTextResponse:
 @app.get("/api/health")
 def health() -> dict:
     _purge_orphan_audio()
+    Stt.cleanup_temp_files()
     return {
         "stt": (config.GIGAAM_DIR / "config.json").is_file(),
         "ner": (config.PII_NER_DIR / "model.optimized.fp16.onnx").is_file(),
@@ -1961,7 +1974,7 @@ def install_license(request: schemas.LicenceActivate) -> dict:
 #: sets `PROTOKOL_VERSION` in the bundle and the file beside it is read in a checkout, so
 #: this is the last resort -- and a test keeps it equal to the packages, because a version
 #: that lags behind makes the update banner lie about what is installed.
-APP_VERSION_FALLBACK = "1.3.2"
+APP_VERSION_FALLBACK = "1.3.3"
 
 
 def app_version() -> str:

@@ -4,9 +4,9 @@
  * rendered as it is, so a screen nobody has translated yet shows Russian instead of a
  * blank or an identifier like `settings.title`, and adding a language is adding a map.
  *
- * The language is chosen once, before the first render (`bootLocale`), and a change in the
- * settings reloads the window: a reactive lookup in every expression would buy a
- * re-render that happens perhaps twice in the life of an install.
+ * English is the default. The language is chosen once, before the first render
+ * (`bootLocale`), and a change in Settings reloads the window: a reactive lookup in
+ * every expression would buy a re-render that happens perhaps twice in the life of an install.
  *
  * The resolved language also goes to the API as `X-UI-Language` (`lib/ui-language.ts`),
  * because the sidecar writes the error text and the problem hints itself.
@@ -20,20 +20,13 @@ import { EN } from "./en";
 export type Locale = "ru" | "en";
 
 /** Which language the interface is speaking right now. */
-export const locale = writable<Locale>("ru");
+export const locale = writable<Locale>("en");
 
 const DICTIONARIES: Record<Locale, Record<string, string>> = { ru: {}, en: EN };
 
-/** The machine's language, when the settings say `system`. */
-export function systemLocale(language?: string): Locale {
-  const raw = language ?? (typeof navigator === "undefined" ? "ru" : navigator.language);
-  return String(raw || "").toLowerCase().startsWith("ru") ? "ru" : "en";
-}
-
-/** `system`, `ru` or `en` from the settings file, resolved against the machine. */
+/** `ru` when explicitly selected, English otherwise. */
 export function resolveLocale(setting: string | undefined | null): Locale {
-  if (setting === "ru" || setting === "en") return setting;
-  return systemLocale();
+  return setting === "ru" ? "ru" : "en";
 }
 
 function interpolate(text: string, vars?: Record<string, string | number>): string {

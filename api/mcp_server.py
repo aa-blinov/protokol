@@ -472,7 +472,7 @@ def handle_jsonrpc(
             "result": {
                 "protocolVersion": version,
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "protokol", "version": "1.3.2"},
+                "serverInfo": {"name": "protokol", "version": "1.3.3"},
             },
         }
 
@@ -504,13 +504,22 @@ def handle_jsonrpc(
     return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Method not found: {method}"}}
 
 
+def _desktop_support_dir() -> Path:
+    """Electron's userData parent on each desktop platform."""
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support"
+    if sys.platform == "win32":
+        return Path(os.getenv("APPDATA") or (Path.home() / "AppData" / "Roaming"))
+    return Path(os.getenv("XDG_CONFIG_HOME") or (Path.home() / ".config"))
+
+
 def _ensure_frozen_env_file() -> None:
     """When invoked standalone (e.g. ``protokol-api --mcp``), point to Electron's userData/.env."""
     if os.getenv("PROTOKOL_ENV_FILE") or os.getenv("STTSHKA_ENV_FILE"):
         return
     if not getattr(sys, "frozen", False):
         return
-    support = Path.home() / "Library" / "Application Support"
+    support = _desktop_support_dir()
     for folder_name in ("protokol-desktop", "sttshka-desktop", "Протокол"):
         candidate_dir = support / folder_name
         if (candidate_dir / "sessions.json").is_file() or (candidate_dir / ".env").is_file():

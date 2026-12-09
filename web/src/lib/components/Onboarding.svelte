@@ -3,6 +3,7 @@
   import { Button, Card } from "@monos/ui";
   import { ArrowRight, Command, FileAudio, Mic, Sparkles } from "@lucide/svelte";
   import PermissionsStatus from "./PermissionsStatus.svelte";
+  import { isMacPlatform } from "../platform";
 
   export let onFinish: () => void = () => {};
   /** «Только файлы»: leaves the welcome screen for the file picker, with no permission
@@ -12,11 +13,14 @@
   export let onOpenDictation: () => void = () => {};
 
   let step = 0;
+  const isMac = isMacPlatform();
 
   /* A sentence that an inline element cuts in two stays one key: `{key}`, `{keys}` and the
      section names mark where the element sits, and the translated text is split at those
      marks, so the element keeps its place in either language. */
-  const hold = t('Зажмите {key} в любом приложении, продиктуйте текст и отпустите — он сразу вставится к курсору.').split('{key}');
+  const hold = (isMac
+    ? t('Зажмите {key} в любом приложении, продиктуйте текст и отпустите — он сразу вставится к курсору.')
+    : t('Нажмите {key} в любом приложении, продиктуйте текст и нажмите ещё раз — он вставится к курсору.')).split('{key}');
   const later = t('Позже вы можете настроить горячую клавишу в разделе {dict}, а ключ LLM, календарь и MCP для Claude/Codex/Cursor — в {settings} и {help}.').split(/\{\w+\}/);
 </script>
 
@@ -34,7 +38,7 @@
       {#if step === 0}
         {t('Два режима работы на одном устройстве')}
       {:else if step === 1}
-        {t('Разрешения macOS — когда понадобятся')}
+        {isMac ? t('Разрешения macOS — когда понадобятся') : t('Разрешения — когда понадобятся')}
       {:else}
         {t('Где обрабатываются данные')}
       {/if}
@@ -50,7 +54,7 @@
             <span>{t('Встречи и созвоны')}</span>
           </div>
           <p class="text-sm leading-relaxed text-ink-soft">
-            {t('Перетащите аудиофайл или запишите звонок без бота (микрофон + звук собеседников). Протокол разделит спикеров и скроет личные данные перед отправкой в модель.')}
+            {t('Перетащите аудиофайл или запишите звонок без бота (микрофон + звук собеседников). Protokol разделит спикеров и скроет личные данные перед отправкой в модель.')}
           </p>
         </div>
         <div class="space-y-2 rounded-md border border-line bg-canvas p-4">
@@ -60,7 +64,11 @@
           </div>
           <p class="text-sm leading-relaxed text-ink-soft">
             {hold[0]}<kbd class="mx-0.5 inline-flex items-center gap-1 rounded border border-line bg-surface px-1.5 py-0.5 text-[11px] text-ink">
-              {t('Правый')} <Command class="h-3 w-3" aria-hidden="true" />
+              {#if isMac}
+                {t('Правый')} <Command class="h-3 w-3" aria-hidden="true" />
+              {:else}
+                Ctrl + Shift + Space
+              {/if}
             </kbd>{hold[1]}
           </p>
         </div>
@@ -70,7 +78,9 @@
       </p>
     {:else if step === 1}
       <p class="text-sm leading-relaxed text-ink-soft">
-        {t('Ничего из этого не нужно для расшифровки файлов. Протокол спросит доступ сам, когда он понадобится: микрофон — при первой записи, запись экрана и системного звука — перед записью звука компьютера, Универсальный доступ — при первой диктовке.')}
+        {isMac
+          ? t('Ничего из этого не нужно для расшифровки файлов. Protokol спросит доступ сам, когда он понадобится: микрофон — при первой записи, запись экрана и системного звука — перед записью звука компьютера, Универсальный доступ — при первой диктовке.')
+          : t('Для расшифровки файлов разрешения не нужны. Protokol спросит доступ к микрофону при первой записи и к системному звуку перед записью звука компьютера.')}
       </p>
       {#if typeof window !== "undefined" && window.protokolDesktop?.getPermissionsStatus}
         <PermissionsStatus embedded />

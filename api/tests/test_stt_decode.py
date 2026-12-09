@@ -57,6 +57,21 @@ def test_decode_returns_disk_backed_readonly_memmap():
     assert not samples.flags.writeable
 
 
+def test_windows_decode_keeps_pcm_until_the_mapping_is_released(tmp_path, monkeypatch):
+    import stt
+
+    monkeypatch.setattr(stt, "_IS_WINDOWS", True)
+    monkeypatch.setattr(stt.tempfile, "gettempdir", lambda: str(tmp_path))
+    samples = Stt._decode(make_wav_bytes(seconds=0.25))
+    path = Path(samples._protokol_pcm_path)
+    assert path.exists()
+
+    samples._mmap.close()
+    del samples
+    Stt.cleanup_temp_files(max_age_seconds=-1)
+    assert not path.exists()
+
+
 def test_resamples_a_stereo_44k1_input_to_target_rate():
     # The real user files are rarely 16 kHz mono; this is the path that would
     # silently produce a wrong duration if the resampler were misconfigured.

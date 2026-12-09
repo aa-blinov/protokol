@@ -1,4 +1,4 @@
-"""Files the app keeps on the user's Mac, and the one disk-level fact it can check.
+"""Files the app keeps on the user's computer, and the disk fact it can check.
 
 The settings file holds the provider key, the history holds transcripts and the
 names they contain, and the analysis cache holds transcripts too. All of them are
@@ -12,14 +12,20 @@ from __future__ import annotations
 
 import os
 import subprocess
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from threading import Lock
 
 try:
     import fcntl
-except ImportError:  # pragma: no cover - Windows is not a desktop target
+except ImportError:  # Windows has no fcntl; msvcrt below provides the same exclusion.
     fcntl = None
+
+try:
+    import msvcrt
+except ImportError:  # POSIX keeps using flock.
+    msvcrt = None
 
 _UNCHECKED = object()
 _filevault_state: object = _UNCHECKED
@@ -35,17 +41,38 @@ def file_lock(path: Path):
     with _registry_lock:
         thread_lock = _thread_locks.setdefault(key, Lock())
     lock_path = path.with_name(path.name + ".lock")
-    descriptor = os.open(lock_path, os.O_WRONLY | os.O_CREAT, 0o600)
+    descriptor = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600)
     with thread_lock:
         try:
-            with os.fdopen(descriptor, "a+") as handle:
+            with os.fdopen(descriptor, "a+b") as handle:
                 if fcntl is not None:
                     fcntl.flock(handle, fcntl.LOCK_EX)
+                elif msvcrt is not None:
+                    # msvcrt locks a byte range, not the file object. Keep one byte
+                    # present and wait for it instead of msvcrt's ten-second timeout.
+                    handle.seek(0, os.SEEK_END)
+                    if handle.tell() == 0:
+                        handle.write(b"\0")
+                        handle.flush()
+                    handle.seek(0)
+                    while True:
+                        try:
+                            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                            break
+                        except OSError as error:
+                            if getattr(error, "winerror", None) not in (11, 13, 33):
+                                raise
+                            time.sleep(0.05)
+                else:  # pragma: no cover - every supported desktop has one backend
+                    raise RuntimeError("No interprocess file-lock backend is available")
                 try:
                     yield
                 finally:
                     if fcntl is not None:
                         fcntl.flock(handle, fcntl.LOCK_UN)
+                    elif msvcrt is not None:
+                        handle.seek(0)
+                        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
         except Exception:
             # os.fdopen owns the descriptor after entry; if it failed before that,
             # close the raw descriptor so a malformed path cannot leak it.

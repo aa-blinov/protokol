@@ -16,6 +16,7 @@
   // `undefined` while the shell does not report it (older builds): the row is not shown
   // rather than shown as missing.
   let screenStatus: string | undefined = undefined;
+  let platform = "";
   let checking = false;
 
   async function refresh() {
@@ -23,6 +24,7 @@
     checking = true;
     try {
       const res = await window.protokolDesktop.getPermissionsStatus();
+      platform = res.platform || "";
       micStatus = res.microphone;
       axGranted = res.accessibility;
       screenStatus = res.screen;
@@ -43,7 +45,8 @@
   $: screenKnown = typeof screenStatus === "string";
   $: screenOk = !screenKnown || screenStatus === "granted";
   $: allOk = micOk && axOk && screenOk;
-  $: available = typeof window !== "undefined" && Boolean(window.protokolDesktop?.getPermissionsStatus);
+  $: isMac = platform ? platform === "darwin" : typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent);
+  $: available = typeof window !== "undefined" && Boolean(window.protokolDesktop?.getPermissionsStatus) && isMac;
   $: onStatusChange?.(available ? allOk : null);
 
   /* One key for the hint: `{cmd}` marks where each ⌘ glyph sits, so both stay in place in

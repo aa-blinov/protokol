@@ -69,6 +69,11 @@ contextBridge.exposeInMainWorld("protokolDesktop", {
     ipcRenderer.on("dictation-hotkey-conflict", handler);
     return () => ipcRenderer.removeListener("dictation-hotkey-conflict", handler);
   },
+  onDictationModeFallback: (callback) => {
+    const handler = (_event, payload) => callback(payload);
+    ipcRenderer.on("dictation-mode-fallback", handler);
+    return () => ipcRenderer.removeListener("dictation-mode-fallback", handler);
+  },
   onCallEnded: (callback) => {
     const handler = (_event, appName) => callback(appName);
     ipcRenderer.on("call-ended", handler);

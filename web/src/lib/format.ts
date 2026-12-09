@@ -2,7 +2,7 @@ import type { AnalysisResult, EstimateResult, Session } from "../api";
 import { get } from "svelte/store";
 import { locale, t, tn } from "./i18n";
 
-export const PRODUCT_NAME = "Протокол";
+export const PRODUCT_NAME = "Protokol";
 export const THEME_KEY = "protokol.theme";
 
 export function cleanSessionTitle(name: string): string {

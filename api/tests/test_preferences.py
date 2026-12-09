@@ -24,6 +24,16 @@ def client(tmp_path, monkeypatch):
     return TestClient(api.app)
 
 
+def test_interface_defaults_to_english(client):
+    assert client.get("/api/settings").json()["ui_language"] == "en"
+
+
+def test_russian_remains_an_explicit_choice(client):
+    saved = client.post("/api/settings", json={"ui_language": "ru"}).json()
+    assert saved["settings"]["ui_language"] == "ru"
+    assert client.get("/api/settings").json()["ui_language"] == "ru"
+
+
 def test_text_scale_round_trips(client):
     assert client.get("/api/settings").json()["text_scale"] == 1.0
     saved = client.post("/api/settings", json={"text_scale": 1.3}).json()
@@ -60,7 +70,11 @@ def test_dictation_limit_survives_an_empty_update(client):
 
 
 def test_local_address_is_recognised(client):
-    body = client.get("/api/llm/privacy", params={"url": "http://127.0.0.1:11434/v1"}).json()
+    body = client.get(
+        "/api/llm/privacy",
+        params={"url": "http://127.0.0.1:11434/v1"},
+        headers={"X-UI-Language": "ru"},
+    ).json()
     assert body["local"] is True and body["valid"] is True
     assert "не уходит" in body["message"]
 

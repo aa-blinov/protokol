@@ -18,7 +18,7 @@ const chromePath = process.env.E2E_CHROME || '/Applications/Google Chrome.app/Co
 const demo = JSON.parse(readFileSync(path.join(here, 'demo/sessions.json'), 'utf-8'));
 // The site is in English, so its screenshots are taken from an English window: a page
 // that describes an English interface over Russian pictures is a page nobody believes.
-const language = process.env.SHOTS_LANGUAGE || 'ru';
+const language = process.env.SHOTS_LANGUAGE || 'en';
 const browserLocale = language === 'en' ? 'en-US' : 'ru-RU';
 const desktop = { viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2, locale: browserLocale };
 const phone = { viewport: { width: 480, height: 900 }, deviceScaleFactor: 2, locale: browserLocale };
@@ -26,7 +26,7 @@ const phone = { viewport: { width: 480, height: 900 }, deviceScaleFactor: 2, loc
 // whole dictionary: the pictures show the rest.
 const WORDS = language === 'en'
   ? {
-      skip: /skip/i,
+      skip: /set up later|skip/i,
       history: /History/,
       settings: /^Settings$/,
       rename: /^Rename/i,

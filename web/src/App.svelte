@@ -152,7 +152,7 @@
   let historyTab: "meetings" | "dictations" = "meetings";
 
   function formatDictationHotkey(accel: string | undefined): string {
-    const raw = (accel || "RightCmd").trim();
+    const raw = (accel || (isDesktopMac ? "RightCmd" : "CommandOrControl+Shift+Space")).trim();
     if (raw === "RightCmd") return t('Правый ⌘');
     if (raw === "RightOption") return t('Правый ⌥');
     return raw
@@ -1158,7 +1158,7 @@
   }
 
   // Выход из документа обратно к списку: в шапке встречи его не было вовсе, и
-  // единственными путями оставались «Протокол» (уводил на Главную) и Esc, который
+  // единственными путями оставались «Protokol» (уводил на Главную) и Esc, который
   // документ не закрывает.
   function backToHistory() {
     settingsOpen = false;
@@ -2077,7 +2077,7 @@
           <div class="no-print mb-4">
             <Notice
               tone="info"
-              title={t('Доступна новая версия Протокола ({version})', { version: appUpdate.latest_version ?? '' })}
+              title={t('Доступна новая версия Protokolа ({version})', { version: appUpdate.latest_version ?? '' })}
               dismissible
               dismissLabel={t('Скрыть')}
               on:dismiss={() => (updateDismissed = true)}
@@ -2209,7 +2209,7 @@
                 <p class="mt-1 text-sm text-ink-soft">
                   {privacy === "remote-stt" || privacy === "remote-stt-unmasked"
                     ? t('Запишите звонок или загрузите файл. Распознавание сейчас идёт в удалённом сервисе — это меняется в настройках.')
-                    : t('Запишите звонок или загрузите файл — расшифровка работает на этом Mac.')}
+                    : t('Запишите звонок или загрузите файл — расшифровка работает на этом компьютере.')}
                 </p>
               </div>
               <!-- The claim follows the settings: local and masked, the recording sent to a

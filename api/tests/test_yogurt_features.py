@@ -103,7 +103,7 @@ def test_calendar_ics_parser_extracts_events_and_attendees():
         "BEGIN:VCALENDAR\r\n"
         "BEGIN:VEVENT\r\n"
         "UID:ev-1\r\n"
-        "SUMMARY:Синк по Протоколу\r\n"
+        "SUMMARY:Синк по Protokolу\r\n"
         "DTSTART:20261129T100000Z\r\n"
         "DTEND:20261129T110000Z\r\n"
         'ATTENDEE;CN="Анна Смирнова":mailto:anna@example.com\r\n'
@@ -114,7 +114,7 @@ def test_calendar_ics_parser_extracts_events_and_attendees():
     events = calendar_ics.parse_ics(ics, now=datetime(2026, 11, 29, 9, 0, tzinfo=timezone.utc))
     assert len(events) == 1
     ev = events[0]
-    assert ev["title"] == "Синк по Протоколу"
+    assert ev["title"] == "Синк по Protokolу"
     assert ev["attendees"] == [{"name": "Анна Смирнова", "email": "anna@example.com"}]
     assert ev["meeting_link"] == "https://meet.google.com/abc-defg-hij"
 
@@ -159,8 +159,8 @@ def test_mcp_requires_api_token_for_transcript_access(monkeypatch):
 def test_jargon_persists_and_enters_ask_prompt(monkeypatch):
     import settings as st_mod
 
-    monkeypatch.setenv("LLM_JARGON", "Протокол, GigaAM")
-    assert st_mod.current_jargon() == ["Протокол", "GigaAM"]
+    monkeypatch.setenv("LLM_JARGON", "Protokol, GigaAM")
+    assert st_mod.current_jargon() == ["Protokol", "GigaAM"]
 
     monkeypatch.setattr(api, "read_sessions", lambda: SAMPLE_SESSIONS)
     monkeypatch.setattr(api, "get_ner", lambda: _NoNer())
@@ -176,7 +176,7 @@ def test_jargon_persists_and_enters_ask_prompt(monkeypatch):
     with TestClient(api.app) as client:
         resp = client.post("/api/ask", json={"question": "Что по релизу?"})
     assert resp.status_code == 200
-    assert "Протокол, GigaAM" in captured[0]
+    assert "Protokol, GigaAM" in captured[0]
 
 
 def test_mcp_write_tools_require_opt_in(monkeypatch, tmp_path):
@@ -234,9 +234,7 @@ def test_mcp_install_for_all_agents(tmp_path: Path, monkeypatch):
     assert "[mcp_servers.protokol]" in (codex_dir / "config.toml").read_text(encoding="utf-8")
     assert '"protokol"' in (opencode_dir / "opencode.jsonc").read_text(encoding="utf-8")
     assert '"protokol"' in (tmp_path / ".gemini" / "config" / "mcp_config.json").read_text(encoding="utf-8")
-    assert '"servers"' in (tmp_path / "Library" / "Application Support" / "Code" / "User" / "mcp.json").read_text(
-        encoding="utf-8"
-    )
+    assert '"servers"' in api._mcp_target_paths()["vscode"].read_text(encoding="utf-8")
 
 
 def test_local_llm_runner_status_and_update_semver():

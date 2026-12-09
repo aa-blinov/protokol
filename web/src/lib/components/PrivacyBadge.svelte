@@ -15,7 +15,7 @@
   // does not promise that nothing ever leaves (a summary does), only that names do not.
   $: label =
     mode === "local-masked"
-      ? t('Распознавание на этом Mac, имена скрываются перед отправкой')
+      ? t('Распознавание на этом компьютере, имена скрываются перед отправкой')
       : mode === "remote-stt"
         ? t('Запись распознаётся во внешнем сервисе')
         : mode === "unmasked"

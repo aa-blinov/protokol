@@ -28,10 +28,10 @@ function setupAutoUpdater({
     const version = info?.version || "";
     const result = await dialog.showMessageBox(mainWindow, {
       type: "info",
-      title: "Обновление Протокола",
-      message: `Версия ${version} загружена`,
-      detail: "Установить обновление и перезапустить приложение?",
-      buttons: ["Установить", "Позже"],
+      title: "Protokol update",
+      message: `Version ${version} has been downloaded`,
+      detail: "Install the update and restart Protokol?",
+      buttons: ["Install", "Later"],
       defaultId: 0,
       cancelId: 1,
     });

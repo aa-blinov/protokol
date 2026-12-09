@@ -36,12 +36,12 @@ let restarting = false;
 let quitting = false;
 let mainWindow = null;
 let settingsWindow = null;
-let uiLanguage = "ru";
+let uiLanguage = "en";
 let dictationOverlay = null;
 let tray = null;
 let isRecording = false;
 let dictationActive = false;
-let dictationHotkey = "RightCmd";
+let dictationHotkey = process.platform === "darwin" ? "RightCmd" : "CommandOrControl+Shift+Space";
 let dictationMode = "hold";
 let dictationAutoPaste = true;
 let dictationMuteOutput = false;
@@ -99,10 +99,9 @@ app.on("open-file", (event, filePath) => {
   queueAudioFile(filePath);
 });
 
-// Меню приложение собирает само. Без этого вызова macOS показывает меню
-// Electron: английское, с пунктами про DevTools и без «Настройки… ⌘,», хотя
-// весь интерфейс русский. Пункты, которым нужен рендерер, шлют tray-action —
-// тот же канал, которым уже пользуется меню в трее.
+// The app builds its own menu. Without this, macOS shows Electron's default menu
+// with DevTools and no Settings shortcut. Renderer actions use the same tray-action
+// channel as the tray menu.
 function buildApplicationMenu() {
   const send = (action) => {
     focusMainWindow();
@@ -115,19 +114,19 @@ function buildApplicationMenu() {
     ...(isMac
       ? [
           {
-            label: "Протокол",
+            label: "Protokol",
             submenu: [
-              { role: "about", label: label("О Протоколе", "About Protokol") },
+              { role: "about", label: label("О Protokol", "About Protokol") },
               { type: "separator" },
               { label: label("Настройки…", "Settings…"), accelerator: "CmdOrCtrl+,", click: openSettingsWindow },
               { type: "separator" },
               { role: "services", label: label("Службы", "Services") },
               { type: "separator" },
-              { role: "hide", label: label("Скрыть Протокол", "Hide Protokol") },
+              { role: "hide", label: label("Скрыть Protokol", "Hide Protokol") },
               { role: "hideOthers", label: label("Скрыть остальные", "Hide Others") },
               { role: "unhide", label: label("Показать все", "Show All") },
               { type: "separator" },
-              { role: "quit", label: label("Завершить Протокол", "Quit Protokol") },
+              { role: "quit", label: label("Завершить Protokol", "Quit Protokol") },
             ],
           },
         ]
@@ -142,7 +141,7 @@ function buildApplicationMenu() {
         { label: label("Экспорт TXT…", "Export TXT…"), click: () => send("export-txt") },
         { label: label("Экспорт Markdown…", "Export Markdown…"), click: () => send("export-md") },
         { label: label("История", "History"), accelerator: "CmdOrCtrl+1", click: () => send("history") },
-        ...(isMac ? [] : [{ type: "separator" }, { role: "quit", label: "Выход" }]),
+        ...(isMac ? [] : [{ type: "separator" }, { role: "quit", label: label("Выход", "Quit") }]),
       ],
     },
     {
@@ -211,30 +210,31 @@ function focusMainWindow() {
 function updateTrayMenu() {
   if (!tray) return;
   if (process.platform === "darwin") {
-    tray.setTitle(isRecording ? " ● Запись" : "");
+    tray.setTitle(isRecording ? ` ● ${uiLanguage === "en" ? "Recording" : "Запись"}` : "");
   }
   const sendAction = (action) => {
     focusMainWindow();
     mainWindow?.webContents.send("tray-action", action);
   };
+  const label = (ru, english) => uiLanguage === "en" ? english : ru;
   const template = isRecording
     ? [
-        { label: "Идёт запись встречи", enabled: false },
-        { label: "Стоп и расшифровать", click: () => sendAction("stop") },
+        { label: label("Идёт запись встречи", "Meeting recording in progress"), enabled: false },
+        { label: label("Стоп и расшифровать", "Stop and transcribe"), click: () => sendAction("stop") },
         { type: "separator" },
-        { label: "Открыть Протокол", click: focusMainWindow },
-        { label: "Выйти", click: () => app.quit() },
+        { label: label("Открыть Protokol", "Open Protokol"), click: focusMainWindow },
+        { label: label("Выйти", "Quit"), click: () => app.quit() },
       ]
     : [
-        { label: "Начать запись встречи", click: () => sendAction("start") },
+        { label: label("Начать запись встречи", "Record meeting"), click: () => sendAction("start") },
         {
-          label: dictationActive ? "Остановить диктовку" : "Быстрая диктовка",
+          label: dictationActive ? label("Остановить диктовку", "Stop dictation") : label("Быстрая диктовка", "Quick dictation"),
           ...(dictationHotkey.includes("+") ? { accelerator: dictationHotkey } : {}),
           click: () => void triggerDictation(),
         },
         { type: "separator" },
-        { label: "Открыть Протокол", click: focusMainWindow },
-        { label: "Выйти", click: () => app.quit() },
+        { label: label("Открыть Protokol", "Open Protokol"), click: focusMainWindow },
+        { label: label("Выйти", "Quit"), click: () => app.quit() },
       ];
   tray.setContextMenu(Menu.buildFromTemplate(template));
 }
@@ -415,12 +415,20 @@ function startKeymon(hotkey) {
 }
 
 function registerDictationHotkey(nextHotkey, nextMode = dictationMode) {
-  const clean = String(nextHotkey || "").trim() || "CommandOrControl+Shift+Space";
+  let clean = String(nextHotkey || "").trim() || "CommandOrControl+Shift+Space";
+  if (process.platform !== "darwin" && (clean === "RightCmd" || clean === "RightOption")) {
+    clean = "CommandOrControl+Shift+Space";
+  }
   const modeClean = nextMode === "hold" || nextMode === "silence" ? nextMode : "toggle";
   stopKeymon();
   globalShortcut.unregisterAll();
   dictationHotkey = clean;
-  dictationMode = modeClean;
+  // keymon is macOS-only. Elsewhere a global shortcut reports presses but not
+  // key-up, so hold mode would leave the microphone open until a second press.
+  dictationMode = process.platform === "darwin" ? modeClean : modeClean === "hold" ? "toggle" : modeClean;
+  if (dictationMode !== modeClean) {
+    mainWindow?.webContents.send("dictation-mode-fallback", { requested: modeClean, effective: dictationMode });
+  }
 
   if (modeClean === "hold" && startKeymon(clean)) {
     reportHotkey(clean, true);
@@ -510,7 +518,7 @@ function setupTray() {
   if (tray) return;
   const icon = nativeImage.createFromPath(path.join(__dirname, "icon.png")).resize({ width: 18, height: 18 });
   tray = new Tray(icon);
-  tray.setToolTip("Протокол");
+  tray.setToolTip("Protokol");
   updateTrayMenu();
 }
 
@@ -666,12 +674,16 @@ async function restartSidecar() {
 function stopSidecar() {
   if (sidecar && sidecar.exitCode === null) {
     const dying = sidecar;
-    dying.kill("SIGTERM");
+    if (process.platform === "win32") dying.kill();
+    else dying.kill("SIGTERM");
     // uvicorn stops on SIGTERM, but a sidecar holding an ONNX session can sit in a
-    // native call and ignore it. Left alone, it keeps serving an unauthenticated
+    // native call and ignore it. Left alone, it keeps serving on an unauthenticated
     // API on a port nobody owns any more.
     const force = setTimeout(() => {
-      if (dying.exitCode === null && dying.signalCode === null) dying.kill("SIGKILL");
+      if (dying.exitCode === null && dying.signalCode === null) {
+        if (process.platform === "win32") dying.kill();
+        else dying.kill("SIGKILL");
+      }
     }, 3000);
     force.unref?.();
     sidecar = null;
@@ -743,7 +755,7 @@ async function openMainWindow(port, { reload = false } = {}) {
     height: 900,
     minWidth: 900,
     minHeight: 600,
-    title: "Протокол",
+    title: "Protokol",
     ...(process.platform === "darwin"
       ? {
           titleBarStyle: "hiddenInset",
@@ -781,8 +793,8 @@ async function openMainWindow(port, { reload = false } = {}) {
   await mainWindow.loadURL(startUrl);
   // Load persisted language before rebuilding native labels.
   fetch(`${origin}/api/settings`, { headers: { "x-protokol-token": apiToken } }).then(r => r.json()).then(s => {
-    const preference = s.ui_language || s.language || "system";
-    uiLanguage = preference === "en" || (preference === "system" && app.getLocale().toLowerCase().startsWith("en")) ? "en" : "ru";
+    const preference = s.ui_language || s.language || "en";
+    uiLanguage = preference === "ru" ? "ru" : "en";
     buildApplicationMenu();
   }).catch(() => {});
   syncDictationFromSidecar(port);
@@ -919,6 +931,8 @@ app.whenReady().then(() => {
   ipcMain.on("open-microphone-settings", () => {
     if (process.platform === "darwin") {
       void shell.openExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone");
+    } else if (process.platform === "win32") {
+      void shell.openExternal("ms-settings:privacy-microphone");
     }
   });
 
@@ -929,6 +943,7 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle("get-permissions-status", () => ({
+    platform: process.platform,
     microphone: process.platform === "darwin" ? systemPreferences.getMediaAccessStatus("microphone") : "granted",
     accessibility: process.platform === "darwin" ? systemPreferences.isTrustedAccessibilityClient(false) : true,
     screen: process.platform === "darwin" ? systemPreferences.getMediaAccessStatus("screen") : "granted",
@@ -956,41 +971,44 @@ app.whenReady().then(() => {
 
   ipcMain.handle("get-desktop-logs", () => sidecarLog);
 
+  function runPasteCommand(command, args, timeout = 3000) {
+    return new Promise((resolve) => {
+      execFile(command, args, { timeout }, (error) => resolve(!error));
+    });
+  }
+
+  async function pasteIntoActiveWindow() {
+    if (process.platform === "darwin") {
+      const keymonBin = app.isPackaged
+        ? path.join(process.resourcesPath, "keymon")
+        : path.join(__dirname, "bin", "keymon");
+      if (fs.existsSync(keymonBin) && await runPasteCommand(keymonBin, ["--paste"], 2000)) return true;
+      return runPasteCommand(
+        "osascript",
+        ["-e", 'tell application "System Events" to key code 9 using command down'],
+      );
+    }
+    if (process.platform === "win32") {
+      return runPasteCommand("powershell.exe", [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^v')",
+      ]);
+    }
+    return runPasteCommand("xdotool", ["key", "ctrl+v"]);
+  }
+
   ipcMain.handle("dictation-deliver", (_event, text) => {
     const clean = String(text || "").trim();
     if (!clean) return { copied: false, pasted: false };
     clipboard.writeText(clean);
     mainWindow?.webContents.send("dictation-updated");
-    if (!dictationAutoPaste || process.platform !== "darwin") {
-      return { copied: true, pasted: false };
-    }
+    if (!dictationAutoPaste) return { copied: true, pasted: false };
     const delay = Math.max(0, Math.min(1000, Number(dictationPasteDelayMs) || 0));
-    const keymonBin = app.isPackaged
-      ? path.join(process.resourcesPath, "keymon")
-      : path.join(__dirname, "bin", "keymon");
     return new Promise((resolve) => {
-      setTimeout(() => {
-        const fallbackOsascript = () => {
-          execFile(
-            "osascript",
-            ["-e", 'tell application "System Events" to key code 9 using command down'],
-            { timeout: 3000 },
-            (err) => {
-              resolve({ copied: true, pasted: !err });
-            },
-          );
-        };
-        if (fs.existsSync(keymonBin)) {
-          execFile(keymonBin, ["--paste"], { timeout: 2000 }, (err) => {
-            if (!err) {
-              resolve({ copied: true, pasted: true });
-            } else {
-              fallbackOsascript();
-            }
-          });
-        } else {
-          fallbackOsascript();
-        }
+      setTimeout(async () => {
+        resolve({ copied: true, pasted: await pasteIntoActiveWindow() });
       }, delay);
     });
   });
@@ -1058,8 +1076,8 @@ app.whenReady().then(() => {
         mainWindow?.webContents.send("call-detected", appName);
         if (Notification.isSupported()) {
           const n = new Notification({
-            title: `Идёт звонок (${appName})`,
-            body: "Нажмите, чтобы начать запись в Протоколе",
+            title: uiLanguage === "en" ? `Call in progress (${appName})` : `Идёт звонок (${appName})`,
+            body: uiLanguage === "en" ? "Click to start recording in Protokol" : "Нажмите, чтобы начать запись в Protokol",
           });
           n.on("click", () => {
             focusMainWindow();

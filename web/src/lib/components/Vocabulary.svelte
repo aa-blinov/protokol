@@ -89,7 +89,7 @@
         <TextField
           label={t('Добавить термин или имя')}
           bind:value={draft}
-          placeholder={t('Протокол, GigaAM, Иван Петров, СБП')}
+          placeholder={t('Protokol, GigaAM, Иван Петров, СБП')}
           disabled={locked || saving}
         />
       </div>

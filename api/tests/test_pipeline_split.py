@@ -310,7 +310,7 @@ class TestSummarize:
         response = client.post("/api/summarize", json={"cache_key": "nope", "masked_text": ""})
         assert response.status_code == 404
         # The message must say what to do, not just that something is missing.
-        assert "файл заново" in response.json()["detail"]
+        assert "Upload the file again" in response.json()["detail"]
 
     def test_unknown_cache_key_is_a_404(self, client, pipeline):
         response = client.post("/api/summarize", json={"cache_key": "nope"})

@@ -108,13 +108,13 @@ class ProcessProgress(BaseModel):
 
 
 class PolicyState(BaseModel):
-    """What the organisation fixed on this Mac. A field that is off means nothing is fixed."""
+    """What the organisation fixed on this computer. A field that is off means nothing is fixed."""
 
     managed: bool = Field(default=False, description="A policy file is present")
     lock_settings: bool = Field(default=False, description="No setting can be changed in the app")
     base_url_locked: bool = Field(default=False, description="The service address is fixed")
     allow_remote_stt: bool = Field(
-        default=True, description="False keeps recognition on this Mac; the policy forbids remote"
+        default=True, description="False keeps recognition on this computer; the policy forbids remote"
     )
     allow_export: bool = Field(default=True, description="The .txt export, copy and print are offered")
     retention_days: int | None = Field(default=None, description="History is kept this many days")
@@ -148,7 +148,7 @@ class SettingsState(BaseModel):
     calendar_ics_url: str = Field(default="", description="Optional iCalendar (.ics) feed URL")
     jargon: list[str] = Field(default_factory=list, description="Custom terms and proper names")
     mcp_allow_write: bool = Field(default=False, description="Allow MCP clients to edit meeting titles/notes")
-    dictation_hotkey: str = Field(default="RightCmd", description="Global hotkey for quick dictation")
+    dictation_hotkey: str = Field(default="RightCmd", description="Global hotkey for quick dictation; the server supplies a platform-specific default")
     dictation_auto_paste: bool = Field(default=True, description="Auto-paste dictated text into the active window")
     dictation_mode: str = Field(default="hold", description="Dictation stop mode: hold, toggle, or silence")
     dictation_preset: str = Field(default="none", description="Optional LLM post-processing preset for dictation")
@@ -162,15 +162,15 @@ class SettingsState(BaseModel):
     dictation_quiet_hours_enabled: bool = Field(default=False, description="Silence dictation sound cues during quiet hours")
     dictation_quiet_hours_start: str = Field(default="22:00", description="Quiet hours start (HH:MM)")
     dictation_quiet_hours_end: str = Field(default="08:00", description="Quiet hours end (HH:MM)")
-    dictation_paste_delay_ms: int = Field(default=50, description="Delay before Cmd+V paste simulation (ms)")
+    dictation_paste_delay_ms: int = Field(default=50, description="Delay before paste simulation (ms)")
     start_at_login: bool = Field(default=False, description="Launch app at login")
-    ui_language: str = Field(default="system", description="Interface language: system, ru or en")
+    ui_language: str = Field(default="en", description="Interface language: en by default, or ru")
     text_scale: float = Field(default=1.0, description="Interface scale, 1.0 is the design baseline")
-    # Recognition. `local` keeps the recording on this Mac; `remote` sends it, in
+    # Recognition. `local` keeps the recording on this computer; `remote` sends it, in
     # the clear, to an OpenAI-compatible service -- the one setting in the product
     # whose cost is privacy rather than money, which is why the interface states it
     # in words before it can be switched on.
-    stt_engine: str = Field(default="local", description="Recognition: local (on this Mac) or remote")
+    stt_engine: str = Field(default="local", description="Recognition: local (on this computer) or remote")
     stt_remote_provider: str = Field(default="openai", description="Service dialect: openai, deepgram, elevenlabs")
     stt_remote_url: str = Field(default="", description="Base URL of the remote transcription service")
     stt_remote_model: str = Field(default="", description="Model id at that service, e.g. whisper-1")
@@ -211,12 +211,12 @@ class SettingsUpdate(BaseModel):
     dictation_quiet_hours_enabled: bool | None = Field(default=None, description="Silence dictation sound cues during quiet hours")
     dictation_quiet_hours_start: str | None = Field(default=None, description="Quiet hours start (HH:MM)")
     dictation_quiet_hours_end: str | None = Field(default=None, description="Quiet hours end (HH:MM)")
-    dictation_paste_delay_ms: int | None = Field(default=None, ge=0, le=1000, description="Delay before Cmd+V paste (ms)")
+    dictation_paste_delay_ms: int | None = Field(default=None, ge=0, le=1000, description="Delay before paste (ms)")
     start_at_login: bool | None = Field(default=None, description="Launch app at login")
-    ui_language: str | None = Field(default=None, description="Interface language: system, ru or en")
+    ui_language: str | None = Field(default=None, description="Interface language: en or ru")
     text_scale: float | None = Field(default=None, ge=0.85, le=1.75, description="Interface scale, 1.0 is the design baseline")
     dictation_max_seconds: int | None = Field(default=None, ge=0, le=3600, description="A dictation stops itself after this long; 0 is no limit")
-    stt_engine: str | None = Field(default=None, description="Recognition: local (on this Mac) or remote")
+    stt_engine: str | None = Field(default=None, description="Recognition: local (on this computer) or remote")
     stt_remote_provider: str | None = Field(default=None, description="Service dialect: openai, deepgram, elevenlabs")
     stt_remote_url: str | None = Field(default=None, description="Base URL of the remote transcription service")
     stt_remote_key: str | None = Field(default=None, description="Key for that service; empty keeps the stored one")

@@ -22,7 +22,6 @@ import json
 import logging
 import os
 import re
-import resource
 import sys
 import threading
 import time
@@ -33,6 +32,11 @@ from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
+
+try:
+    import resource
+except ImportError:  # Windows reports the working set through psapi below.
+    resource = None
 
 MAX_PROBLEMS = 200
 MAX_LINES = 4000
@@ -294,7 +298,7 @@ def report() -> str:
     import config
 
     lines = [
-        "Протокол: отчёт о состоянии",
+        "Protokol: system report",
         f"время: {datetime.now(timezone.utc).isoformat(timespec='seconds')}",
         f"версия: {os.getenv('PROTOKOL_VERSION', 'dev')}",
         f"python: {os.sys.version.split()[0]}",
@@ -358,6 +362,53 @@ def install(level: int = logging.INFO) -> None:
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
 
+def _windows_peak_rss_mb() -> float:
+    """Peak working set from the Windows API, without adding psutil to the bundle."""
+    import ctypes
+    from ctypes import wintypes
+
+    class ProcessMemoryCounters(ctypes.Structure):
+        _fields_ = [
+            ("cb", wintypes.DWORD),
+            ("PageFaultCount", wintypes.DWORD),
+            ("PeakWorkingSetSize", ctypes.c_size_t),
+            ("WorkingSetSize", ctypes.c_size_t),
+            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+            ("PagefileUsage", ctypes.c_size_t),
+            ("PeakPagefileUsage", ctypes.c_size_t),
+        ]
+
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        psapi = ctypes.WinDLL("psapi", use_last_error=True)
+        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        psapi.GetProcessMemoryInfo.argtypes = [
+            wintypes.HANDLE,
+            ctypes.POINTER(ProcessMemoryCounters),
+            wintypes.DWORD,
+        ]
+        psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
+        counters = ProcessMemoryCounters()
+        counters.cb = ctypes.sizeof(counters)
+        if not psapi.GetProcessMemoryInfo(kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb):
+            return 0.0
+        return round(counters.PeakWorkingSetSize / (1024 * 1024), 1)
+    except (OSError, AttributeError):
+        return 0.0
+
+
+def _peak_rss_mb(platform: str | None = None) -> float:
+    platform = platform or sys.platform
+    if resource is not None:
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        # macOS counts bytes here and Linux counts kilobytes.
+        return round(peak / (1024 * 1024) if platform == "darwin" else peak / 1024, 1)
+    return _windows_peak_rss_mb() if platform == "win32" else 0.0
+
+
 def resources() -> dict[str, Any]:
     """How busy this machine is, and how much of it we hold.
 
@@ -367,12 +418,9 @@ def resources() -> dict[str, Any]:
     """
     try:
         load1, load5, load15 = os.getloadavg()
-    except OSError:
+    except (AttributeError, OSError):
         load1 = load5 = load15 = 0.0
-    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    # macOS counts bytes here and Linux counts kilobytes, and a report that is 1024
-    # times off is worse than no report.
-    peak_mb = peak / (1024 * 1024) if sys.platform == "darwin" else peak / 1024
+    peak_mb = _peak_rss_mb()
     cores = os.cpu_count() or 1
     return {
         "cores": cores,

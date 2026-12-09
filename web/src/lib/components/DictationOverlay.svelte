@@ -422,7 +422,7 @@
       <div class="flex items-center gap-2 text-xs font-semibold">
         <!-- The phase, read out as it changes: «Идёт диктовка…», «Расшифровка…»,
              «Вставлено». The timer is left out of the region, or it would speak every second. -->
-        <span role="status" aria-live="polite">{statusText || t('Протокол')}</span>
+        <span role="status" aria-live="polite">{statusText || t('Protokol')}</span>
         {#if phase === "recording"}
           <span class="tabular-nums text-ink-soft" aria-hidden="true">{fmt(seconds)}</span>
         {/if}

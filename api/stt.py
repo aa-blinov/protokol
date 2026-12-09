@@ -32,6 +32,7 @@ from __future__ import annotations
 import io
 import os
 import tempfile
+import time
 import wave
 from pathlib import Path
 
@@ -49,6 +50,9 @@ MODEL_NAME = "gigaam-v3-e2e-rnnt"
 # disk vs 845 MB) and the bundle shrinks with it. On a 16 GB laptop that matters.
 QUANTIZATION = "int8"
 TARGET_SAMPLE_RATE = 16_000
+_PCM_PREFIX = "protokol-pcm-"
+_PCM_MAX_AGE_SECONDS = 300
+_IS_WINDOWS = os.name == "nt"
 
 # Chunk ceiling for either head. The RNN-T model card limits it to about 25 s, and
 # 120 s chunks lost about 14% of the words on a real interview (see the module
@@ -216,8 +220,23 @@ class Stt:
         return Stt._decode_samples(audio, "mono")
 
     @staticmethod
+    def cleanup_temp_files(max_age_seconds: int = _PCM_MAX_AGE_SECONDS) -> None:
+        """Remove decoded PCM files that Windows could not unlink while mapped."""
+        cutoff = time.time() - max_age_seconds
+        for path in Path(tempfile.gettempdir()).glob(f"{_PCM_PREFIX}*.pcm"):
+            try:
+                if path.stat().st_mtime >= cutoff:
+                    continue
+                path.unlink(missing_ok=True)
+            except OSError:
+                # A live memmap still owns the file on Windows. The next health
+                # check retries after the request has released it.
+                pass
+
+    @staticmethod
     def _decode_samples(audio: bytes, layout: str) -> np.ndarray:
         """Any container/codec -> 16 kHz int16 samples in ``layout`` ('mono' or 'stereo')."""
+        Stt.cleanup_temp_files()
         try:
             with av.open(io.BytesIO(audio)) as container:
                 if not container.streams.audio:
@@ -227,8 +246,9 @@ class Stt:
                 )
                 channels = 1 if layout == "mono" else 2
                 max_values = TARGET_SAMPLE_RATE * config.MAX_DECODED_SECONDS * channels
-                descriptor, path = tempfile.mkstemp(prefix="protokol-pcm-", suffix=".pcm")
+                descriptor, path = tempfile.mkstemp(prefix=_PCM_PREFIX, suffix=".pcm")
                 written = 0
+                mapped = False
                 try:
                     # Decode straight to a temporary PCM file. The returned memmap
                     # keeps the working set bounded instead of holding the complete
@@ -252,11 +272,16 @@ class Stt:
                             append(output)
                     if written == 0:
                         raise ValueError("Cannot decode audio: no samples decoded")
-                    return np.memmap(path, dtype=np.int16, mode="r")
+                    samples = np.memmap(path, dtype=np.int16, mode="r")
+                    samples._protokol_pcm_path = path
+                    mapped = True
+                    return samples
                 finally:
-                    # POSIX keeps the mapping alive after unlink; macOS and Linux
-                    # are the supported desktop targets.
-                    Path(path).unlink(missing_ok=True)
+                    # POSIX keeps the mapping alive after unlink. Windows does not,
+                    # so its file is removed by cleanup_temp_files once the request
+                    # has released the mapping.
+                    if not _IS_WINDOWS or not mapped:
+                        Path(path).unlink(missing_ok=True)
         except FFmpegError as error:
             # main.py maps ValueError to a 400 with this message, so keep the type.
             raise ValueError(f"Cannot decode audio: {error}") from error

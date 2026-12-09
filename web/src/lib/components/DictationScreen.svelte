@@ -5,6 +5,7 @@
   import { onDestroy, onMount } from "svelte";
   import { getSettings, saveSettingsPatch, type SettingsState } from "../../api";
   import PermissionsStatus from "./PermissionsStatus.svelte";
+  import { defaultDictationHotkey, defaultDictationMode, isMacPlatform } from "../platform";
   import {
     chooseCue,
     chooseTheme,
@@ -23,16 +24,19 @@
   export let onOpenHistory: () => void = () => {};
   export let onOpenSettings: () => void = () => {};
 
+  const isMac = isMacPlatform();
   const HOTKEY_OPTIONS = [
-    { value: "RightCmd", keys: ["Правый ⌘"], hint: t('по умолчанию') },
-    { value: "RightOption", keys: ["Правый ⌥"], hint: t('удержание') },
-    { value: "CommandOrControl+Shift+Space", keys: ["⌘", "⇧", "Space"], hint: t('переключатель') },
+    ...(isMac ? [
+      { value: "RightCmd", keys: ["Правый ⌘"], hint: t('по умолчанию') },
+      { value: "RightOption", keys: ["Правый ⌥"], hint: t('удержание') },
+    ] : []),
+    { value: "CommandOrControl+Shift+Space", keys: [isMac ? "⌘" : "Ctrl", "⇧", "Space"], hint: t('переключатель') },
     { value: "Alt+Space", keys: ["⌥", "Space"], hint: t('быстро') },
   ];
 
   let state: SettingsState | null = initialState;
-  let hotkey = initialState?.dictation_hotkey ?? "RightCmd";
-  let mode = initialState?.dictation_mode ?? "hold";
+  let hotkey = initialState?.dictation_hotkey ?? defaultDictationHotkey();
+  let mode = initialState?.dictation_mode ?? defaultDictationMode();
   let minHoldMs = initialState?.dictation_min_hold_ms ?? 200;
   let cancelKey = initialState?.dictation_cancel_key ?? "Escape";
   let micId = initialState?.dictation_mic_id ?? "";
@@ -52,6 +56,7 @@
   // Set by the shell when another application already owns the accelerator. The
   // chips used to show a key as chosen whether or not it could be registered.
   let hotkeyConflict = "";
+  let modeFallbackNote = "";
   const unsubs: Array<() => void> = [];
 
   let capturingHotkey = false;
@@ -69,7 +74,7 @@
   let micTestTimer: ReturnType<typeof setInterval> | null = null;
 
   const MODE_OPTIONS = [
-    { value: "hold", label: t('По удержанию (держите клавишу — отпустите, чтобы вставить)') },
+    ...(isMac ? [{ value: "hold", label: t('По удержанию (держите клавишу — отпустите, чтобы вставить)') }] : []),
     { value: "toggle", label: t('Переключатель (нажал — говорю — нажал)') },
     { value: "silence", label: t('Автостоп по паузе (1,6 с тишины)') },
   ];
@@ -104,7 +109,7 @@
     return accel
       .split("+")
       .map((part) => {
-        if (part === "CommandOrControl" || part === "Command") return "⌘";
+        if (part === "CommandOrControl" || part === "Command") return isMac ? "⌘" : "Ctrl";
         if (part === "Shift") return "⇧";
         if (part === "Alt" || part === "Option") return "⌥";
         if (part === "Control" || part === "Ctrl") return "⌃";
@@ -195,7 +200,7 @@
       }, 60);
     } catch {
       stopMicTest();
-      micTestError = t('Нет доступа к микрофону. Разрешите доступ в настройках macOS.');
+      micTestError = t('Нет доступа к микрофону. Разрешите доступ в настройках системы.');
     }
   }
 
@@ -213,8 +218,8 @@
 
   function syncFromState(loaded: SettingsState) {
     state = loaded;
-    hotkey = loaded.dictation_hotkey ?? "RightCmd";
-    mode = loaded.dictation_mode ?? "hold";
+    hotkey = loaded.dictation_hotkey ?? defaultDictationHotkey();
+    mode = loaded.dictation_mode ?? defaultDictationMode();
     minHoldMs = loaded.dictation_min_hold_ms ?? 200;
     cancelKey = loaded.dictation_cancel_key ?? "Escape";
     micId = loaded.dictation_mic_id ?? "";
@@ -349,6 +354,13 @@
           });
     });
     unsubs.push(() => unsubConflict?.());
+    const unsubMode = window.protokolDesktop?.onDictationModeFallback?.((payload) => {
+      if (payload.requested === "hold" && payload.effective === "toggle") {
+        mode = "toggle";
+        modeFallbackNote = t('На этой платформе удержание клавиши недоступно: диктовка работает переключателем.');
+      }
+    });
+    unsubs.push(() => unsubMode?.());
     void loadMics();
     void loadSounds()
       .then(prefetchSounds)
@@ -465,6 +477,9 @@
       <div class="space-y-1.5">
         <span class="block text-xs font-medium text-ink-soft">{t('Режим остановки')}</span>
         <Select bind:value={mode} options={MODE_OPTIONS} disabled={locked} />
+        {#if modeFallbackNote}
+          <p class="text-xs text-ink-faint">{modeFallbackNote}</p>
+        {/if}
       </div>
 
       <div class="space-y-1.5">
@@ -563,12 +578,14 @@
         </span>
       </Checkbox>
 
-      <Checkbox bind:checked={muteOutput} disabled={locked}>
-        <span class="text-sm text-ink">{t('Приглушать системный звук на время диктовки')}</span>
-        <span class="block text-xs text-ink-faint">
-          {t('На macOS временно отключает звук, пока вы удерживаете клавишу, чтобы музыка не попадала в микрофон.')}
-        </span>
-      </Checkbox>
+      {#if isMac}
+        <Checkbox bind:checked={muteOutput} disabled={locked}>
+          <span class="text-sm text-ink">{t('Приглушать системный звук на время диктовки')}</span>
+          <span class="block text-xs text-ink-faint">
+            {t('На macOS временно отключает звук, пока вы удерживаете клавишу, чтобы музыка не попадала в микрофон.')}
+          </span>
+        </Checkbox>
+      {/if}
     </div>
 
     <div class="space-y-3 border-t border-line pt-3">
@@ -773,7 +790,7 @@
 
     {#if state && !state.start_at_login}
       <div class="flex items-center justify-between border-t border-line pt-3 text-xs text-ink-faint">
-        <span>{t('Чтобы диктовка работала сразу после включения Mac, включите автозапуск.')}</span>
+        <span>{t('Чтобы диктовка работала сразу после включения компьютера, включите автозапуск.')}</span>
         <button
           type="button"
           class="inline-flex min-h-7 items-center gap-1 rounded-ui px-1 font-medium text-accent hover:underline"

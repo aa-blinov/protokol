@@ -10,7 +10,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-APP_NAME="Протокол"
+APP_NAME="Protokol"
 
 say()  { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 fail() { printf '\033[31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
@@ -155,8 +155,8 @@ if [ "$TARGET" = mac ]; then
   APP_DIR="$ROOT/desktop/release/mac-arm64/protokol.app"
   [ -d "$APP_DIR" ] || fail "electron-builder не собрал $APP_DIR"
   # electron-builder's electronLanguages trims only the app's own Resources on macOS, so the
-  # Chromium locale packs inside the framework (~41 MB, 55 languages) would stay. The window is
-  # in Russian and Chromium's own menus fall back to English, so only those two are kept.
+  # Chromium locale packs inside the framework (~41 MB, 55 languages) would stay. The window
+  # ships in English and Russian, so only those two are kept.
   FRAMEWORK_RES="$APP_DIR/Contents/Frameworks/Electron Framework.framework/Resources"
   for pack in "$FRAMEWORK_RES"/*.lproj; do
     case "$(basename "$pack" .lproj)" in
@@ -167,6 +167,9 @@ if [ "$TARGET" = mac ]; then
   # Notices for the third-party parts of the app (models, dictionaries, web UI packages,
   # Electron). They go in before the signing below, so the signature covers them.
   RES="$APP_DIR/Contents/Resources"
+  cp "$ROOT/desktop/PrivacyInfo.xcprivacy" "$RES/PrivacyInfo.xcprivacy"
+  cp "$ROOT/desktop/bin/keymon" "$RES/keymon"
+  chmod +x "$RES/keymon"
   cp "$ROOT/desktop/THIRD_PARTY_NOTICES.txt" "$ROOT/desktop/THIRD_PARTY_NOTICES-npm.txt" "$RES/"
   ELECTRON_VERSION="$(node -p "require('$ROOT/desktop/node_modules/electron/package.json').version")"
   ELECTRON_ZIP="$(find "$HOME/Library/Caches/electron" -name "electron-v${ELECTRON_VERSION}-darwin-arm64.zip" 2>/dev/null | head -n 1)"

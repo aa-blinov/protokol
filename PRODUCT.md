@@ -6,7 +6,7 @@
 
 web
 
-The interface is a Svelte application. It ships as a native desktop app for macOS on Apple Silicon, with Linux as the second target, and it also runs as a web deployment behind nginx in Docker. The desktop app is one process tree: an Electron window loads a page from a Python sidecar that serves both the interface and the API from one origin on `127.0.0.1`.
+The interface is a Svelte application. It ships as a native desktop app for macOS on Apple Silicon, Windows 10/11 x64 and Linux, and it also runs as a web deployment behind nginx in Docker. The desktop app is one process tree: an Electron window loads a page from a Python sidecar that serves both the interface and the API from one origin on `127.0.0.1`.
 
 ## Users
 
@@ -30,11 +30,11 @@ The third is the rules layer under the model. The identifiers whose format can b
 
 ## Operating Context
 
-The app sits on one Mac and is used through a day of calls. A recording is dragged into the window, the transcript is read, the summary is copied or printed, and the person moves on. One outbound request happens, and only when the summary button is pressed.
+The app sits on one computer and is used through a day of calls. A recording is dragged into the window, the transcript is read, the summary is copied or printed, and the person moves on. One outbound request happens, and only when the summary button is pressed.
 
 The sidecar listens on `127.0.0.1` and nothing is exposed to the network. The desktop shell takes a random free port on every launch, so the settings, the history and the licence live in files under the user's application support folder rather than in the browser's storage.
 
-In an organisation, an administrator drops one JSON file at `/Library/Application Support/Protokol/policy.json`. The app reads it at start and applies it after a restart, and a bad value in it is reported in the interface rather than stopping the app.
+In an organisation, an administrator drops one JSON file at `/Library/Application Support/Protokol/policy.json` on macOS, `%ProgramData%\Protokol\policy.json` on Windows, or `/etc/protokol/policy.json` on Linux. The app reads it at start and applies it after a restart, and a bad value in it is reported in the interface rather than stopping the app.
 
 The recording itself is read into memory, decoded into a temporary folder and deleted after recognition. The app does not keep the audio.
 
@@ -60,7 +60,7 @@ Confirmed by the code:
 - The history keeps up to 50 recordings, the analysis cache keeps 8, and the retention period is set by the user or by the policy file. Audio is saved only after a successful analysis and orphaned files older than an hour are removed.
 - Dictation always uses on-device recognition; the remote engine applies only to meeting files the person explicitly chooses to send out.
 - Uploads are bounded before they are read into memory: 200 MB for meetings, 10 MB for live chunks and 25 MB for dictation, with a four-hour decoded-audio ceiling.
-- The interface speaks Russian and English. The Russian string is the key and the English is a map beside it (`web/src/lib/i18n/en.ts`), so a line nobody has translated shows Russian rather than a blank. The sidecar writes its errors, its problem hints and its exported files in the same language (`api/messages.py`, keyed the same way), because it is the sidecar that writes them. The prompts sent to the model are Russian and stay Russian: they read Russian transcripts.
+- The interface is English by default, with Russian available as an explicit optional choice. The Russian string remains the translation key and the English is a map beside it (`web/src/lib/i18n/en.ts`), so a missing translation still renders a readable fallback rather than a blank. The sidecar writes its errors, problem hints and exported files in the same language (`api/messages.py`). The prompts sent to the model are Russian and stay Russian: they read Russian transcripts.
 
 Deliberately not true, and worth knowing before a change:
 
@@ -73,9 +73,9 @@ Deliberately not true, and worth knowing before a change:
 
 ## Brand Commitments
 
-**Name:** Protokol. The wordmark in the interface reads «Протокол», and the mark is a page with one line redacted.
+**Name:** Protokol. The wordmark in the interface reads «Protokol», and the mark is a page with one line redacted.
 
-**Tone:** plain and technical, in Russian. The interface reports the state of the pipeline rather than reassuring the person using it.
+**Tone:** plain and technical, in English by default. The interface reports the state of the pipeline rather than reassuring the person using it.
 
 The result is a document, not a dashboard: one column of running text, sections separated by hairline rules and small monospace labels, in the order the data flows.
 
@@ -112,5 +112,5 @@ The summary is a draft. The interface says so and asks for a check.
 - The layout holds at 375 px in one column with no horizontal scroll, and at 200% zoom.
 - Forced colours mode is handled explicitly: the focus ring is redrawn against the system canvas colour and the tinted status band keeps a visible background.
 - Motion is turned off when the system asks for it.
-- The interface is Russian and English, chosen from the system language or pinned in Settings, and the speaker labels are numbered rather than coloured, so identity never depends on a hue. A language a person cannot read is not a preference, so the choice is on the first settings screen and needs no restart of the app.
+- The interface is English by default and can be switched to Russian in Settings. Speaker labels are numbered rather than coloured, so identity never depends on a hue. The language choice is available in Settings and reloads the window before the first frame.
 - Not decided: nothing in the repository records who else the interface should serve, and no screen-reader testing is recorded. The contrast audit covers the screen; the printed page and the exported `.txt` are not checked.

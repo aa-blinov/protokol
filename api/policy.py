@@ -1,9 +1,9 @@
-"""Organisation policy: settings a company fixes on every Mac it deploys the app to.
+"""Organisation policy: settings a company fixes on every managed computer.
 
-An administrator, or an MDM profile, puts a JSON file at
-/Library/Application Support/Protokol/policy.json. The app reads it once, when it
-starts; a change takes effect after a restart. PROTOKOL_POLICY_FILE points
-somewhere else, for tests and for trying a policy.
+An administrator puts a JSON file at `/Library/Application Support/Protokol/policy.json`
+on macOS, `%ProgramData%\\Protokol\\policy.json` on Windows, or
+`/etc/protokol/policy.json` on Linux. The app reads it once at start; a change takes
+effect after a restart. PROTOKOL_POLICY_FILE points somewhere else for tests.
 
 Every key is optional and a key left out is not enforced. A bad value is reported
 in the app and skipped, so the rest of the policy still applies. Nothing in the
@@ -23,10 +23,21 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+def default_path() -> Path:
+    """Machine-wide policy location for the current desktop platform."""
+    if sys.platform == "darwin":
+        return Path("/Library/Application Support/Protokol/policy.json")
+    if sys.platform == "win32":
+        return Path(os.getenv("PROGRAMDATA") or r"C:\ProgramData") / "Protokol" / "policy.json"
+    return Path("/etc/protokol/policy.json")
+
+
+# Kept for callers that imported the old constant; path() below stays platform-aware.
 DEFAULT_PATH = Path("/Library/Application Support/Protokol/policy.json")
 KNOWN_KEYS = frozenset(
     {
@@ -69,7 +80,7 @@ class Policy:
 
 
 def path() -> Path:
-    return Path(os.getenv("PROTOKOL_POLICY_FILE") or DEFAULT_PATH)
+    return Path(os.getenv("PROTOKOL_POLICY_FILE") or default_path())
 
 
 def load(file: Path | None = None) -> Policy:

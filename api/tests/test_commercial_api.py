@@ -101,7 +101,7 @@ def test_organisation_can_lock_every_setting(client, scratch, monkeypatch):
     monkeypatch.setattr(config, "POLICY", policy.Policy(present=True, lock_settings=True))
     response = client.post("/api/settings", json={"key": "", "model": "m", "verify": False})
     assert response.status_code == 403
-    assert "организация" in response.json()["detail"]
+    assert "organisation" in response.json()["detail"].lower()
 
 
 def test_organisation_can_fix_the_service_address(client, scratch, monkeypatch):
@@ -139,7 +139,7 @@ def test_expired_trial_stops_transcription(client, scratch, monkeypatch):
     storage.write_private(scratch / "trial.json", json.dumps({"started": started}))
     response = client.post("/api/transcribe", files={"file": ("a.wav", b"RIFF")})
     assert response.status_code == 402
-    assert "пробный период" in response.json()["detail"].lower()
+    assert "trial period" in response.json()["detail"].lower()
 
 
 @pytest.mark.parametrize(
@@ -162,7 +162,7 @@ def test_expired_trial_stops_every_paid_route(client, scratch, monkeypatch, meth
     response = client.request(method, path, **kwargs)
 
     assert response.status_code == 402
-    assert "пробный период" in response.json()["detail"].lower()
+    assert "trial period" in response.json()["detail"].lower()
 
 
 def test_installing_a_valid_licence_restores_access(client, scratch):

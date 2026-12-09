@@ -24,7 +24,7 @@ declare global {
       openScreenRecordingSettings?: () => void;
       /** `screen` is `systemPreferences.getMediaAccessStatus("screen")`; absent in shells
        *  built before it was reported, and then the page does not guess. */
-      getPermissionsStatus?: () => Promise<{ microphone: string; accessibility: boolean; screen?: string }>;
+      getPermissionsStatus?: () => Promise<{ platform?: string; microphone: string; accessibility: boolean; screen?: string }>;
       requestMicrophonePermission?: () => Promise<boolean>;
       /** Asks macOS to show its Accessibility prompt (`isTrustedAccessibilityClient(true)`). */
       requestAccessibilityPermission?: () => Promise<boolean>;
@@ -40,6 +40,7 @@ declare global {
       onDictationStop?: (callback: () => void) => () => void;
       onDictationCancel?: (callback: () => void) => () => void;
       onDictationUpdated?: (callback: () => void) => () => void;
+      onDictationModeFallback?: (callback: (payload: { requested: string; effective: string }) => void) => () => void;
       onTrayAction: (callback: (action: string) => void) => () => void;
       onCallDetected?: (callback: (appName: string) => void) => () => void;
       onCallEnded?: (callback: (appName: string) => void) => () => void;
@@ -430,7 +431,7 @@ export interface SettingsState {
   dictation_quiet_hours_start?: string;
   /** Quiet hours end (HH:MM). */
   dictation_quiet_hours_end?: string;
-  /** Delay before Cmd+V paste simulation (ms). */
+  /** Delay before paste simulation (ms). */
   dictation_paste_delay_ms?: number;
   /** Launch app at login. */
   start_at_login?: boolean;
@@ -438,7 +439,7 @@ export interface SettingsState {
   ui_language?: string;
   /** Interface scale, 1.0 is the design baseline. */
   text_scale?: number;
-  /** Recognition: `local` keeps the recording on this Mac, `remote` sends it out. */
+  /** Recognition: `local` keeps the recording on this computer, `remote` sends it out. */
   stt_engine?: "local" | "remote";
   /** The dialect the service speaks: `openai`, `deepgram` or `elevenlabs`. */
   stt_remote_provider?: string;
@@ -448,7 +449,7 @@ export interface SettingsState {
   stt_remote_key_hint?: string;
   /** A dictation stops itself after this many seconds; 0 is no limit. */
   dictation_max_seconds?: number;
-  /** What the organisation fixed on this Mac, if it deployed a policy. */
+  /** What the organisation fixed on this computer, if it deployed a policy. */
   policy: PolicyState;
 }
 
@@ -491,7 +492,7 @@ export async function getSettings(): Promise<SettingsState> {
   return response.json();
 }
 
-/** The stored choice: `system` follows macOS, the other two pin it. */
+/** The stored choice: `system` follows the operating system, the other two pin it. */
 export type ThemeMode = "system" | "light" | "dark";
 
 export async function saveTheme(theme: ThemeMode): Promise<void> {

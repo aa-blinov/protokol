@@ -126,7 +126,7 @@ Key characteristics:
   anchors the header, and the whole surface flips to a dark palette from one
   control.
 
-The interface language is Russian. The name on screen is "Протокол".
+The interface language is English by default, with Russian available in Settings. The name on screen is "Protokol".
 
 ## Colors
 

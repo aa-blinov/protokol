@@ -142,7 +142,7 @@ def start_server(model_path: str = "") -> dict[str, Any]:
     global _proc, _running_port, _running_model
     binary = find_llama_server()
     if not binary:
-        raise RuntimeError("llama-server не найден. Установите llama.cpp (brew install llama.cpp).")
+        raise RuntimeError("llama-server не найден. Установите llama.cpp и добавьте llama-server в PATH.")
 
     files = list_gguf_files()
     chosen = Path(model_path) if model_path else (Path(files[0]["path"]) if files else None)

@@ -1,8 +1,8 @@
-# Десктопное приложение (macOS Apple Silicon + Linux)
+# Десктопное приложение (macOS + Windows + Linux)
 
 Нативное приложение с двойным кликом: без Docker, без терминала. Electron рисует
 окно, рядом крутится Python-процесс (FastAPI + ONNX), который делает всю обработку.
-Основная цель: MacBook на Apple Silicon. Под Linux путь тоже собирается и проверен.
+Сборка и проверка идут отдельно на macOS, Windows и Linux.
 
 ```
 Electron окно  ──HTTP 127.0.0.1──►  Python sidecar (FastAPI + ONNX)
@@ -24,10 +24,13 @@ Electron кросс-платформенный, но бандл нет. Кажд
   и именно установка на маке делает доступным CoreML.
 - **`electron-builder` для `target: mac`** требует macOS: кодирование, подпись и
   нотариальное завершение делаются инструментами Xcode.
+- **Windows-бандл** собирается на Windows: `build.ps1` вызывает PyInstaller и
+  `electron-builder --win nsis --x64`, а `verify.ps1` проверяет sidecar, модели,
+  маскирование и OpenAPI.
 
-Поэтому `./desktop/build-macos.sh` запускается **на том MacBook**, где будет работать
+Поэтому `./desktop/build.sh --mac` запускается **на том MacBook**, где будет работать
 приложение. Под Linux всё собирается на Linux: `./desktop/build.sh --linux` даёт
-`AppImage` и `deb`, и этот путь проверен (см. ниже).
+`AppImage` и `deb`. Windows собирается только на Windows через `build.ps1`.
 
 ## Что нужно
 
@@ -37,8 +40,14 @@ Electron кросс-платформенный, но бандл нет. Кажд
 - Python 3.11+ (`brew install python@3.12`)
 - Xcode Command Line Tools (`xcode-select --install`) для кодирования `.app`
 
+**Windows 10/11 x64:**
+- Node.js 18+
+- Python 3.11+ из python.org или Microsoft Store
+- PowerShell 5.1+; Visual Studio не нужен, потому что PyAV и onnxruntime
+  поставляются готовыми wheel-пакетами
+
 **Linux:**
-- Node.js, Python 3.11+, `ffmpeg` (декодирование аудио)
+- Node.js, Python 3.11+
 - для сборки `deb` нужны `fakeroot`/`dpkg`; для запуска `AppImage` нужен FUSE
 
 Rust не нужен: оболочка на Electron.
@@ -51,23 +60,30 @@ Rust не нужен: оболочка на Electron.
 ./desktop/build.sh --linux  # принудительно linux
 ```
 
-`build-macos.sh` и `verify-macos.sh` тонкие обёртки над `build.sh --mac` и
-`verify.sh`, оставлены как документированные точки входа.
+```powershell
+# Windows 10/11 x64
+./desktop/build.ps1
+./desktop/verify.ps1
+```
+
+Для macOS используйте `build.sh --mac` и `verify.sh`; для Windows — `build.ps1` и
+`verify.ps1`.
 
 Скрипт проходит четыре шага и сам проверяет окружение:
 
 1. `web/` → `npm run build` (собранный интерфейс)
-2. `api/` → PyInstaller → `api/dist/sttshka-api/` (Python-процесс, **onedir**)
+2. `api/` → PyInstaller → `api/dist/protokol-api/` (Python-процесс, **onedir**)
 3. `desktop/` → `electron-builder` (цель под текущую платформу)
 4. Печатает, куда класть модели
 
 Python-зависимости ставятся в локальный `api/.venv`, который скрипт создаёт сам,
 если его нет. Это не случайность: `pip install` в системный Python сейчас падает с
 `externally-managed-environment` (PEP 668), и на Linux, и на Homebrew-питоне под
-macOS. Свой интерпретатор можно подставить через `STTSHKA_PYTHON=/путь/к/python`.
+macOS. Свой интерпретатор можно подставить через `PROTOKOL_PYTHON=/путь/к/python`.
 
 Результат:
-- macOS: `desktop/release/Протокол-<version>-arm64.dmg` и распакованный `.app`
+- macOS: `desktop/release/protokol-<version>-arm64.dmg` и `.zip`
+- Windows: `desktop/release/protokol-<version>-x64.exe` и `win-unpacked/`
 - Linux: `desktop/release/*<version>*.AppImage`, `*.deb` и `linux-unpacked/`
 
 `onedir`, а не `onefile`: однофайловый бандл распаковывает ~200 МБ нативных
@@ -77,8 +93,10 @@ macOS. Свой интерпретатор можно подставить че�
 ## Модели скачиваются при первом запуске
 
 Модели не входят в сборку: `.app` собирается без них. При первом запуске приложение
-предлагает скачать модели (около 620 МБ, один раз) с Hugging Face и кладёт их в
-`~/Library/Application Support/sttshka-desktop/models/`. Каждый файл закреплён за
+предлагает скачать модели (около 696 МиБ, один раз) с Hugging Face и кладёт их в
+`~/Library/Application Support/protokol-desktop/models/` на macOS,
+`%APPDATA%\protokol-desktop\models\` на Windows или
+`~/.config/protokol-desktop/models/` на Linux. Каждый файл закреплён за
 ревизией репозитория и проверяется по SHA-256 (`api/model_store.py`): если на
 Hugging Face что-то изменится, проверка не пройдёт и файл не встанет. Докачка
 продолжается с того места, где прервалась.
@@ -87,7 +105,7 @@ Hugging Face что-то изменится, проверка не пройдё�
 
 ```
 resources/
-├── sidecar/sttshka-api/   сайдкар (PyInstaller onedir) + _internal
+├── sidecar/protokol-api/ сайдкар (PyInstaller onedir) + _internal
 └── web/                   собранный веб-интерфейс
 ```
 
@@ -110,10 +128,10 @@ resources/
 подозрительно легко:
 
 - **Данные.** Sidecar читает историю из файла рядом с `.env`, то есть из
-  `STTSHKA_ENV_FILE`. Запущенный без него, он берёт путь внутри бандла и
-  показывает пустое приложение: контраста проверяется в разы меньше, а
-  документ открывать нечем. `verify.sh` задаёт `STTSHKA_ENV_FILE` на
-  пользовательский файл, если тот есть.
+  `PROTOKOL_ENV_FILE` (старое имя `STTSHKA_ENV_FILE` ещё читается). Запущенный без
+  него, он берёт путь внутри бандла и показывает пустое приложение: контраста
+  проверяется в разы меньше, а документ открывать нечем. `verify.sh` задаёт
+  `PROTOKOL_ENV_FILE` на пользовательский файл, если тот есть.
 - **Пустой результат.** `all({}.values()` — истина, поэтому проверка, чей
   селектор перестал совпадать с разметкой, отчитается «всё в порядке», ничего не
   сделав. Каждая такая проверка обязана падать, когда не нашла объект работы, а
@@ -139,7 +157,7 @@ resources/
 Вернуть CoreML можно без пересборки:
 
 ```bash
-USE_COREML=1 open "/Applications/Протокол.app"
+USE_COREML=1 open "/Applications/Protokol.app"
 ```
 
 Какой провайдер реально подхватился: видно в `GET /api/health`: `providers`
@@ -154,7 +172,7 @@ USE_COREML=1 open "/Applications/Протокол.app"
 
 По умолчанию сборка подписывается ad-hoc с hardened runtime: она работает на той машине,
 где собрана, а на других macOS предупредит, что разработчик не известен. Для личного
-использования достаточно правого клика → «Открыть» или `xattr -cr "/Applications/Протокол.app"`.
+использования достаточно правого клика → «Открыть» или `xattr -cr "/Applications/Protokol.app"`.
 В бандл входят `PrivacyInfo.xcprivacy` и текст политики конфиденциальности; секреты
 провайдеров хранятся в macOS Keychain, а ATS разрешает HTTP только для loopback.
 
@@ -212,8 +230,9 @@ Workflow сверяет версию тега с `web/package.json` и `desktop/
 | Путь | Что это |
 | --- | --- |
 | `desktop/main.js` | Оболочка: ищет свободный порт, запускает sidecar, ждёт `/api/health`, открывает окно |
-| `desktop/package.json` | `electron-builder` конфиг: цели `mac/arm64` и `linux` (AppImage, deb) |
-| `desktop/build.sh`, `desktop/verify.sh` | Сборка и проверка под текущую платформу; `build-macos.sh`/`verify-macos.sh`, обёртки |
+| `desktop/package.json` | `electron-builder` конфиг: macOS arm64, Windows x64 (NSIS), Linux (AppImage, deb) |
+| `desktop/build.sh`, `desktop/verify.sh` | Сборка и проверка на macOS и Linux |
+| `desktop/build.ps1`, `desktop/verify.ps1` | Сборка и проверка на Windows |
 | `desktop/entitlements.mac.plist` | Hardened runtime: JIT, локальная сеть, чтение файлов |
 | `api/protokol-api.spec` | PyInstaller spec для sidecar |
 | `api/main.py` | `__main__`-блок читает `PORT`/`HOST`, оболочке достаточно породить бинарь |
@@ -224,13 +243,13 @@ Workflow сверяет версию тега с `web/package.json` и `desktop/
 
 ```bash
 cd web && npm run build
-cd ../desktop && STTSHKA_PYTHON=python3 npx electron .
+cd ../desktop && PROTOKOL_PYTHON=python3 npx electron .
 ```
 
 Оболочка печатает адрес sidecar в stdout:
 
 ```
-[sttshka] sidecar ready on http://127.0.0.1:52341
+[protokol] sidecar ready on http://127.0.0.1:52341
 ```
 
 Если приложение не стартует, оно покажет диалог с хвостом лога sidecar: там и
@@ -261,10 +280,10 @@ cd ../desktop && STTSHKA_PYTHON=python3 npx electron .
 Если ставить поверх уже установленного приложения, старое надо убрать целиком:
 
 ```bash
-rm -rf "/Applications/Протокол.app"     # или перетащить в Finder, что заменяет
-ditto "desktop/release/mac-arm64/sttshka.app" "/Applications/Протокол.app"
-xattr -cr "/Applications/Протокол.app"
-codesign --verify --deep --strict "/Applications/Протокол.app"
+rm -rf "/Applications/Protokol.app"     # или перетащить в Finder, что заменяет
+ditto "desktop/release/mac-arm64/protokol.app" "/Applications/Protokol.app"
+xattr -cr "/Applications/Protokol.app"
+codesign --verify --deep --strict "/Applications/Protokol.app"
 ```
 
 `ditto` в существующий каталог **дописывает**, а не заменяет: файлы предыдущей

@@ -137,8 +137,8 @@ function humanizeMediaError(error: unknown, source: "mic" | "system"): Error {
   if (name === "NotAllowedError" || name === "PermissionDeniedError" || /permission|denied/i.test(msg)) {
     return new Error(
       source === "mic"
-        ? "Нет доступа к микрофону. Разрешите доступ в Настройках macOS → Конфиденциальность и безопасность → Микрофон."
-        : "Нет доступа к звуку компьютера. Разрешите «Запись экрана и системного аудио» в Настройках macOS и перезапустите приложение.",
+        ? "Нет доступа к микрофону. Разрешите его в настройках системы."
+        : "Нет доступа к звуку компьютера. Разрешите «Запись экрана и системного аудио» в настройках системы и перезапустите приложение.",
     );
   }
   if (name === "NotFoundError" || name === "DevicesNotFoundError") {

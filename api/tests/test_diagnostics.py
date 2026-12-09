@@ -127,7 +127,7 @@ class TestFile:
     def test_the_report_is_readable_and_redacted(self, log_dir):
         diagnostics.error("провайдер ответил 502", hint="повторите позже")
         report = diagnostics.report()
-        assert "Протокол: отчёт" in report
+        assert "Protokol: system report" in report
         assert "провайдер ответил 502" in report
         assert "что делать: повторите позже" in report
         assert "sk-" not in report
@@ -153,6 +153,12 @@ class TestLibraryRecords:
         assert item["error"] == "ValueError"
 
 
+def test_windows_peak_rss_uses_the_windows_api(monkeypatch):
+    monkeypatch.setattr(diagnostics, "resource", None)
+    monkeypatch.setattr(diagnostics, "_windows_peak_rss_mb", lambda: 123.4)
+    assert diagnostics._peak_rss_mb("win32") == 123.4
+
+
 class TestEndpoints:
     def test_the_problem_log_is_served(self, log_dir):
         with TestClient(api.app) as client:
@@ -166,7 +172,7 @@ class TestEndpoints:
             response = client.get("/api/logs/report")
         assert response.status_code == 200
         assert response.headers["content-type"].startswith("text/plain")
-        assert "отчёт о состоянии" in response.text
+        assert "system report" in response.text
 
     def test_a_failed_request_is_recorded_with_its_path(self, log_dir, monkeypatch):
         with TestClient(api.app) as client:

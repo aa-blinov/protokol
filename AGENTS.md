@@ -11,12 +11,13 @@ This file is what you need to work on the project without reading all of it.
 cd api && python3.12 -m venv .venv      # not bare python3: on macOS that is Xcode's 3.9 or 3.10
 .venv/bin/pip install -r requirements.txt
 .venv/bin/pip install pytest            # the tests; requirements.txt does not carry it
-.venv/bin/python -m pytest tests -q     # 612 tests, no network and no model files
+.venv/bin/python -m pytest tests -q     # 654 tests, no network and no model files
 cd ../web && npm install && npm run dev # the interface on :3000, /api is proxied
 cd ../web && npm run build              # the interface the desktop app ships
 cd ../desktop && STTSHKA_PYTHON=python3 npx electron .
-./desktop/build.sh                      # the bundle for this platform
-./desktop/verify.sh                     # the bundle, the models, a real inference
+./desktop/build.sh                      # macOS/Linux bundle for this platform
+./desktop/verify.sh                     # macOS/Linux bundle, models, real inference
+# Windows PowerShell: ./desktop/build.ps1 ; ./desktop/verify.ps1
 cd ../web && E2E_AUDIO=/path/call.wav npm run e2e
 ```
 
@@ -137,9 +138,9 @@ Python 3.11 or newer, Node 18 or newer. Always work inside a venv: pip refuses t
 - **A summary is not rewritten when the transcript is corrected.** The reply came from the
   text that was sent; the interface says so and offers to run it again.
 - **GitHub drops the Cyrillic part of an uploaded asset name.** A build named
-  «Протокол-1.0.0-arm64.dmg» lands as `-1.0.0-arm64.dmg` and the release page looks
+  «Protokol-1.0.0-arm64.dmg» lands as `-1.0.0-arm64.dmg` and the release page looks
   broken. `build.artifactName` keeps the files ASCII; the app itself is still
-  «Протокол».
+  «Protokol».
 - **Do not rename `await fetch(` to `await request(` in `web/src/api.ts`.** A bulk rename once made the wrapper call itself, every request failed, the errors were swallowed and the history came out empty.
 - **The dictation sounds are two values, and `DICTATION_SOUND` is a mirror.**
   The pair lives in `sounds.json` beside the settings file (`api/sounds.py`); the env
@@ -161,8 +162,8 @@ Python 3.11 or newer, Node 18 or newer. Always work inside a venv: pip refuses t
   and the summary-mode labels, so it translates them: `messages.translate` for one string,
   `messages.translated` for a payload, FIELDS only — a transcript, a summary or a meeting
   name that happens to read «Готово» must pass through untouched. The window names its
-  language in `X-UI-Language`, because `system` is `navigator.language`'s answer to give;
-  the sidecar would guess from the machine's locale and answer a Russian window in English.
+  language in `X-UI-Language`; English is the default and Russian is an explicit optional
+  choice. The sidecar never guesses from the machine's locale.
 - **Prompts are not translated.** `llm.SAFETY_PREFIX`, `PRESET_BODIES` and the dictation
   prompts read Russian transcripts; they stay Russian whatever the interface speaks.
 - **The models are 696 MiB on disk.** gigaam 214 MB, rubert-pii 448 MB, diarization 33 MB. The figure of about 0.9 GB in `download_models.sh`, in the API Dockerfile and in `desktop/build.sh` is out of date.
@@ -173,7 +174,7 @@ Python 3.11 or newer, Node 18 or newer. Always work inside a venv: pip refuses t
 - **The safety prefix in `api/llm.py` is not editable.** The user's requirement is appended to it and never replaces it. The recording is framed as data inside `<transcript>` tags, so that a request inside the transcript is read as content.
 - **A requirement that names personal data the recording does not hold is refused**, with the offending values named in the error. Two candidates for one name is a refusal, not a guess.
 - **The outbound requests carry masked text only, and there are as few as possible.** One request for a summary that fits, one per part plus one for the composing when it does not, and one more if the reply hit the token cap. A 5xx or a refused connection is retried; a timeout is not — the provider may already be generating, and a retry pays for the same summary twice. Transcription and masking work with the network off. The provider is asked not to keep the prompt, and every call says so.
-- **The interface is in Russian.** Copy, pluralisation and the speaker labels stay Russian. The documents in the repository are in English.
+- **The interface is English by default.** Russian remains an explicit optional language in Settings. Copy, pluralisation and speaker labels follow the selected language; the documents in the repository are in English.
 - **Comments explain why, never what.** The comments here carry the reasoning and the measurements, and they are the reason several of the traps above exist.
 - **Where a rule and the model disagree about a number, the longer span wins.** Masking something harmless is safe; missing it is not.
 

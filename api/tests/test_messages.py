@@ -15,9 +15,9 @@ from messages_en import MESSAGES, STAGES
 CYRILLIC = re.compile(r"[А-Яа-яЁё]")
 
 
-def test_russian_by_default() -> None:
+def test_english_by_default() -> None:
     messages.set_language(None, None)
-    assert messages.translate("Сейчас идёт загрузка моделей.") == "Сейчас идёт загрузка моделей."
+    assert messages.translate("Сейчас идёт загрузка моделей.") == "The models are downloading right now"
 
 
 def test_the_header_wins_over_the_stored_choice() -> None:
@@ -25,13 +25,9 @@ def test_the_header_wins_over_the_stored_choice() -> None:
     assert messages.translate("Сейчас идёт загрузка моделей.") == "The models are downloading right now"
 
 
-def test_a_system_setting_is_not_a_guess_by_the_sidecar() -> None:
-    """`system` is the window's answer to give: without a header we stay Russian.
-
-    Reading the machine's locale here instead would answer a macOS in English with
-    English errors inside a Russian window.
-    """
-    assert messages.set_language(None, "system") == "ru"
+def test_an_old_system_setting_falls_back_to_english() -> None:
+    """The sidecar never guesses the machine locale; English is the default."""
+    assert messages.set_language(None, "system") == "en"
 
 
 def test_a_value_inside_a_message_keeps_its_place() -> None:

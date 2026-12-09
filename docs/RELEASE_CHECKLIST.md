@@ -52,6 +52,13 @@ Run locally on the target platform:
 MODELS_DIR="$PWD/models" ./desktop/verify.sh
 ```
 
+Windows verification runs on a clean Windows 10/11 x64 machine:
+
+```powershell
+./desktop/build.ps1
+./desktop/verify.ps1
+```
+
 Then verify on a clean Mac that has never run a development build:
 
 1. Install from the DMG without `xattr` or Gatekeeper overrides.

@@ -8,7 +8,7 @@
 set -u
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-APP_NAME="Протокол"
+APP_NAME="Protokol"
 
 PASS=0
 FAIL=0
@@ -23,9 +23,9 @@ OS="$(uname -s)"
 ARCH="$(uname -m)"
 
 # Where the build actually lands. electron-builder names the bundle after the
-# package name (protokol.app) and puts it in an arch folder; the "Протокол.app"
+# package name (protokol.app) and puts it in an arch folder; the "Protokol.app"
 # name only appears inside the .dmg, once a person drags it out. Checking
-# release/Протокол.app -- which is what this script used to do -- therefore
+# release/Protokol.app -- which is what this script used to do -- therefore
 # never found anything, and every check below it reported FAIL against a
 # perfectly good build.
 resolve_macos_app() {

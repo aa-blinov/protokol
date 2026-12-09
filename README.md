@@ -2,11 +2,15 @@
 
 Transcribe a meeting recording on your own machine, mask the personal data in the transcript, and send only the tokenized text to a language model. The reply comes back with the names restored locally, and the original recording never leaves the computer — unless you switch recognition to a remote service, which says what that means before it does it.
 
-![The finished result: a transcript with highlighted entities, the masked text and the model reply](docs/screenshots/app-results.png)
+![The finished result: a transcript with highlighted entities, the summary and the masked text](docs/screenshots/app-results.png)
+
+| What the model receives | What stays on the computer |
+| --- | --- |
+| ![Masked text with placeholders](docs/screenshots/app-review.png) | ![The original transcript with highlighted personal data](docs/screenshots/app-diarization.png) |
 
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-**Download:** the macOS build is on the [releases page](https://github.com/aa-blinov/protokol/releases/latest) — `protokol-<version>-arm64.dmg`. The app runs without a licence for 14 days from the first launch.
+**Download:** the macOS build is on the [releases page](https://github.com/aa-blinov/protokol/releases/latest) — `protokol-<version>-arm64.dmg`. Windows and Linux packages are built from source with the commands below. The app runs without a licence for 14 days from the first launch.
 
 Product documentation: [docs/PRODUCT.md](docs/PRODUCT.md). For administrators: [docs/ADMIN.md](docs/ADMIN.md). Issuing licences: [docs/LICENSING.md](docs/LICENSING.md). Commercial release gates: [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md).
 
@@ -21,16 +25,24 @@ them before the first run instead:
 
 ```bash
 ./download_models.sh      # the ONNX models, about 0.7 GB, once
-./desktop/build.sh        # the target follows the platform: mac or linux
+./desktop/build.sh        # macOS or Linux; the target follows the platform
 ./desktop/verify.sh       # the bundle, the models and a real inference
+```
+
+On Windows, use PowerShell:
+
+```powershell
+./desktop/build.ps1       # NSIS x64 installer
+./desktop/verify.ps1      # the bundle, the models and a real inference
 ```
 
 | Platform | Command | Artefact |
 | --- | --- | --- |
 | macOS 13 or newer, Apple Silicon | `./desktop/build.sh --mac` | `protokol-<version>-arm64.dmg` and `.zip` |
+| Windows 10/11 x64 | `./desktop/build.ps1` | `protokol-<version>-x64.exe` |
 | Linux | `./desktop/build.sh --linux` | `AppImage` and `.deb` |
 
-Nothing is cross-compiled. A macOS bundle is built on a Mac and the Linux targets on Linux, because PyInstaller and `onnxruntime` produce a binary only for the machine that builds them.
+Nothing is cross-compiled. Each bundle is built on its own platform, because PyInstaller and `onnxruntime` produce a binary only for the machine that builds them.
 
 Docker, for development on any machine:
 
@@ -49,7 +61,7 @@ The app runs without a licence for 14 days from the first launch. After that it 
 ## What it does
 
 - **Transcribe on the CPU, locally.** The audio is decoded in process and recognised by GigaAM v3 (ONNX, int8). There is no limit on the length of a recording: a 75-minute file, 137 MB, was recognised in 1 minute 25 seconds. Nineteen speech models can be swapped in from the on-device catalogue — GigaAM, Whisper, NeMo, Vosk — and a model that writes dictated digits as words is marked as such, because a spoken phone number would then reach the provider unmasked.
-- **Choose where recognition runs.** «На этом Mac», the default, keeps the audio here. «Удалённый сервис» sends it to one of the services whose address and model are filled in for you — OpenAI, Groq, Together AI, Deepgram, ElevenLabs Scribe (all of them take Russian) — or to any compatible address of your own. That is the only setting whose price is privacy: the file leaves before masking, and the app says so in the section, on the review screen and on the document.
+- **Choose where recognition runs.** “On this computer”, the default, keeps the audio here. «Удалённый сервис» sends it to one of the services whose address and model are filled in for you — OpenAI, Groq, Together AI, Deepgram, ElevenLabs Scribe (all of them take Russian) — or to any compatible address of your own. That is the only setting whose price is privacy: the file leaves before masking, and the app says so in the section, on the review screen and on the document.
 - **Mask personal data before anything is sent.** Names, phones, passports, tax and insurance numbers, cards, addresses and access tokens become tokens such as `[PERSON_1]` and `[PHONE_1]`.
 - **Split a recording by speaker.** Turns carry a speaker label and a timecode. The labels are relative: the app never tells you who spoke.
 - **Read what the model will get, and what it costs.** The whole masked text and a cost estimate are on screen before the request, and a transcript with no summary is a legitimate outcome.
@@ -70,7 +82,7 @@ The app runs without a licence for 14 days from the first launch. After that it 
 - **Export the result.** Copy the transcript or the reply, download `.txt` or `.md`, or print to PDF.
 - **Search inside a transcript.** Matches are highlighted and Enter steps through them.
 - **Light and dark themes, and an interface scale** from 85% to 175% for a display further away.
-- **Russian and English.** The interface follows the system language and can be pinned either way in Settings: the labels, the API's own errors, the problem hints and the exported files all speak it. The English lives in `web/src/lib/i18n/en.ts` (keyed by the Russian string, so an untranslated line shows Russian instead of a blank) and in `api/messages_en.py` for what the sidecar writes. The prompts sent to the model stay Russian: they work on Russian transcripts.
+- **English by default, Russian optional.** The interface starts in English and can be switched to Russian in Settings: the labels, the API's own errors, the problem hints and the exported files all follow the selected language. The English lives in `web/src/lib/i18n/en.ts` (keyed by the Russian string) and in `api/messages.py` for what the sidecar writes. The prompts sent to the model stay Russian: they work on Russian transcripts.
 - **Diagnostics that name the cause.** «Показать проблемы» lists what failed, in which stage, and what to do about it; «Скопировать отчёт» gives support a text with keys and URLs redacted. A raw log tail is deliberately not shown.
 - **The window survives the engine.** If the sidecar stops, the history and the open transcript stay on screen with a restart button.
 - **An update checker** that reads this repository's releases. Signed/notarised builds also
@@ -142,8 +154,8 @@ Non-secret settings live in one file next to the settings, `.env` by default, or
 | `PROTOKOL_API_TOKEN` | none | When set, every `/api` call must carry it in `X-Protokol-Token`. The desktop shell generates one per launch and hands it to the window. |
 | `PROTOKOL_NICE` | `0` | `1` runs the sidecar at a lower priority, so the window keeps its turn while a long file pins a core. The shell sets it. |
 | `UI_TEXT_SCALE` | `1` | The interface scale, 0.85 to 1.75. Written by the settings panel. |
-| `UI_LANGUAGE` | `system` | `system`, `ru` or `en`. Written by the settings panel; the window also names its resolved language in `X-UI-Language` on every call. |
-| `DICTATION_HOTKEY` | `RightCmd` | The dictation key. |
+| `UI_LANGUAGE` | `en` | `en` by default, or `ru`. Written by the settings panel; the window also names its resolved language in `X-UI-Language` on every call. |
+| `DICTATION_HOTKEY` | `RightCmd` on macOS, `CommandOrControl+Shift+Space` elsewhere | The dictation key. |
 | `DICTATION_MAX_SECONDS` | `300` | A dictation stops itself after this long. `0` is no limit. |
 | `PROTOKOL_LICENSING` | `1` | Enforce the 14-day trial and signed licence. Set `0` only for development. |
 | `PROTOKOL_MAX_AUDIO_MB` | `200` | Maximum meeting upload read into memory. |
@@ -162,7 +174,7 @@ An administrator can fix the rules of the machine with one JSON file, read at st
 | `zdr` | `true` allows only providers with a zero data retention policy. |
 | `data_collection` | `deny` or `allow`, the same switch as `LLM_DATA_COLLECTION`. |
 
-The example file is [docs/policy.example.json](docs/policy.example.json), and the guide for administrators is [docs/ADMIN.md](docs/ADMIN.md). The interface speaks Russian and English: it follows the system language, and either can be pinned in Settings.
+The example file is [docs/policy.example.json](docs/policy.example.json), and the guide for administrators is [docs/ADMIN.md](docs/ADMIN.md). The interface is English by default; Russian can be selected in Settings.
 
 ## Development
 

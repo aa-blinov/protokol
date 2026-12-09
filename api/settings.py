@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlparse
@@ -348,10 +349,9 @@ START_AT_LOGIN_ENV = "START_AT_LOGIN"
 TEXT_SCALE_ENV = "UI_TEXT_SCALE"
 UI_LANGUAGE_ENV = "UI_LANGUAGE"
 
-#: `system` follows the machine, the other two pin it. The interface has two
-#: languages; anything else stored in the file is read as `system` rather than
-#: leaving the app in a language nobody chose.
-UI_LANGUAGES = ("system", "ru", "en")
+#: English is the product default; Russian remains an explicit optional choice.
+#: Anything unrecognised in an old settings file falls back to English.
+UI_LANGUAGES = ("en", "ru")
 DICTATION_MAX_SECONDS_ENV = "DICTATION_MAX_SECONDS"
 
 #: The interface scale. 1.0 is the design baseline: below it the small labels
@@ -378,12 +378,16 @@ def _save_env_value(env_name: str, value: str) -> None:
     write_private(path, "\n".join(kept) + "\n")
 
 
+def default_dictation_hotkey() -> str:
+    return "RightCmd" if sys.platform == "darwin" else "CommandOrControl+Shift+Space"
+
+
 def current_dictation_hotkey() -> str:
-    return (os.getenv(DICTATION_HOTKEY_ENV, "RightCmd") or "RightCmd").strip()
+    return (os.getenv(DICTATION_HOTKEY_ENV, default_dictation_hotkey()) or default_dictation_hotkey()).strip()
 
 
 def save_dictation_hotkey(hotkey: str) -> None:
-    clean = (hotkey or "RightCmd").strip() or "RightCmd"
+    clean = (hotkey or default_dictation_hotkey()).strip() or default_dictation_hotkey()
     _save_env_value(DICTATION_HOTKEY_ENV, clean)
 
 
@@ -396,13 +400,18 @@ def save_dictation_auto_paste(enabled: bool) -> None:
     _save_env_value(DICTATION_PASTE_ENV, "1" if enabled else "0")
 
 
+def default_dictation_mode() -> str:
+    return "hold" if sys.platform == "darwin" else "toggle"
+
+
 def current_dictation_mode() -> str:
-    val = (os.getenv(DICTATION_MODE_ENV, "hold") or "hold").strip().lower()
-    return val if val in ("toggle", "hold", "silence") else "hold"
+    fallback = default_dictation_mode()
+    val = (os.getenv(DICTATION_MODE_ENV, fallback) or fallback).strip().lower()
+    return val if val in ("toggle", "hold", "silence") else fallback
 
 
 def save_dictation_mode(mode: str) -> None:
-    clean = mode if mode in ("toggle", "hold", "silence") else "hold"
+    clean = mode if mode in ("toggle", "hold", "silence") else default_dictation_mode()
     _save_env_value(DICTATION_MODE_ENV, clean)
 
 
@@ -433,14 +442,14 @@ def save_dictation_sound(sound: str) -> None:
 
 
 def current_ui_language() -> str:
-    """Which language the interface speaks: `system`, `ru` or `en`."""
-    raw = (os.getenv(UI_LANGUAGE_ENV, "system") or "system").strip().lower()
-    return raw if raw in UI_LANGUAGES else "system"
+    """Which language the interface speaks: `en` by default, or `ru`."""
+    raw = (os.getenv(UI_LANGUAGE_ENV, "en") or "en").strip().lower()
+    return raw if raw in UI_LANGUAGES else "en"
 
 
 def save_ui_language(value: str) -> None:
-    clean = (value or "system").strip().lower()
-    _save_env_value(UI_LANGUAGE_ENV, clean if clean in UI_LANGUAGES else "system")
+    clean = (value or "en").strip().lower()
+    _save_env_value(UI_LANGUAGE_ENV, clean if clean in UI_LANGUAGES else "en")
 
 
 def current_text_scale() -> float:
