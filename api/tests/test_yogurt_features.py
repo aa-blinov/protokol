@@ -54,8 +54,14 @@ SAMPLE_SESSIONS = [
 ]
 
 
+class _NoNer:
+    def predict(self, text):
+        return []
+
+
 def test_ask_across_meetings_masks_and_restores(monkeypatch):
     monkeypatch.setattr(api, "read_sessions", lambda: SAMPLE_SESSIONS)
+    monkeypatch.setattr(api, "get_ner", lambda: _NoNer())
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
 
     captured_prompts: list[str] = []
@@ -157,6 +163,7 @@ def test_jargon_persists_and_enters_ask_prompt(monkeypatch):
     assert st_mod.current_jargon() == ["Протокол", "GigaAM"]
 
     monkeypatch.setattr(api, "read_sessions", lambda: SAMPLE_SESSIONS)
+    monkeypatch.setattr(api, "get_ner", lambda: _NoNer())
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
 
     captured: list[str] = []

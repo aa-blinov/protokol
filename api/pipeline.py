@@ -18,6 +18,7 @@ import analysis_cache
 import llm
 import masking
 from dialogue import Word
+from stt import TARGET_SAMPLE_RATE
 
 
 @dataclass(frozen=True)
@@ -98,6 +99,14 @@ class PipelineOrchestrator:
             raise RuntimeError("STT engine is not configured")
         text, duration = self._stt.transcribe(audio, suffix)
         return TranscriptResult(text=text, duration_sec=duration)
+
+    def transcribe_samples(self, samples: np.ndarray) -> TranscriptResult:
+        if self._stt is None:
+            raise RuntimeError("STT engine is not configured")
+        return TranscriptResult(
+            text=self._stt.transcribe_samples(samples),
+            duration_sec=len(samples) / TARGET_SAMPLE_RATE,
+        )
 
     def mask(self, text: str, known_map: dict[str, str] | None = None) -> MaskedDocument:
         result = masking.mask_preserving_tokens(text, self._masker, known_map)

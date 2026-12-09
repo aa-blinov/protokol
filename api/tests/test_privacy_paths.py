@@ -38,16 +38,25 @@ def client(tmp_path, monkeypatch):
 
 
 class _NoNer:
-    """No model files in a test run: this one finds one name, nothing else."""
+    """Small deterministic stand-in for the model in model-free test runs."""
 
     def predict(self, text: str) -> list:
-        found = re.search(r"Иван\w*\s+Петров\w*", text)
-        if found is None:
-            return []
-        return [masking.Span(found.start(), found.end(), "PERSON", "PERSON")]
+        spans = []
+        for pattern, label in (
+            (r"Иван\w*\s+Петров\w*", "PERSON"),
+            (r"\b(?:Петров|Смирнов)\w*\b", "PERSON"),
+            (r"\+?7[\s()-]*\d{3}[\s-]*\d{3}[\s-]*\d{2}[\s-]*\d{2}", "PHONE"),
+        ):
+            for found in re.finditer(pattern, text):
+                spans.append(masking.Span(found.start(), found.end(), label, label))
+        return spans
 
 
 class TestGlossary:
+    @pytest.fixture(autouse=True)
+    def fake_ner(self, monkeypatch):
+        monkeypatch.setattr(api, "get_ner", lambda: _NoNer())
+
     def test_a_name_in_the_glossary_travels_as_its_token(self, monkeypatch):
         monkeypatch.setenv("LLM_JARGON", "Петров\nскрам")
         line = api._jargon_line(ENTITY_MAP)
@@ -206,6 +215,10 @@ class TestMaskedTextFromTheInterface:
 
 
 class TestMaskingPolicy:
+    @pytest.fixture(autouse=True)
+    def fake_ner(self, monkeypatch):
+        monkeypatch.setattr(api, "get_ner", lambda: _NoNer())
+
     def test_the_organisation_can_forbid_turning_masking_off(self, client, monkeypatch):
         monkeypatch.setattr(config, "POLICY", policy.Policy(present=True, mask_pii=True))
         response = client.post("/api/settings", json={"mask_pii": False})

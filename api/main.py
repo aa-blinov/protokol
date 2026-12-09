@@ -2010,9 +2010,11 @@ async def transcribe(file: UploadFile = File(...)) -> schemas.TranscribeResponse
     audio = await _read_audio_upload(file, config.MAX_AUDIO_UPLOAD_BYTES)
     if not audio:
         raise HTTPException(400, "Empty file")
-    suffix = _suffix(file.filename)
     try:
-        result = get_pipeline(get_stt()).transcribe(audio, suffix)
+        # Validate and decode before loading a model. A malformed file should be a
+        # 400 even on a machine where the recogniser has not been downloaded yet.
+        samples = Stt.decode(audio)
+        result = get_pipeline(get_stt()).transcribe_samples(samples)
     except ValueError as error:
         raise HTTPException(400, readable_audio_error(str(error))) from error
     return schemas.TranscribeResponse(text=result.text, duration_sec=round(result.duration_sec, 2))
