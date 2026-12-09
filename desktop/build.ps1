@@ -64,11 +64,11 @@ try {
     if (-not (Test-Path "node_modules")) { npm ci }
     if ($LASTEXITCODE -ne 0) { throw "npm ci failed in desktop" }
     $env:CSC_IDENTITY_AUTO_DISCOVERY = "false"
-    npx electron-builder --win dir --x64
+    npx electron-builder --win dir --x64 --publish never
     if ($LASTEXITCODE -ne 0) { throw "electron-builder could not unpack the Windows app" }
     $AppDir = Join-Path (Get-Location) "release\win-unpacked"
     if (-not (Test-Path $AppDir)) { throw "Missing $AppDir" }
-    npx electron-builder --win nsis --x64 --prepackaged $AppDir
+    npx electron-builder --win nsis --x64 --prepackaged $AppDir --publish never
     if ($LASTEXITCODE -ne 0) { throw "electron-builder could not create the NSIS installer" }
     $Installer = Get-ChildItem "release\protokol-*-x64.exe" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if (-not $Installer) { throw "No Windows installer was produced" }

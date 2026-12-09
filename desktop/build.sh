@@ -147,9 +147,9 @@ if [ "$TARGET" = mac ]; then
     swiftc -O "$ROOT/desktop/keymon.swift" -o "$ROOT/desktop/bin/keymon"
   fi
   if [ -n "$IDENTITY" ]; then
-    npx electron-builder --mac dir --arm64 --config.extraMetadata.protokol.autoUpdate=true
+    npx electron-builder --mac dir --arm64 --publish never --config.extraMetadata.protokol.autoUpdate=true
   else
-    npx electron-builder --mac dir --arm64
+    npx electron-builder --mac dir --arm64 --publish never
   fi
 
   APP_DIR="$ROOT/desktop/release/mac-arm64/protokol.app"
@@ -202,7 +202,7 @@ if [ "$TARGET" = mac ]; then
   fi
 
   # electron-builder does not repack a prepackaged app, so the signature survives into the images.
-  npx electron-builder --mac dmg zip --arm64 --prepackaged "$APP_DIR"
+  npx electron-builder --mac dmg zip --arm64 --prepackaged "$APP_DIR" --publish never
 
   DMG="$(ls -t "$ROOT"/desktop/release/*.dmg | head -n 1)"
   if [ -n "$IDENTITY" ] && [ -n "$NOTARY_PROFILE" ]; then
