@@ -142,3 +142,42 @@ jobs:
           body_path: CHANGELOG.md
           fail_on_unmatched_files: true
           files: desktop/release/*.exe
+
+  integrity:
+    name: Add checksums and build provenance
+    needs: [macos, windows]
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download published assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p release-assets
+          gh release download "${GITHUB_REF_NAME}" --dir release-assets --pattern "*"
+
+      - name: Write SHA256SUMS.txt
+        working-directory: release-assets
+        run: |
+          for file in *; do
+            if [ -f "$file" ] && [ "$file" != "SHA256SUMS.txt" ]; then
+              sha256sum "$file"
+            fi
+          done > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Attest the build
+        uses: actions/attest@v4
+        with:
+          subject-path: release-assets/*
+
+      - name: Upload checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${GITHUB_REF_NAME}" release-assets/SHA256SUMS.txt --clobber

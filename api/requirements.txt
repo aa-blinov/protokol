@@ -20,3 +20,6 @@ av>=19.0.1
 # collected into the PyInstaller bundle too (see sttshka-api.spec).
 pymorphy3>=2.0.6
 pymorphy3-dicts-ru>=2.4.417150.4580142
+
+# Native Windows dictation: hold-to-talk and safe Ctrl+V delivery.
+pywin32>=311; platform_system == "Windows"

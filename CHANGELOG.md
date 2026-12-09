@@ -11,6 +11,18 @@ All notable changes to protokol. Versions are ordered newest first.
   works on the code next.
 -->
 
+## [1.3.4] - 2026-12-09
+
+### Windows
+
+- Added native hold-to-talk through the bundled sidecar and `pywin32`; Windows no longer falls back to toggle mode when a working helper is available.
+- Replaced PowerShell `SendKeys` with native Ctrl+V delivery that waits for held modifiers and function keys, preserves the person's Ctrl, and refuses Paste Special shortcuts.
+- File hand-off now rejects UNC and Windows device paths and keeps files queued until the renderer acknowledges them.
+- The sidecar starts hidden with unbuffered UTF-8 output and telemetry disabled; Windows uses a themed title bar and an auto-hiding menu bar.
+- Login items pass `--hidden`; Electron fuses disable Node-as-Node, inspection and unsigned ASAR loading.
+- Builds smoke-test the sidecar before packaging, register Protokol in "Open with" without changing defaults, and lower sidecar priority with `BELOW_NORMAL_PRIORITY_CLASS`.
+- Releases include SHA-256 checksums and Sigstore build attestations for unsigned installers.
+
 ## [1.3.3] - 2026-12-09
 
 ### Changed

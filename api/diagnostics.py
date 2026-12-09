@@ -434,6 +434,15 @@ def resources() -> dict[str, Any]:
     }
 
 
+def _windows_lower_priority() -> bool:
+    import ctypes
+
+    kernel32 = ctypes.windll.kernel32
+    # BELOW_NORMAL_PRIORITY_CLASS, not PROCESS_MODE_BACKGROUND_BEGIN: the latter
+    # can pin work to efficiency cores and turn a long file into a much longer one.
+    return bool(kernel32.SetPriorityClass(kernel32.GetCurrentProcess(), 0x00004000))
+
+
 def lower_priority(offset: int = 5) -> bool:
     """Give the rest of the machine a turn while a long file is being processed.
 
@@ -442,6 +451,8 @@ def lower_priority(offset: int = 5) -> bool:
     the analysis and keeps the person able to type while it runs.
     """
     try:
+        if sys.platform == "win32":
+            return _windows_lower_priority()
         os.setpriority(os.PRIO_PROCESS, 0, offset)
         return True
     except (AttributeError, OSError):

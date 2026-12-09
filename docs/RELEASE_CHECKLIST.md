@@ -42,7 +42,18 @@ publishing. Test the full path once on a clean runner and record the result.
 Replace the owner placeholders in `docs/PRIVACY.md` with a monitored contact and a
 request process before shipping.
 
-## 4. Release verification
+## 4. Release integrity
+
+The release workflow publishes `SHA256SUMS.txt` and a Sigstore build attestation for
+every installer. Verify a downloaded file with:
+
+```bash
+gh attestation verify <file> --repo aa-blinov/protokol
+```
+
+The install notes live in [INSTALL.md](INSTALL.md).
+
+## 5. Release verification
 
 Run locally on the target platform:
 

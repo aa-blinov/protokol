@@ -161,6 +161,12 @@ def test_windows_peak_rss_uses_the_windows_api(monkeypatch):
     assert diagnostics._peak_rss_mb("win32") == 123.4
 
 
+def test_windows_lower_priority_uses_the_native_priority_class(monkeypatch):
+    monkeypatch.setattr(diagnostics.sys, "platform", "win32")
+    monkeypatch.setattr(diagnostics, "_windows_lower_priority", lambda: True)
+    assert diagnostics.lower_priority() is True
+
+
 class TestEndpoints:
     def test_the_problem_log_is_served(self, log_dir):
         with TestClient(api.app) as client:

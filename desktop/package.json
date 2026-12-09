@@ -1,7 +1,7 @@
 {
   "name": "protokol-desktop",
   "private": true,
-  "version": "1.3.3",
+  "version": "1.3.4",
   "description": "Protokol — private meeting transcription for macOS, Windows and Linux",
   "homepage": "https://github.com/aa-blinov/protokol",
   "main": "main.js",
@@ -9,12 +9,13 @@
   "license": "MIT",
   "scripts": {
     "start": "electron .",
-    "test": "node --test origin.test.js updater.test.js",
+    "test": "node --test origin.test.js updater.test.js file-inbox.test.js",
     "build:mac": "electron-builder --mac",
     "build:mac:arm64": "electron-builder --mac dmg zip --arm64",
     "build:win": "electron-builder --win nsis --x64"
   },
   "devDependencies": {
+    "@electron/fuses": "^2.1.3",
     "electron": "^45.5.0",
     "electron-builder": "^25.1.8"
   },
@@ -25,12 +26,14 @@
     "executableName": "protokol",
     "artifactName": "protokol-${version}-${arch}.${ext}",
     "directories": {
-      "output": "release"
+      "output": "release",
+      "buildResources": "build"
     },
     "files": [
       "main.js",
       "preload.js",
       "origin.js",
+      "file-inbox.js",
       "updater.js",
       "icon.png",
       "PrivacyInfo.xcprivacy"
@@ -131,6 +134,7 @@
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false,
       "artifactName": "protokol-${version}-${arch}.${ext}"
     },
     "linux": {

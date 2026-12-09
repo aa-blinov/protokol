@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld("protokolDesktop", {
     ipcRenderer.on("open-audio-file", handler);
     return () => ipcRenderer.removeListener("open-audio-file", handler);
   },
+  ackOpenAudioFile: (filePath) => ipcRenderer.send("open-audio-file-ack", String(filePath || "")),
   onDictationToggle: (callback) => {
     const handler = () => callback();
     ipcRenderer.on("dictation-toggle", handler);

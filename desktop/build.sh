@@ -112,6 +112,8 @@ cd "$ROOT/api"
 rm -rf dist build
 "$PYTHON" -m PyInstaller --noconfirm --clean protokol-api.spec
 [ -x "dist/protokol-api/protokol-api" ] || fail "PyInstaller не собрал бинарь sidecar"
+  node "$ROOT/desktop/smoke-sidecar.mjs" "$ROOT/api/dist/protokol-api/protokol-api" "$ROOT/web/dist" \
+    || fail "Собранный sidecar не прошёл стартовую проверку"
 
 # ----------------------------------------------------------- desktop bundle
 say "3/4  Сборка приложения (electron-builder)"

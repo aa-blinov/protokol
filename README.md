@@ -10,7 +10,7 @@ Transcribe a meeting recording on your own machine, mask the personal data in th
 
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-**Download:** the macOS build is on the [releases page](https://github.com/aa-blinov/protokol/releases/latest) — `protokol-<version>-arm64.dmg`. Windows and Linux packages are built from source with the commands below. The app runs without a licence for 14 days from the first launch.
+**Download:** macOS and Windows builds are on the [releases page](https://github.com/aa-blinov/protokol/releases/latest). The app runs without a licence for 14 days from the first launch. See [docs/INSTALL.md](docs/INSTALL.md) for SmartScreen/Gatekeeper notes, SHA-256 checksums and build attestations.
 
 Product documentation: [docs/PRODUCT.md](docs/PRODUCT.md). For administrators: [docs/ADMIN.md](docs/ADMIN.md). Issuing licences: [docs/LICENSING.md](docs/LICENSING.md). Commercial release gates: [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md).
 
@@ -41,6 +41,8 @@ On Windows, use PowerShell:
 | macOS 13 or newer, Apple Silicon | `./desktop/build.sh --mac` | `protokol-<version>-arm64.dmg` and `.zip` |
 | Windows 10/11 x64 | `./desktop/build.ps1` | `protokol-<version>-x64.exe` |
 | Linux | `./desktop/build.sh --linux` | `AppImage` and `.deb` |
+
+Linux packages are built from source; the release page currently hosts macOS and Windows artefacts.
 
 Nothing is cross-compiled. Each bundle is built on its own platform, because PyInstaller and `onnxruntime` produce a binary only for the machine that builds them.
 

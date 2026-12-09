@@ -10,3 +10,7 @@ export function defaultDictationHotkey(): string {
 export function defaultDictationMode(): "hold" | "toggle" {
   return isMacPlatform() ? "hold" : "toggle";
 }
+
+export function supportsHoldMode(): boolean {
+  return typeof navigator !== "undefined" && /Mac|Win/i.test(navigator.platform || navigator.userAgent);
+}

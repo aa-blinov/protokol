@@ -34,7 +34,8 @@ declare global {
       setWindowTitle?: (title: string) => void;
       getDesktopLogs?: () => Promise<string>;
       deliverDictation?: (text: string) => Promise<{ copied: boolean; pasted: boolean }>;
-      onOpenAudioFile?: (callback: (payload: { name: string; bytes: Uint8Array }) => void) => () => void;
+      onOpenAudioFile?: (callback: (payload: { name: string; path?: string; bytes: Uint8Array }) => void) => () => void;
+      ackOpenAudioFile?: (filePath: string) => void;
       onDictationToggle?: (callback: () => void) => () => void;
       onDictationStart?: (callback: () => void) => () => void;
       onDictationStop?: (callback: () => void) => () => void;

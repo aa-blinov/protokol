@@ -55,6 +55,8 @@ try {
     if (-not (Test-Path "dist\protokol-api\protokol-api.exe")) {
         throw "PyInstaller did not produce dist\protokol-api\protokol-api.exe"
     }
+    node "$Root\desktop\smoke-sidecar.mjs" "$Root\api\dist\protokol-api\protokol-api.exe" "$Root\web\dist"
+    if ($LASTEXITCODE -ne 0) { throw "The built sidecar failed its startup smoke check" }
 } finally {
     Pop-Location
 }

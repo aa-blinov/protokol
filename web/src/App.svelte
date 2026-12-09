@@ -1587,6 +1587,7 @@
       if (!payload?.name || !payload?.bytes) return;
       const file = new File([new Uint8Array(payload.bytes)], payload.name);
       if (!recording) enqueue(file);
+      window.protokolDesktop?.ackOpenAudioFile?.(payload.path || payload.name);
     });
     if (typeof window !== "undefined" && window.matchMedia) {
       const mq = window.matchMedia("(prefers-color-scheme: dark)");

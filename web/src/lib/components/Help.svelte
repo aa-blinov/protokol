@@ -7,13 +7,14 @@
   import McpClientIcon from "./McpClientIcon.svelte";
   import PrivacySummary from "./PrivacySummary.svelte";
   import type { SettingsState } from "../../api";
-  import { isMacPlatform } from "../platform";
+  import { isMacPlatform, supportsHoldMode } from "../platform";
 
   export let onStartOnboarding: () => void = () => {};
   export let onOpenSettings: () => void = () => {};
   /** The settings as they are, so the privacy section describes this machine. */
   export let settings: SettingsState | null = null;
   const isMac = isMacPlatform();
+  const canHold = supportsHoldMode();
 
   type McpTarget =
     | "claude-code"
@@ -201,9 +202,9 @@
         </li>
         <li>
           <strong class="text-ink">{t('Режимы и защита:')}</strong>
-          {isMac
+          {canHold
             ? t('в разделе «Диктовка» можно выбрать режим (удержание, переключатель, автостоп по паузе) и порог минимального удержания (200 мс), чтобы случайные касания не запускали запись.')
-            : t('в разделе «Диктовка» можно выбрать переключатель или автостоп по паузе. Удержание клавиши доступно только на macOS.')}
+            : t('в разделе «Диктовка» можно выбрать переключатель или автостоп по паузе.')}
         </li>
         <li>
           <strong class="text-ink">{t('Звук, VAD и комфорт:')}</strong>

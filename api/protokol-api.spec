@@ -24,9 +24,17 @@ for package in ("onnxruntime", "onnx_asr", "transformers", "tokenizers", "av", "
 # uvicorn launches via programmatic API in main.py's __main__ block.
 hiddenimports += ["uvicorn.logging", "uvicorn.loops.auto", "uvicorn.protocols.http.auto", "uvicorn.lifespan.on"]
 
+# The Windows input helper imports these only when the packaged sidecar is run
+# with --paste or --monitor, so the normal API start path cannot reveal them.
+import importlib.util
+
+for module in ("win32api", "win32con", "win32event", "win32gui", "win32timezone"):
+    if importlib.util.find_spec(module) is not None:
+        hiddenimports.append(module)
+
 a = Analysis(
-    ["main.py"],
-    pathex=[],
+    ["launcher.py"],
+    pathex=[str(_spec_dir)],
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
@@ -51,7 +59,9 @@ exe = EXE(
     bootloader_ignore_signals=False,
     strip=False,
     upx=False,
-    console=False,
+    # The Windows input helper speaks JSON lines over stdout. Electron starts
+    # the child with windowsHide, so a console-enabled bundle shows no window.
+    console=True,
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,

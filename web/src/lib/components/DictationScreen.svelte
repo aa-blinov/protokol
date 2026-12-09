@@ -5,7 +5,7 @@
   import { onDestroy, onMount } from "svelte";
   import { getSettings, saveSettingsPatch, type SettingsState } from "../../api";
   import PermissionsStatus from "./PermissionsStatus.svelte";
-  import { defaultDictationHotkey, defaultDictationMode, isMacPlatform } from "../platform";
+  import { defaultDictationHotkey, defaultDictationMode, isMacPlatform, supportsHoldMode } from "../platform";
   import {
     chooseCue,
     chooseTheme,
@@ -25,6 +25,7 @@
   export let onOpenSettings: () => void = () => {};
 
   const isMac = isMacPlatform();
+  const canHold = supportsHoldMode();
   const HOTKEY_OPTIONS = [
     ...(isMac ? [
       { value: "RightCmd", keys: ["Правый ⌘"], hint: t('по умолчанию') },
@@ -74,7 +75,7 @@
   let micTestTimer: ReturnType<typeof setInterval> | null = null;
 
   const MODE_OPTIONS = [
-    ...(isMac ? [{ value: "hold", label: t('По удержанию (держите клавишу — отпустите, чтобы вставить)') }] : []),
+    ...(canHold ? [{ value: "hold", label: t('По удержанию (держите клавишу — отпустите, чтобы вставить)') }] : []),
     { value: "toggle", label: t('Переключатель (нажал — говорю — нажал)') },
     { value: "silence", label: t('Автостоп по паузе (1,6 с тишины)') },
   ];

@@ -5,7 +5,7 @@
  * from 127.0.0.1, so the window is a plain local page — no CORS, no proxy, and
  * nothing listens outside the machine.
  */
-const { app, BrowserWindow, Menu, Notification, Tray, clipboard, dialog, globalShortcut, ipcMain, nativeImage, screen, session, shell, systemPreferences } = require("electron");
+const { app, BrowserWindow, Menu, Notification, Tray, clipboard, dialog, globalShortcut, ipcMain, nativeImage, nativeTheme, screen, session, shell, systemPreferences } = require("electron");
 const crypto = require("node:crypto");
 const { execFile, spawn } = require("node:child_process");
 const fs = require("node:fs");
@@ -13,11 +13,14 @@ const http = require("node:http");
 const net = require("node:net");
 const path = require("node:path");
 const { sameOrigin: allowedOrigin } = require("./origin");
+const { createFileInbox, isCleanAbsolutePath } = require("./file-inbox");
 const { autoUpdater } = require("electron-updater");
 const { setupAutoUpdater } = require("./updater");
 const packageJson = require("./package.json");
 
 const STARTUP_TIMEOUT_MS = 120_000; // first run compiles/loads ONNX models
+const HIDDEN_FLAG = "--hidden";
+const startedHidden = process.argv.includes(HIDDEN_FLAG);
 
 // Handed to the sidecar and to the window it serves. The API is on 127.0.0.1, which
 // every process on this machine can reach; the token is what makes the difference
@@ -52,29 +55,30 @@ let dictationHoldDownAt = 0;
 let mutedSystemForDictation = false;
 let cancelShortcutRegistered = false;
 let keymonProc = null;
-const pendingFiles = [];
+let windowsInputProc = null;
+
+const fileInbox = createFileInbox({
+  send: deliverAudioFile,
+  canSend: () => Boolean(mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isLoading()),
+});
 
 function queueAudioFile(filePath) {
-  if (!filePath || typeof filePath !== "string") return;
+  if (!isCleanAbsolutePath(filePath)) return;
   if (!fs.existsSync(filePath)) return;
-  pendingFiles.push(filePath);
-  void flushPendingFiles();
+  fileInbox.add(filePath);
 }
 
-async function flushPendingFiles() {
-  if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isLoading()) return;
-  while (pendingFiles.length > 0) {
-    const filePath = pendingFiles.shift();
-    if (!filePath) continue;
-    try {
-      const buf = await fs.promises.readFile(filePath);
-      mainWindow.webContents.send("open-audio-file", {
-        name: path.basename(filePath),
-        bytes: new Uint8Array(buf),
-      });
-    } catch {
-      /* ignore unreadable file */
-    }
+async function deliverAudioFile(filePath) {
+  try {
+    const buf = await fs.promises.readFile(filePath);
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    mainWindow.webContents.send("open-audio-file", {
+      name: path.basename(filePath),
+      path: filePath,
+      bytes: new Uint8Array(buf),
+    });
+  } catch {
+    fileInbox.ack(filePath);
   }
 }
 
@@ -98,6 +102,23 @@ app.on("open-file", (event, filePath) => {
   focusMainWindow();
   queueAudioFile(filePath);
 });
+
+function titleBarOverlay() {
+  const dark = nativeTheme.shouldUseDarkColors;
+  return {
+    color: dark ? "#1d2021" : "#fbf1c7",
+    symbolColor: dark ? "#ebdbb2" : "#3c3836",
+    height: 34,
+  };
+}
+
+function refreshTitleBars() {
+  for (const win of [mainWindow, settingsWindow]) {
+    if (win && !win.isDestroyed() && process.platform === "win32") {
+      win.setTitleBarOverlay(titleBarOverlay());
+    }
+  }
+}
 
 // The app builds its own menu. Without this, macOS shows Electron's default menu
 // with DevTools and no Settings shortcut. Renderer actions use the same tray-action
@@ -414,6 +435,64 @@ function startKeymon(hotkey) {
   return true;
 }
 
+function stopWindowsInputHelper() {
+  if (windowsInputProc) {
+    try {
+      windowsInputProc.kill();
+    } catch {
+      /* ignore */
+    }
+    windowsInputProc = null;
+  }
+}
+
+function windowsInputCommand(args) {
+  if (app.isPackaged) {
+    const exe = process.platform === "win32" ? "protokol-api.exe" : "protokol-api";
+    return {
+      command: path.join(process.resourcesPath, "sidecar", "protokol-api", exe),
+      args,
+      cwd: path.join(process.resourcesPath, "sidecar", "protokol-api"),
+    };
+  }
+  return {
+    command: process.env.PROTOKOL_PYTHON || process.env.STTSHKA_PYTHON || "python",
+    args: [path.join(__dirname, "..", "api", "windows_input.py"), ...args],
+    cwd: path.join(__dirname, "..", "api"),
+  };
+}
+
+function startWindowsInputHelper(hotkey) {
+  stopWindowsInputHelper();
+  if (process.platform !== "win32") return false;
+  const { command, args, cwd } = windowsInputCommand(["--monitor", hotkey]);
+  const proc = spawn(command, args, { cwd, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+  windowsInputProc = proc;
+  let buf = "";
+  proc.stdout.on("data", (chunk) => {
+    buf += chunk.toString("utf8");
+    const lines = buf.split("\n");
+    buf = lines.pop() || "";
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      try {
+        const msg = JSON.parse(trimmed);
+        if (msg.event === "down") void triggerDictation("start");
+        else if (msg.event === "up") void triggerDictation("stop");
+        else if (msg.error) reportHotkey(hotkey, false);
+      } catch {
+        /* ignore malformed line */
+      }
+    }
+  });
+  proc.on("error", () => reportHotkey(hotkey, false));
+  proc.on("exit", () => {
+    if (windowsInputProc === proc) windowsInputProc = null;
+  });
+  return true;
+}
+
 function registerDictationHotkey(nextHotkey, nextMode = dictationMode) {
   let clean = String(nextHotkey || "").trim() || "CommandOrControl+Shift+Space";
   if (process.platform !== "darwin" && (clean === "RightCmd" || clean === "RightOption")) {
@@ -421,20 +500,30 @@ function registerDictationHotkey(nextHotkey, nextMode = dictationMode) {
   }
   const modeClean = nextMode === "hold" || nextMode === "silence" ? nextMode : "toggle";
   stopKeymon();
+  stopWindowsInputHelper();
   globalShortcut.unregisterAll();
   dictationHotkey = clean;
-  // keymon is macOS-only. Elsewhere a global shortcut reports presses but not
-  // key-up, so hold mode would leave the microphone open until a second press.
-  dictationMode = process.platform === "darwin" ? modeClean : modeClean === "hold" ? "toggle" : modeClean;
-  if (dictationMode !== modeClean) {
-    mainWindow?.webContents.send("dictation-mode-fallback", { requested: modeClean, effective: dictationMode });
-  }
 
-  if (modeClean === "hold" && startKeymon(clean)) {
+  if (modeClean === "hold" && startWindowsInputHelper(clean)) {
+    dictationMode = "hold";
     reportHotkey(clean, true);
     updateTrayMenu();
     return;
   }
+  if (modeClean === "hold" && startKeymon(clean)) {
+    dictationMode = "hold";
+    reportHotkey(clean, true);
+    updateTrayMenu();
+    return;
+  }
+
+  // A global shortcut reports presses but not key-up. If no native hold helper
+  // is available, toggle is the only mode that cannot leave the microphone open.
+  dictationMode = modeClean === "hold" ? "toggle" : modeClean;
+  if (dictationMode !== modeClean) {
+    mainWindow?.webContents.send("dictation-mode-fallback", { requested: modeClean, effective: dictationMode });
+  }
+
   let registered = false;
   try {
     // register returns false when another application already owns the accelerator,
@@ -468,10 +557,16 @@ function reportHotkey(hotkey, registered) {
 function applyStartAtLogin(enabled) {
   if (process.platform !== "darwin" && process.platform !== "win32") return;
   try {
-    app.setLoginItemSettings({
-      openAtLogin: Boolean(enabled),
-      openAsHidden: true,
-    });
+    const settings = { openAtLogin: Boolean(enabled) };
+    if (enabled) {
+      settings.args = [HIDDEN_FLAG];
+      if (process.platform === "win32") settings.path = app.getPath("exe");
+      if (process.platform === "darwin") settings.openAsHidden = true;
+    } else if (process.platform === "win32") {
+      settings.path = app.getPath("exe");
+      settings.args = [HIDDEN_FLAG];
+    }
+    app.setLoginItemSettings(settings);
   } catch {
     /* ignore in dev/sandboxed runs */
   }
@@ -583,6 +678,9 @@ function sidecarEnv(port) {
     HOST: "127.0.0.1",
     PORT: String(port),
     PROTOKOL_VERSION: app.getVersion(),
+    PYTHONUNBUFFERED: "1",
+    PYTHONIOENCODING: "utf-8",
+    ORT_DISABLE_TELEMETRY: "1",
     // Long files pin one core for minutes. The window and whatever the person is
     // doing beside it should keep their turn, so the sidecar runs a little lower.
     PROTOKOL_NICE: "1",
@@ -694,7 +792,7 @@ async function createWindow() {
   const port = await freePort();
   const { command, args, cwd } = sidecarCommand();
 
-  sidecar = spawn(command, args, { cwd, env: sidecarEnv(port), stdio: ["ignore", "pipe", "pipe"] });
+  sidecar = spawn(command, args, { cwd, env: sidecarEnv(port), stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
   const record = (chunk) => {
     sidecarLog = (sidecarLog + chunk.toString()).slice(-8000);
   };
@@ -750,18 +848,19 @@ async function openMainWindow(port, { reload = false } = {}) {
   // keeps it for the session, sends it in a header and takes it out of the address.
   // Navigation is judged by the origin alone: the token is not part of every URL.
   const startUrl = `${origin}/?token=${encodeURIComponent(apiToken)}`;
+  const isMac = process.platform === "darwin";
+  const isWindows = process.platform === "win32";
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 900,
     minWidth: 900,
     minHeight: 600,
+    show: false,
     title: "Protokol",
-    ...(process.platform === "darwin"
-      ? {
-          titleBarStyle: "hiddenInset",
-          trafficLightPosition: { x: 16, y: 18 },
-        }
-      : {}),
+    titleBarStyle: isMac ? "hiddenInset" : isWindows ? "hidden" : "default",
+    ...(isWindows ? { titleBarOverlay: titleBarOverlay() } : {}),
+    ...(isMac ? { trafficLightPosition: { x: 16, y: 18 } } : {}),
+    autoHideMenuBar: !isMac,
     // The UI is our own local page; keep node out of it.
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
@@ -771,6 +870,8 @@ async function openMainWindow(port, { reload = false } = {}) {
     },
   });
   mainWindow.webContents.on("render-process-gone", (_event, details) => recoverMainWindow(`render-process-gone:${details.reason}`));
+  mainWindow.webContents.on("did-start-loading", () => fileInbox.loaded());
+  mainWindow.webContents.on("did-finish-load", () => fileInbox.ready());
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (!allowedOrigin(url, origin) && ["https:", "http:"].includes((() => { try { return new URL(url).protocol; } catch { return ""; } })())) void shell.openExternal(url);
@@ -791,6 +892,7 @@ async function openMainWindow(port, { reload = false } = {}) {
   });
 
   await mainWindow.loadURL(startUrl);
+  if (!startedHidden) mainWindow.show();
   // Load persisted language before rebuilding native labels.
   fetch(`${origin}/api/settings`, { headers: { "x-protokol-token": apiToken } }).then(r => r.json()).then(s => {
     const preference = s.ui_language || s.language || "en";
@@ -802,7 +904,7 @@ async function openMainWindow(port, { reload = false } = {}) {
   for (const arg of process.argv.slice(app.isPackaged ? 1 : 2)) {
     if (arg && !arg.startsWith("-") && fs.existsSync(arg)) queueAudioFile(arg);
   }
-  void flushPendingFiles();
+  fileInbox.ready();
 }
 
 app.on("window-all-closed", () => {
@@ -827,6 +929,8 @@ app.on("before-quit", () => {
   autoUpdateService?.dispose();
   if (settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.destroy();
   stopKeymon();
+  stopWindowsInputHelper();
+  fileInbox.stop();
   globalShortcut.unregisterAll();
   stopSidecar();
 });
@@ -845,6 +949,7 @@ app.on("child-process-gone", (_event, details) => recoverMainWindow(`child-proce
 process.on("uncaughtException", () => recoverMainWindow("uncaughtException"));
 
 app.whenReady().then(() => {
+  nativeTheme.on("updated", refreshTitleBars);
   autoUpdateService = setupAutoUpdater({
     app,
     autoUpdater,
@@ -868,6 +973,12 @@ app.whenReady().then(() => {
     const isLocal = allowedOrigin(url, `http://127.0.0.1:${sidecarPort}`) || allowedOrigin(url, `http://localhost:${sidecarPort}`);
     const allowed = permission === "media" || permission === "display-capture";
     callback(isLocal && allowed);
+  });
+
+  ipcMain.on("open-audio-file-ack", (event, filePath) => {
+    if (mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents) {
+      fileInbox.ack(String(filePath || ""));
+    }
   });
 
   ipcMain.on("recording-state", (_event, active) => {
@@ -971,9 +1082,9 @@ app.whenReady().then(() => {
 
   ipcMain.handle("get-desktop-logs", () => sidecarLog);
 
-  function runPasteCommand(command, args, timeout = 3000) {
+  function runPasteCommand(command, args, timeout = 3000, options = {}) {
     return new Promise((resolve) => {
-      execFile(command, args, { timeout }, (error) => resolve(!error));
+      execFile(command, args, { timeout, ...options }, (error) => resolve(!error));
     });
   }
 
@@ -989,12 +1100,8 @@ app.whenReady().then(() => {
       );
     }
     if (process.platform === "win32") {
-      return runPasteCommand("powershell.exe", [
-        "-NoProfile",
-        "-NonInteractive",
-        "-Command",
-        "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^v')",
-      ]);
+      const { command, args, cwd } = windowsInputCommand(["--paste"]);
+      return runPasteCommand(command, args, 3000, { cwd, windowsHide: true });
     }
     return runPasteCommand("xdotool", ["key", "ctrl+v"]);
   }
