@@ -65,6 +65,7 @@ contextBridge.exposeInMainWorld("protokolDesktop", {
   closeSettings: () => ipcRenderer.send("close-settings"),
   closeSettingsWindow: () => ipcRenderer.send("close-settings"),
   setWindowTitle: (title) => ipcRenderer.send("set-window-title", String(title || "")),
+  setTitlebarTheme: (dark) => ipcRenderer.send("titlebar-theme", Boolean(dark)),
   onDictationHotkeyConflict: (callback) => {
     const handler = (_event, payload) => callback(payload);
     ipcRenderer.on("dictation-hotkey-conflict", handler);

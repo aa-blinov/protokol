@@ -152,8 +152,9 @@
   let historyTab: "meetings" | "dictations" = "meetings";
 
   function formatDictationHotkey(accel: string | undefined): string {
-    const raw = (accel || (isDesktopMac ? "RightCmd" : "CommandOrControl+Shift+Space")).trim();
+    const raw = (accel || (isDesktopMac ? "RightCmd" : isDesktopWin ? "RightAlt" : "CommandOrControl+Shift+Space")).trim();
     if (raw === "RightCmd") return t('Правый ⌘');
+    if (raw === "RightAlt") return t('Правый Alt');
     if (raw === "RightOption") return t('Правый ⌥');
     return raw
       .replace(/CommandOrControl\+/g, "⌘")
@@ -451,6 +452,14 @@
     typeof window !== "undefined" &&
     Boolean(window.protokolDesktop) &&
     /Mac/i.test(navigator.platform || navigator.userAgent);
+  // Windows draws its caption buttons as an overlay in the top-right corner;
+  // the bars pad for that width the way the macOS one pads for the traffic
+  // lights on the left (see --ui-safe-right on the main wrapper below).
+  const isDesktopWin =
+    typeof navigator !== "undefined" &&
+    typeof window !== "undefined" &&
+    Boolean(window.protokolDesktop) &&
+    /Win/i.test(navigator.platform || navigator.userAgent);
 
   let fileInput: HTMLInputElement | null = null;
   let listEl: HTMLUListElement | null = null;
@@ -473,6 +482,7 @@
     document.documentElement.setAttribute("data-theme", "gruvbox");
     document.documentElement.setAttribute("data-mode", mode);
     document.documentElement.classList.toggle("dark", mode === "dark");
+    window.protokolDesktop?.setTitlebarTheme?.(mode === "dark");
   }
 
   /** Темная → светлая → системная → снова тёмная: три состояния по кругу. */
@@ -1759,7 +1769,7 @@
   <div class="standalone-settings flex min-h-screen flex-col bg-canvas text-ink">
     <!-- The window's own title bar carries the traffic lights; this strip is the drag
          area under them and the one way out that does not need the mouse on a corner. -->
-    <div class={`macos-titlebar no-print sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-line bg-canvas/95 py-2 pr-3 backdrop-blur ${isDesktopMac ? "pl-[80px]" : "pl-4"}`}>
+    <div class={`macos-titlebar no-print sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-line bg-canvas/95 py-2 backdrop-blur ${isDesktopMac ? "pl-[80px]" : "pl-4"} ${isDesktopWin ? "pr-[146px]" : "pr-3"}`}>
       <h1 class="text-[15px] font-semibold text-ink">{t('Настройки')}</h1>
       <Button variant="secondary" size="sm" on:click={closeStandaloneSettings}>
         {t('Закрыть')}
@@ -1787,7 +1797,7 @@
   </div>
   <Toaster />
 {:else}
-<div class="flex min-h-screen flex-col bg-canvas text-ink">
+<div class="flex min-h-screen flex-col bg-canvas text-ink" style={isDesktopWin ? "--ui-safe-right: 146px;" : undefined}>
   <TopBar title="" sticky bordered class="macos-titlebar no-print">
     <div slot="leading" class={`flex min-w-0 items-center gap-2 ${isDesktopMac ? "pl-[72px]" : "pl-2"}`}>
       <button
@@ -1831,23 +1841,31 @@
             <span class="hidden sm:inline">{t('Новая встреча')}</span>
           </Button>
         {/if}
-        <IconButton
-          label={t('{theme}. Переключить', { theme: themeLabel(themeMode) })}
-          title={t('{theme}. Переключить: тёмная, светлая, системная', { theme: themeLabel(themeMode) })}
-          size="sm"
-          on:click={cycleTheme}
-        >
-          {#if themeMode === "system"}
-            <Monitor class="h-4 w-4" />
-          {:else if theme === "dark"}
-            <Sun class="h-4 w-4" />
-          {:else}
-            <Moon class="h-4 w-4" />
-          {/if}
-        </IconButton>
       </div>
     </svelte:fragment>
   </TopBar>
+
+  <!-- The theme switch sits in the bottom-left corner: it is used rarely, and
+       up in the bar it competed with the window controls on Windows. -->
+  <div
+    class="no-print fixed z-40"
+    style="bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px)); left: calc(0.75rem + env(safe-area-inset-left, 0px));"
+  >
+    <IconButton
+      label={t('{theme}. Переключить', { theme: themeLabel(themeMode) })}
+      title={t('{theme}. Переключить: тёмная, светлая, системная', { theme: themeLabel(themeMode) })}
+      size="sm"
+      on:click={cycleTheme}
+    >
+      {#if themeMode === "system"}
+        <Monitor class="h-4 w-4" />
+      {:else if theme === "dark"}
+        <Sun class="h-4 w-4" />
+      {:else}
+        <Moon class="h-4 w-4" />
+      {/if}
+    </IconButton>
+  </div>
 
   {#if booted}
   <div

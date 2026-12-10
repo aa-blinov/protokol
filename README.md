@@ -157,7 +157,7 @@ Non-secret settings live in one file next to the settings, `.env` by default, or
 | `PROTOKOL_NICE` | `0` | `1` runs the sidecar at a lower priority, so the window keeps its turn while a long file pins a core. The shell sets it. |
 | `UI_TEXT_SCALE` | `1` | The interface scale, 0.85 to 1.75. Written by the settings panel. |
 | `UI_LANGUAGE` | `en` | `en` by default, or `ru`. Written by the settings panel; the window also names its resolved language in `X-UI-Language` on every call. |
-| `DICTATION_HOTKEY` | `RightCmd` on macOS, `CommandOrControl+Shift+Space` elsewhere | The dictation key. |
+| `DICTATION_HOTKEY` | `RightCmd` on macOS, `RightAlt` on Windows, `CommandOrControl+Shift+Space` elsewhere | The dictation key. |
 | `DICTATION_MAX_SECONDS` | `300` | A dictation stops itself after this long. `0` is no limit. |
 | `PROTOKOL_LICENSING` | `1` | Enforce the 14-day trial and signed licence. Set `0` only for development. |
 | `PROTOKOL_MAX_AUDIO_MB` | `200` | Maximum meeting upload read into memory. |

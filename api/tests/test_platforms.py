@@ -34,8 +34,8 @@ def test_windows_dictation_defaults_are_supported(monkeypatch):
     monkeypatch.setattr(settings.sys, "platform", "win32")
     monkeypatch.delenv(settings.DICTATION_HOTKEY_ENV, raising=False)
     monkeypatch.delenv(settings.DICTATION_MODE_ENV, raising=False)
-    assert settings.current_dictation_hotkey() == "CommandOrControl+Shift+Space"
-    assert settings.current_dictation_mode() == "toggle"
+    assert settings.current_dictation_hotkey() == "RightAlt"
+    assert settings.current_dictation_mode() == "hold"
 
 
 def test_windows_policy_and_mcp_paths_use_programdata_and_roaming(monkeypatch, tmp_path):

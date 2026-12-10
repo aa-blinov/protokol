@@ -379,7 +379,13 @@ def _save_env_value(env_name: str, value: str) -> None:
 
 
 def default_dictation_hotkey() -> str:
-    return "RightCmd" if sys.platform == "darwin" else "CommandOrControl+Shift+Space"
+    # A single right-hand modifier held down is the gesture dictation keys are
+    # reached for; both platforms have a native hold helper that sees it.
+    if sys.platform == "darwin":
+        return "RightCmd"
+    if sys.platform == "win32":
+        return "RightAlt"
+    return "CommandOrControl+Shift+Space"
 
 
 def current_dictation_hotkey() -> str:
@@ -401,7 +407,7 @@ def save_dictation_auto_paste(enabled: bool) -> None:
 
 
 def default_dictation_mode() -> str:
-    return "hold" if sys.platform == "darwin" else "toggle"
+    return "hold" if sys.platform in ("darwin", "win32") else "toggle"
 
 
 def current_dictation_mode() -> str:

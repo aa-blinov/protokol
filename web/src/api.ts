@@ -32,6 +32,9 @@ declare global {
       closeSettingsWindow?: () => void;
       /** Sets the main window title to the current document or view. */
       setWindowTitle?: (title: string) => void;
+      /** Reports the resolved light/dark theme so the Windows caption-button
+       *  overlay can take the canvas colour instead of the OS one. */
+      setTitlebarTheme?: (dark: boolean) => void;
       getDesktopLogs?: () => Promise<string>;
       deliverDictation?: (text: string) => Promise<{ copied: boolean; pasted: boolean }>;
       onOpenAudioFile?: (callback: (payload: { name: string; path?: string; bytes: Uint8Array }) => void) => () => void;

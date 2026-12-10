@@ -44,7 +44,8 @@ let dictationOverlay = null;
 let tray = null;
 let isRecording = false;
 let dictationActive = false;
-let dictationHotkey = process.platform === "darwin" ? "RightCmd" : "CommandOrControl+Shift+Space";
+let dictationHotkey =
+  process.platform === "darwin" ? "RightCmd" : process.platform === "win32" ? "RightAlt" : "CommandOrControl+Shift+Space";
 let dictationMode = "hold";
 let dictationAutoPaste = true;
 let dictationMuteOutput = false;
@@ -103,10 +104,17 @@ app.on("open-file", (event, filePath) => {
   queueAudioFile(filePath);
 });
 
+// The page reports its resolved theme (applyTheme in App.svelte): its own
+// light/dark choice wins over the OS one, so the caption buttons sit on the
+// canvas colour instead of a slab of a different shade cutting into the bar.
+// The hexes are the gruvbox tokens the UI renders with (--ui-bg / --ui-ink in
+// the monos-ui themes); keep the two in step when the theme recolours.
+let titlebarThemeDark = null;
+
 function titleBarOverlay() {
-  const dark = nativeTheme.shouldUseDarkColors;
+  const dark = titlebarThemeDark ?? nativeTheme.shouldUseDarkColors;
   return {
-    color: dark ? "#1d2021" : "#fbf1c7",
+    color: dark ? "#282828" : "#fbf1c7",
     symbolColor: dark ? "#ebdbb2" : "#3c3836",
     height: 34,
   };
@@ -494,9 +502,11 @@ function startWindowsInputHelper(hotkey) {
 }
 
 function registerDictationHotkey(nextHotkey, nextMode = dictationMode) {
-  let clean = String(nextHotkey || "").trim() || "CommandOrControl+Shift+Space";
+  const platformDefault =
+    process.platform === "darwin" ? "RightCmd" : process.platform === "win32" ? "RightAlt" : "CommandOrControl+Shift+Space";
+  let clean = String(nextHotkey || "").trim() || platformDefault;
   if (process.platform !== "darwin" && (clean === "RightCmd" || clean === "RightOption")) {
-    clean = "CommandOrControl+Shift+Space";
+    clean = platformDefault;
   }
   const modeClean = nextMode === "hold" || nextMode === "silence" ? nextMode : "toggle";
   stopKeymon();
@@ -973,6 +983,11 @@ app.whenReady().then(() => {
     const isLocal = allowedOrigin(url, `http://127.0.0.1:${sidecarPort}`) || allowedOrigin(url, `http://localhost:${sidecarPort}`);
     const allowed = permission === "media" || permission === "display-capture";
     callback(isLocal && allowed);
+  });
+
+  ipcMain.on("titlebar-theme", (_event, dark) => {
+    titlebarThemeDark = Boolean(dark);
+    refreshTitleBars();
   });
 
   ipcMain.on("open-audio-file-ack", (event, filePath) => {

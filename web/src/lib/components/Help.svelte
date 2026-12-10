@@ -7,13 +7,14 @@
   import McpClientIcon from "./McpClientIcon.svelte";
   import PrivacySummary from "./PrivacySummary.svelte";
   import type { SettingsState } from "../../api";
-  import { isMacPlatform, supportsHoldMode } from "../platform";
+  import { isMacPlatform, isWindowsPlatform, supportsHoldMode } from "../platform";
 
   export let onStartOnboarding: () => void = () => {};
   export let onOpenSettings: () => void = () => {};
   /** The settings as they are, so the privacy section describes this machine. */
   export let settings: SettingsState | null = null;
   const isMac = isMacPlatform();
+  const isWin = isWindowsPlatform();
   const canHold = supportsHoldMode();
 
   type McpTarget =
@@ -200,7 +201,9 @@
           <strong class="text-ink">{t('Как диктовать:')}</strong>
           {isMac
             ? t('по умолчанию зажмите Правый ⌘, продиктуйте текст и отпустите — он сразу скопируется и вставится к курсору (⌘V) на любой раскладке.')
-            : t('по умолчанию нажмите Ctrl+Shift+Space, продиктуйте текст и нажмите ещё раз — он скопируется и вставится к курсору.')}
+            : isWin
+              ? t('по умолчанию зажмите Правый Alt, продиктуйте текст и отпустите — он сразу скопируется и вставится к курсору (Ctrl+V) на любой раскладке.')
+              : t('по умолчанию нажмите Ctrl+Shift+Space, продиктуйте текст и нажмите ещё раз — он скопируется и вставится к курсору.')}
           {t('Для отмены нажмите Esc.')}
         </li>
         <li>

@@ -5,7 +5,7 @@
   import { onDestroy, onMount } from "svelte";
   import { getSettings, saveSettingsPatch, type SettingsState } from "../../api";
   import PermissionsStatus from "./PermissionsStatus.svelte";
-  import { defaultDictationHotkey, defaultDictationMode, isMacPlatform, supportsHoldMode } from "../platform";
+  import { defaultDictationHotkey, defaultDictationMode, isMacPlatform, isWindowsPlatform, supportsHoldMode } from "../platform";
   import {
     chooseCue,
     chooseTheme,
@@ -25,11 +25,15 @@
   export let onOpenSettings: () => void = () => {};
 
   const isMac = isMacPlatform();
+  const isWin = isWindowsPlatform();
   const canHold = supportsHoldMode();
   const HOTKEY_OPTIONS = [
     ...(isMac ? [
       { value: "RightCmd", keys: ["Правый ⌘"], hint: t('по умолчанию') },
       { value: "RightOption", keys: ["Правый ⌥"], hint: t('удержание') },
+    ] : []),
+    ...(isWin ? [
+      { value: "RightAlt", keys: ["Правый Alt"], hint: t('по умолчанию') },
     ] : []),
     { value: "CommandOrControl+Shift+Space", keys: [isMac ? "⌘" : "Ctrl", "⇧", "Space"], hint: t('переключатель') },
     { value: "Alt+Space", keys: ["⌥", "Space"], hint: t('быстро') },
@@ -106,6 +110,7 @@
 
   function hotkeyParts(accel: string): string[] {
     if (accel === "RightCmd") return ["Правый ⌘"];
+    if (accel === "RightAlt") return ["Правый Alt"];
     if (accel === "RightOption") return ["Правый ⌥"];
     return accel
       .split("+")

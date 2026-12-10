@@ -68,6 +68,7 @@ def parse_hotkey(spec: str) -> list[int]:
         raise ValueError("empty hotkey")
     aliases = {
         "RightCmd": "right_win",
+        "RightAlt": "right_alt",
         "RightOption": "right_alt",
         "CommandOrControl": "ctrl",
         "Command": "win",

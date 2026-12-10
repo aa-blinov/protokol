@@ -44,7 +44,10 @@ Push-Location (Join-Path $Root "api")
 try {
     & $VenvPython -m pip install -q -r requirements.txt
     if ($LASTEXITCODE -ne 0) { throw "Python dependency install failed" }
+    $prevPreference = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
     & $VenvPython -c "import PyInstaller" 2>$null
+    $ErrorActionPreference = $prevPreference
     if ($LASTEXITCODE -ne 0) {
         & $VenvPython -m pip install -q pyinstaller
         if ($LASTEXITCODE -ne 0) { throw "PyInstaller install failed" }

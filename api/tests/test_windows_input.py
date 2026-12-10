@@ -38,6 +38,7 @@ def win32(monkeypatch):
 def test_hotkey_parser_accepts_electron_and_named_keys():
     assert windows_input.parse_hotkey("CommandOrControl+Shift+Space") == [0x11, 0x10, 0x20]
     assert windows_input.parse_hotkey("RightCmd") == [0x5C]
+    assert windows_input.parse_hotkey("RightAlt") == [0xA5]
     assert windows_input.parse_hotkey("RightOption") == [0xA5]
 
 
