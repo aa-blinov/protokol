@@ -472,7 +472,7 @@ def handle_jsonrpc(
             "result": {
                 "protocolVersion": version,
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "protokol", "version": "1.3.5"},
+                "serverInfo": {"name": "protokol", "version": "1.3.6"},
             },
         }
 
