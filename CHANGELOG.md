@@ -11,6 +11,18 @@ All notable changes to protokol. Versions are ordered newest first.
   works on the code next.
 -->
 
+## [1.3.6] - 2026-12-11
+
+### Fixed
+
+- The Windows build now passes on a stock machine: npm 12's git-dependency refusal is answered in `web/.npmrc`, `verify.ps1` carries a UTF-8 BOM for PowerShell 5.1, and the PyInstaller probe in `build.ps1` no longer aborts the script on its own traceback.
+- The Windows title bar overlay takes the canvas colour of the app's own theme instead of a mismatched slab keyed to the OS theme, and the bars pad for the caption buttons so nothing sits underneath them.
+
+### Changed
+
+- The theme switch moved from the top bar to the bottom-left corner.
+- Dictation defaults to hold-to-talk on a single right-hand key: Right Alt on Windows, Right ⌘ on macOS (the Windows hold helper detects the real key edges, verified on Windows). Inserted dictation now ends with a space so the next word does not grow onto it.
+
 ## [1.3.5] - 2026-12-10
 
 ### Fixed
