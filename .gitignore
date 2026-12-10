@@ -19,6 +19,8 @@ tsconfig.tsbuildinfo
 benchmarks/corpus/*.npy
 benchmarks/corpus/librivox/
 benchmarks/corpus/fleurs/
+benchmarks/corpus/fleurs-parquet/
+benchmarks/corpus/voxconverse/
 benchmarks/corpus/pii_bench/
 benchmarks/corpus/ner_models/
 
