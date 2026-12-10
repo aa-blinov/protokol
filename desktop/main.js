@@ -1124,7 +1124,10 @@ app.whenReady().then(() => {
   ipcMain.handle("dictation-deliver", (_event, text) => {
     const clean = String(text || "").trim();
     if (!clean) return { copied: false, pasted: false };
-    clipboard.writeText(clean);
+    // The trailing space belongs to the insertion, not the text: it keeps the
+    // next typed word from growing onto the dictated one mid-sentence.
+    // Clipboard-only delivery (auto-paste off) keeps the text exact.
+    clipboard.writeText(dictationAutoPaste ? clean + " " : clean);
     mainWindow?.webContents.send("dictation-updated");
     if (!dictationAutoPaste) return { copied: true, pasted: false };
     const delay = Math.max(0, Math.min(1000, Number(dictationPasteDelayMs) || 0));
