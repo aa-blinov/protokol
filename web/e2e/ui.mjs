@@ -101,6 +101,9 @@ const api = {
   // `delay` holds the answer long enough to see the busy state.
   rediarize: { mode: 'ok', delay: 0, calls: [] },
   summarizeCalls: [],
+  mcpInstalled: {},
+  mcpInstallCalls: [],
+  mcpInstallDelay: 0,
   reset(patch = {}) {
     this.settings = { ...baseSettings(), ...patch };
     if (patch.has_key === false && !patch.key_state) this.settings.key_state = 'missing';
@@ -110,6 +113,9 @@ const api = {
     this.s3Tests = 0;
     this.rediarize = { mode: 'ok', delay: 0, calls: [] };
     this.summarizeCalls = [];
+    this.mcpInstalled = {};
+    this.mcpInstallCalls = [];
+    this.mcpInstallDelay = 0;
   },
 };
 
@@ -223,6 +229,15 @@ async function handleApi(req, res, url) {
   if (p === '/api/local-llm/runner') return send(200, { llama_server_available: false, running: false, gguf_files: [] });
   if (p === '/api/logs') return send(200, { problems: [], counts: {} });
   if (p === '/api/sounds') return send(200, { theme: 'none', sets: [] });
+  if (p === '/api/mcp/config' && req.method === 'GET') return send(200, {});
+  if (p === '/api/mcp/install' && req.method === 'GET') return send(200, api.mcpInstalled);
+  if (p === '/api/mcp/install' && req.method === 'POST') {
+    const body = await readBody(req);
+    api.mcpInstallCalls.push(body);
+    if (api.mcpInstallDelay) await new Promise((resolve) => setTimeout(resolve, api.mcpInstallDelay));
+    api.mcpInstalled[body.target] = true;
+    return send(200, { ok: true });
+  }
   return send(200, {});
 }
 
@@ -687,6 +702,46 @@ async function rediarizeSpeakers(browser, base) {
   await dual.context.close();
 }
 
+async function mcpClients(browser, base) {
+  api.reset();
+  api.mcpInstalled = { 'claude-code': true };
+  api.mcpInstallDelay = 400;
+  const { page, context } = await newPage(browser, base);
+  await page.locator('.rail').getByRole('button', { name: 'Справка' }).click();
+  await page.getByRole('button', { name: 'MCP-сервер', exact: true }).click();
+
+  const installed = page.getByRole('button', { name: 'Claude Code', exact: true });
+  await installed.waitFor();
+  const shape = (button) => button.evaluate((el) => ({
+    disabled: el.disabled,
+    busy: el.getAttribute('aria-busy'),
+    opacity: getComputedStyle(el).opacity,
+    width: el.getBoundingClientRect().width,
+    icons: el.querySelectorAll('svg').length,
+  }));
+  const before = await shape(installed);
+  await installed.click();
+  await page.waitForTimeout(80);
+  const during = await shape(installed);
+  check('MCP: клик по подключённому клиенту не мигает и не переустанавливает',
+    api.mcpInstallCalls.length === 0 && !during.disabled && during.busy === null
+      && during.opacity === before.opacity && Math.abs(during.width - before.width) < 0.5
+      && during.icons === before.icons,
+    JSON.stringify({ before, during, calls: api.mcpInstallCalls }));
+
+  await page.waitForTimeout(400);
+  const cursor = page.getByRole('button', { name: 'Cursor', exact: true });
+  await cursor.click();
+  await page.waitForFunction(() => {
+    const button = [...document.querySelectorAll('button')].find((el) => el.textContent?.trim() === 'Cursor');
+    return button && button.getAttribute('aria-busy') !== 'true' && button.querySelectorAll('svg').length === 2;
+  });
+  check('MCP: неподключённый клиент устанавливается и получает галочку',
+    api.mcpInstallCalls.length === 1 && api.mcpInstallCalls[0]?.target === 'cursor' && api.mcpInstalled.cursor === true,
+    JSON.stringify(api.mcpInstallCalls));
+  await context.close();
+}
+
 async function english(browser, base) {
   api.reset({ ui_language: 'en', stt_engine: 'remote' });
   const { page, context } = await newPage(browser, base);
@@ -708,7 +763,7 @@ async function main() {
   const base = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch({ executablePath: chromePath, headless: true });
   try {
-    for (const step of [privacyStates, unsafeSwitches, s3Persists, keyboard, standalone, zoomOverflow, printAndMotion, onboarding, reverseMapAndExport, askNeedsModel, rediarizeSpeakers, english]) {
+    for (const step of [privacyStates, unsafeSwitches, s3Persists, keyboard, standalone, zoomOverflow, printAndMotion, onboarding, reverseMapAndExport, askNeedsModel, rediarizeSpeakers, mcpClients, english]) {
       try {
         await step(browser, base);
       } catch (error) {

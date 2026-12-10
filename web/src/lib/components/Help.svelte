@@ -103,6 +103,9 @@
   }
 
   async function installMcp(target: McpTarget) {
+    // The check mark is the installed state: clicking it again must not start a
+    // second write and make the whole client row flash through its busy state.
+    if (mcpInstalled[target] || mcpBusy) return;
     mcpBusy = target;
     mcpError = "";
     try {

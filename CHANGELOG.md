@@ -11,6 +11,12 @@ All notable changes to protokol. Versions are ordered newest first.
   works on the code next.
 -->
 
+## [1.3.5] - 2026-12-10
+
+### Fixed
+
+- Clicking an MCP client that is already connected no longer starts a second installation or makes the client buttons flicker.
+
 ## [1.3.4] - 2026-12-09
 
 ### Windows
