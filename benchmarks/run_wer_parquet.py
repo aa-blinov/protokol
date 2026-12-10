@@ -269,7 +269,7 @@ def main() -> int:
         out = Path(args.json_out)
         history = json.loads(out.read_text(encoding="utf-8")) if out.is_file() else []
         history.append(record)
-        out.write_text(json.dumps(history, ensure_ascii=False, indent=1), encoding="utf-8")
+        out.write_text(json.dumps(history, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(json.dumps(record, ensure_ascii=False))
     return 0
 
