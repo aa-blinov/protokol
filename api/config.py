@@ -74,10 +74,12 @@ LLM_REASONING_EFFORT = os.getenv("LLM_REASONING_EFFORT", "")
 # Inference threads. Kept modest so the app stays responsive while a model runs.
 INFERENCE_THREADS = int(os.getenv("INFERENCE_THREADS", "4"))
 
-# Upload and decode ceilings. The desktop UI accepts long meetings, but an
-# unbounded read turns a malformed or enormous file into a sidecar OOM before any
-# stage can report a useful error. Values are configurable for server deployments.
-MAX_AUDIO_UPLOAD_BYTES = max(1, int(os.getenv("PROTOKOL_MAX_AUDIO_MB", "200"))) * 1024 * 1024
+# Upload and decode ceilings. The desktop UI accepts long meetings: a few hours
+# of lossless WAV passes 200 MB easily, so the upload ceiling sits at 10 GiB by
+# default. It still exists so an unbounded read cannot turn a malformed or
+# enormous file into a sidecar OOM before any stage can report a useful error.
+# Values are configurable for server deployments.
+MAX_AUDIO_UPLOAD_BYTES = max(1, int(os.getenv("PROTOKOL_MAX_AUDIO_MB", "10240"))) * 1024 * 1024
 MAX_LIVE_CHUNK_BYTES = max(1, int(os.getenv("PROTOKOL_MAX_LIVE_CHUNK_MB", "10"))) * 1024 * 1024
 MAX_DICTATION_UPLOAD_BYTES = max(1, int(os.getenv("PROTOKOL_MAX_DICTATION_MB", "25"))) * 1024 * 1024
 MAX_DECODED_SECONDS = max(1, int(os.getenv("PROTOKOL_MAX_AUDIO_SECONDS", "14400")))

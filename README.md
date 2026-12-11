@@ -160,7 +160,7 @@ Non-secret settings live in one file next to the settings, `.env` by default, or
 | `DICTATION_HOTKEY` | `RightCmd` on macOS, `RightAlt` on Windows, `CommandOrControl+Shift+Space` elsewhere | The dictation key. |
 | `DICTATION_MAX_SECONDS` | `300` | A dictation stops itself after this long. `0` is no limit. |
 | `PROTOKOL_LICENSING` | `1` | Enforce the 14-day trial and signed licence. Set `0` only for development. |
-| `PROTOKOL_MAX_AUDIO_MB` | `200` | Maximum meeting upload read into memory. |
+| `PROTOKOL_MAX_AUDIO_MB` | `10240` (10 GiB) | Maximum meeting upload read into memory. |
 | `PROTOKOL_MAX_LIVE_CHUNK_MB` | `10` | Maximum live-caption chunk. |
 | `PROTOKOL_MAX_DICTATION_MB` | `25` | Maximum dictation upload. |
 | `PROTOKOL_MAX_AUDIO_SECONDS` | `14400` | Maximum decoded recording length (four hours). |

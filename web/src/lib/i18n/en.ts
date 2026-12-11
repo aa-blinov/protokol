@@ -448,6 +448,8 @@ export const EN: Record<string, string> = {
   "В корзину": "Move to the bin",
   "В корзину: {name}": "Move to the bin: {name}",
   "В очереди: {count}": "In the queue: {count}",
+  "В очереди": "Queued",
+  "Текущие задачи": "Current tasks",
   "Вопрос: {question}": "Question: {question}",
   "Восстановить": "Restore",
   "Восстановить и расшифровать": "Restore and transcribe",
@@ -698,6 +700,7 @@ export const EN: Record<string, string> = {
   "Системный": "System",
   "Язык интерфейса": "Interface language",
   "Окно перезагрузится: язык выбирается до первого кадра.": "The window reloads, because the language is chosen before the first frame.",
+  "Язык сохранится и применится после завершения текущей задачи: окно не перезагружаем, чтобы не сбросить обработку.": "The language is saved and applies once the current task finishes: we do not reload the window, so the run is not thrown away.",
   "Выжимка:": "Summary:",
   // the privacy sentence of Help, split so the marker keeps its monospace
   "Распознавание речи (GigaAM v3), разделение по говорящим и поиск персональных данных (ruBERT + правила для ФИО, телефонов, паспортов, ИНН, СНИЛС, карт и счетов) работают локально на вашем компьютере. Во внешнюю модель отправляется только обезличенный текст с метками вида": "Speech recognition (GigaAM v3), speaker turns and personal data detection (ruBERT plus rules for names, phones, passports, tax ids, social insurance numbers, cards and accounts) run locally on your computer. Only the masked text leaves, with labels of the form",

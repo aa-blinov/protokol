@@ -2024,6 +2024,55 @@
 
       <div class="mx-auto max-w-4xl">
 
+      <!-- Above the view chain, settings included: opening Настройки mid-task
+           used to hide the only progress indicator (and its Cancel) outright. -->
+      {#if busy === "analysing" && progress && (view !== "history" || settingsOpen)}
+        <Card padding="lg" class="no-print mb-6 space-y-3">
+          <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 class="text-base font-bold text-ink">{t('Обрабатываем запись')}</h2>
+            <span class="text-xs tabular-nums text-ink-faint">{elapsedLabel(busySeconds)}</span>
+          </div>
+          <Progress value={progress.pct} max={100} label={progress.message} />
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            {#if workingOn}
+              <p class="min-w-0 truncate text-xs text-ink-soft">{workingOn}</p>
+            {:else}
+              <span></span>
+            {/if}
+            <Button variant="secondary" size="sm" on:click={cancelAnalysis}>
+              {t('Отменить')}
+            </Button>
+          </div>
+          <p class="text-xs text-ink-faint">
+            {t('Распознавание уже сделанной части сохранится в кеше: загрузите файл снова, и повторный разбор пойдёт быстрее.')}
+          </p>
+        </Card>
+      {:else if busy === "summarising"}
+        <!-- Липнет к верху окна: выжимку запускают из панели внизу документа, и
+             карточка, уехавшая вместе с прокруткой, оставляла человека без
+             единого способа остановить ожидание. -->
+        <Card padding="lg" class="no-print sticky top-0 z-20 mb-6 space-y-3 bg-surface/95 backdrop-blur">
+          <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 class="text-base font-bold text-ink">{t('Составляем выжимку')}</h2>
+            <span class="text-xs tabular-nums text-ink-faint">{elapsedLabel(busySeconds)}</span>
+          </div>
+          <Progress value={0} max={100} indeterminate label={t('Модель читает текст и пишет выжимку')} />
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            {#if workingOn}
+              <p class="min-w-0 truncate text-xs text-ink-soft">{workingOn}</p>
+            {:else}
+              <span></span>
+            {/if}
+            <Button variant="secondary" size="sm" on:click={cancelSummary}>
+              {t('Отменить')}
+            </Button>
+          </div>
+          <p class="text-xs text-ink-faint">
+            {t('Отмена прекращает ожидание. Провайдер может успеть посчитать запрос — тогда он будет оплачен, а ответ не покажется.')}
+          </p>
+        </Card>
+      {/if}
+
       {#if settingsOpen}
         <section id="settings-panel" aria-label={t('Настройки')} class="space-y-4">
           <div>
@@ -2035,6 +2084,7 @@
           <SettingsPanel
             initialState={settings}
             initialS3={s3State}
+            busy={busy !== "none" || recording}
             onSaved={onSettingsSaved}
             onTextScaleChange={(scale) => (pendingScale = scale)}
             onModelsChanged={() => void refreshModels()}
@@ -2163,53 +2213,6 @@
             onCancel={cancelRecording}
             onAddNote={addRecordingNote}
           />
-        {/if}
-
-        {#if busy === "analysing" && progress}
-          <Card padding="lg" class="no-print mb-6 space-y-3">
-            <div class="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 class="text-base font-bold text-ink">{t('Обрабатываем запись')}</h2>
-              <span class="text-xs tabular-nums text-ink-faint">{elapsedLabel(busySeconds)}</span>
-            </div>
-            <Progress value={progress.pct} max={100} label={progress.message} />
-            <div class="flex flex-wrap items-center justify-between gap-3">
-              {#if workingOn}
-                <p class="min-w-0 truncate text-xs text-ink-soft">{workingOn}</p>
-              {:else}
-                <span></span>
-              {/if}
-              <Button variant="secondary" size="sm" on:click={cancelAnalysis}>
-                {t('Отменить')}
-              </Button>
-            </div>
-            <p class="text-xs text-ink-faint">
-              {t('Распознавание уже сделанной части сохранится в кеше: загрузите файл снова, и повторный разбор пойдёт быстрее.')}
-            </p>
-          </Card>
-        {:else if busy === "summarising"}
-          <!-- Липнет к верху окна: выжимку запускают из панели внизу документа, и
-               карточка, уехавшая вместе с прокруткой, оставляла человека без
-               единого способа остановить ожидание. -->
-          <Card padding="lg" class="no-print sticky top-0 z-20 mb-6 space-y-3 bg-surface/95 backdrop-blur">
-            <div class="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 class="text-base font-bold text-ink">{t('Составляем выжимку')}</h2>
-              <span class="text-xs tabular-nums text-ink-faint">{elapsedLabel(busySeconds)}</span>
-            </div>
-            <Progress value={0} max={100} indeterminate label={t('Модель читает текст и пишет выжимку')} />
-            <div class="flex flex-wrap items-center justify-between gap-3">
-              {#if workingOn}
-                <p class="min-w-0 truncate text-xs text-ink-soft">{workingOn}</p>
-              {:else}
-                <span></span>
-              {/if}
-              <Button variant="secondary" size="sm" on:click={cancelSummary}>
-                {t('Отменить')}
-              </Button>
-            </div>
-            <p class="text-xs text-ink-faint">
-              {t('Отмена прекращает ожидание. Провайдер может успеть посчитать запрос — тогда он будет оплачен, а ответ не покажется.')}
-            </p>
-          </Card>
         {/if}
 
         {#if error}
@@ -2622,6 +2625,41 @@
                   {t('Диктовки ({count})', { count: dictations.length })}
                 </FilterChip>
               </div>
+            {/if}
+
+            {#if historyTab === "meetings" && selectedFolder !== "__trash__" && (busy === "analysing" || fileQueue.length > 0)}
+              <section aria-label={t('Текущие задачи')} class="space-y-2">
+                <h3 class="text-sm font-semibold text-ink">{t('Текущие задачи')}</h3>
+                {#if busy === "analysing" && progress}
+                  <div class="space-y-2 rounded-md border border-line bg-surface px-4 py-3">
+                    <div class="flex flex-wrap items-baseline justify-between gap-2">
+                      <span class="min-w-0 truncate text-sm font-medium text-ink">{workingOn}</span>
+                      <span class="text-xs tabular-nums text-ink-faint">{elapsedLabel(busySeconds)}</span>
+                    </div>
+                    <Progress value={progress.pct} max={100} label={progress.message} />
+                    <div class="flex items-center justify-between gap-3">
+                      <span class="text-xs text-ink-faint">{progress.message}</span>
+                      <Button variant="secondary" size="sm" on:click={cancelAnalysis}>{t('Отменить')}</Button>
+                    </div>
+                  </div>
+                {/if}
+                {#each fileQueue as item, index (item.file.name + index)}
+                  <div class="flex items-center justify-between gap-3 rounded-md border border-line bg-surface px-4 py-2.5">
+                    <span class="min-w-0 truncate text-sm text-ink-soft">{item.file.name}</span>
+                    <span class="flex shrink-0 items-center gap-2">
+                      <span class="text-xs text-ink-faint">{t('В очереди')}</span>
+                      <button
+                        type="button"
+                        aria-label={t('Убрать из очереди: {name}', { name: item.file.name })}
+                        class="inline-flex min-h-7 items-center rounded-ui px-1.5 text-xs text-ink-faint transition-colors hover:text-ink"
+                        on:click={() => cancelQueued(index)}
+                      >
+                        {t('Убрать')}
+                      </button>
+                    </span>
+                  </div>
+                {/each}
+              </section>
             {/if}
 
             {#if historyTab === "dictations" && selectedFolder !== "__trash__"}

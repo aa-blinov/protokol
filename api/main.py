@@ -70,6 +70,8 @@ AUDIO_FORMATS = (
 
 def _upload_too_large(max_bytes: int) -> HTTPException:
     limit_mb = max(1, round(max_bytes / (1024 * 1024)))
+    if limit_mb >= 1024 and limit_mb % 1024 == 0:
+        return HTTPException(413, f"Файл больше допустимого размера ({limit_mb // 1024} ГБ).")
     return HTTPException(413, f"Файл больше допустимого размера ({limit_mb} МБ).")
 
 

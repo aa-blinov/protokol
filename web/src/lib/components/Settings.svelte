@@ -57,6 +57,9 @@
   /** The theme is not part of this form: it applies the moment it is chosen. */
   export let themeMode: "system" | "light" | "dark" = "system";
   export let onThemeChange: (mode: "system" | "light" | "dark") => void = () => {};
+  /** A task is running in the main window. Reloading that window for a language
+   *  change would discard the task's progress card and its request. */
+  export let busy = false;
   export let onTextScaleChange: (scale: number) => void = () => {};
 
   // One page, eleven sections, a viewport of 900 px. The list is what turns a two
@@ -264,6 +267,7 @@
   // built again, so the choice is saved on the spot and the window reloads.
   let uiLanguage = initialState?.ui_language ?? "en";
   let languageError = "";
+  let languageDeferred = false;
 
   // Recognition. The one switch in this dialog whose cost is not money: with
   // `remote` the recording, names and all, leaves the machine before any masking,
@@ -891,8 +895,15 @@
     if (value === uiLanguage) return;
     uiLanguage = value;
     languageError = "";
+    languageDeferred = false;
     try {
       await saveSettingsPatch({ ui_language: value });
+      // Reloading now would throw away a running task's progress and request
+      // with the page. The saved choice applies on the next boot instead.
+      if (busy) {
+        languageDeferred = true;
+        return;
+      }
       window.location.reload();
     } catch (e) {
       languageError = e instanceof Error ? e.message : String(e);
@@ -1600,9 +1611,15 @@
                 </FilterChip>
               {/each}
             </div>
-            <p class="mt-1 text-xs text-ink-faint">
-              {t('Окно перезагрузится: язык выбирается до первого кадра.')}
-            </p>
+            {#if languageDeferred}
+              <p class="mt-1 text-xs text-ink-faint">
+                {t('Язык сохранится и применится после завершения текущей задачи: окно не перезагружаем, чтобы не сбросить обработку.')}
+              </p>
+            {:else}
+              <p class="mt-1 text-xs text-ink-faint">
+                {t('Окно перезагрузится: язык выбирается до первого кадра.')}
+              </p>
+            {/if}
             {#if languageError}
               <p class="mt-1 text-xs text-danger">{languageError}</p>
             {/if}
