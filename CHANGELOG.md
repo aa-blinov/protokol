@@ -11,6 +11,27 @@ All notable changes to protokol. Versions are ordered newest first.
   works on the code next.
 -->
 
+## [1.4.0] - 2026-12-11
+
+### Added
+
+- First-run wizard to the first result: download the local models with live speed and ETA, optionally connect an LLM (with a skip that says transcription works without it), then pick a file or try dictation; the first finished transcription advances the wizard to its closing step.
+- History shows current tasks: the running transcription with stage, progress and cancel, plus queued files.
+- `docs/VERIFICATION.md` — the exact commands behind every published quality claim (WER, PII F1, DER, tests), with the known limits stated plainly.
+
+### Changed
+
+- The interface library is `@monos/ui` 3.5.3 (pinned to a commit in `web/package-lock.json`); the build, types and the 81-check interface audit pass unchanged on it.
+- Progress stages, model-download lines and summary label warnings are translated into the window's language; summaries and Ask answers now follow the interface language, while dictation keeps the spoken language.
+- Meeting uploads default to a 10 GiB ceiling and are read in chunks with an early over-limit abort (the single-read form raised MemoryError at that limit).
+- Copy follows the «С именами / Обезличенный» choice, export button labels no longer change width with the kind, and the document search takes a full row on narrow windows.
+
+### Fixed
+
+- Changing the UI language during a transcription no longer reloads the window and discards the run; the saved language applies on the next boot.
+- A finished transcription no longer drags the person off the screen they moved to — a ready notice with an Open button waits instead.
+- Product documents brought current with the code (upload ceiling, six summary modes, answer language, measured WER/PII/DER figures).
+
 ## [1.3.6] - 2026-12-11
 
 ### Fixed

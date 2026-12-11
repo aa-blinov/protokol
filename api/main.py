@@ -125,7 +125,7 @@ diagnostics.install()
 # nudged back, do it: the person is working in other windows while it runs.
 if os.getenv("PROTOKOL_NICE", "0").strip().lower() in ("1", "true", "yes", "on"):
     diagnostics.lower_priority(5)
-app = FastAPI(title="STT → PII → LLM", version=os.getenv("PROTOKOL_VERSION", "1.3.6"))
+app = FastAPI(title="STT → PII → LLM", version=os.getenv("PROTOKOL_VERSION", "1.4.0"))
 
 # No CORS middleware on purpose. The interface is served by this same process in
 # the bundle, and the dev server proxies `/api` (web/vite.config.ts), so a
@@ -1998,7 +1998,7 @@ def install_license(request: schemas.LicenceActivate) -> dict:
 #: sets `PROTOKOL_VERSION` in the bundle and the file beside it is read in a checkout, so
 #: this is the last resort -- and a test keeps it equal to the packages, because a version
 #: that lags behind makes the update banner lie about what is installed.
-APP_VERSION_FALLBACK = "1.3.6"
+APP_VERSION_FALLBACK = "1.4.0"
 
 
 def app_version() -> str:
