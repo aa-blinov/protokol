@@ -19,8 +19,10 @@
     getModels,
     getS3,
     getSettings,
+    getSmtp,
     probeLocalLlm,
     saveS3,
+    saveSmtp,
     previewPreset,
     checkRemoteStt,
     saveSettings,
@@ -28,6 +30,7 @@
     startLocalLlmRunner,
     stopLocalLlmRunner,
     testS3,
+    testSmtp,
     verifyKey,
     type AddressPrivacy,
     type HealthState,
@@ -38,6 +41,7 @@
     type PresetItem,
     type ProblemsState,
     type S3State,
+    type SmtpState,
     type SettingsState,
     updatePreset,
   } from "../../api";
@@ -114,6 +118,12 @@
       label: t('Резервное копирование в S3'),
       short: t('Резервное копирование S3'),
       keywords: "резервное backup s3 копия bucket архив",
+    },
+    {
+      id: "settings-email",
+      label: t('Протокол по эл. почте (SMTP)'),
+      short: t('Эл. почта (SMTP)'),
+      keywords: "email почта smtp письмо отправить send mail протокол",
     },
     {
       id: "settings-models",
@@ -640,7 +650,7 @@
   // A section that owns its own endpoint writes on its own button and must not be
   // written again behind its back; the licence file and the model downloads are not
   // settings at all.
-  const SELF_SAVING = new Set(["settings-s3", "settings-license", "settings-models", "settings-diagnostics"]);
+  const SELF_SAVING = new Set(["settings-s3", "settings-email", "settings-license", "settings-models", "settings-diagnostics"]);
 
   function onFieldChange(event: Event) {
     const target = event.target as HTMLElement | null;
@@ -680,20 +690,35 @@
   let s3Busy = false;
   let s3Status = "";
   let s3Error = "";
+
+  let smtpHost = "";
+  let smtpPort = 587;
+  let smtpPortText = "587";
+  let smtpUsername = "";
+  let smtpPassword = "";
+  let smtpHint = "";
+  let smtpHasPassword = false;
+  let smtpFrom = "";
+  let smtpUseStarttls = false;
+  let smtpBusy = false;
+  let smtpStatus = "";
+  let smtpError = "";
   let manualModel = false;
 
   onMount(async () => {
     void loadPresets();
     try {
-      const [loaded, h, s3] = await Promise.all([
+      const [loaded, h, s3, smtp] = await Promise.all([
         getSettings(),
         getHealth().catch(() => null),
         getS3().catch(() => null),
+        getSmtp().catch(() => null),
       ]);
       void getLocalLlmRunner().then((r) => (runnerStatus = r)).catch(() => {});
       state = loaded;
       health = h;
       if (s3) adoptS3(s3);
+      if (smtp) adoptSmtp(smtp);
       baseUrl = loaded.base_url || OPENROUTER_URL;
       providerMode = baseUrl === OPENROUTER_URL ? "openrouter" : "custom";
       model = loaded.model;
@@ -1093,6 +1118,81 @@
     } catch (e) {
       s3SaveState = "error";
       s3Error = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  // SMTP rides the same explicit-save pattern as S3: it writes to the person's
+  // own mail server, and a half-typed host is not a delivery target.
+  type SmtpSaveState = "idle" | "saving" | "saved" | "error";
+  let smtpSaveState: SmtpSaveState = "idle";
+  let smtpBaseline = { host: "", port: 587, username: "", from_addr: "", use_starttls: false };
+
+  $: smtpPort = Number.parseInt(smtpPortText, 10) || 587;
+  $: smtpDirty =
+    smtpHost.trim() !== smtpBaseline.host ||
+    smtpPort !== smtpBaseline.port ||
+    smtpUsername.trim() !== smtpBaseline.username ||
+    smtpFrom.trim() !== smtpBaseline.from_addr ||
+    smtpUseStarttls !== smtpBaseline.use_starttls ||
+    smtpPassword.trim() !== "";
+  $: if (smtpDirty && smtpSaveState === "saved") smtpSaveState = "idle";
+
+  function adoptSmtp(saved: SmtpState) {
+    smtpHost = saved.host;
+    smtpPortText = String(saved.port || 587);
+    smtpUsername = saved.username;
+    smtpFrom = saved.from_addr;
+    smtpUseStarttls = saved.use_starttls;
+    smtpHint = saved.password_hint;
+    smtpHasPassword = saved.has_password;
+    smtpBaseline = {
+      host: saved.host ?? "",
+      port: saved.port || 587,
+      username: saved.username ?? "",
+      from_addr: saved.from_addr ?? "",
+      use_starttls: saved.use_starttls,
+    };
+  }
+
+  function smtpPayload() {
+    return {
+      host: smtpHost.trim(),
+      port: smtpPort,
+      username: smtpUsername.trim(),
+      password: smtpPassword.trim(),
+      from_addr: smtpFrom.trim(),
+      use_tls: !smtpUseStarttls,
+      use_starttls: smtpUseStarttls,
+    };
+  }
+
+  async function checkSmtp() {
+    smtpBusy = true;
+    smtpError = "";
+    smtpStatus = "";
+    try {
+      const res = await testSmtp(smtpPayload());
+      if (res.ok) smtpStatus = res.detail;
+      else smtpError = res.detail;
+    } catch (e) {
+      smtpError = e instanceof Error ? e.message : String(e);
+    } finally {
+      smtpBusy = false;
+    }
+  }
+
+  async function saveSmtpSection() {
+    smtpSaveState = "saving";
+    smtpError = "";
+    smtpStatus = "";
+    try {
+      const saved = await saveSmtp(smtpPayload());
+      smtpPassword = "";
+      adoptSmtp(saved);
+      smtpSaveState = "saved";
+    } catch (e) {
+      smtpSaveState = "error";
+      smtpError = e instanceof Error ? e.message : String(e);
     }
   }
 
@@ -1739,6 +1839,66 @@
               on:click={() => void saveS3Section()}
             >
               {t('Сохранить S3')}
+            </Button>
+          </div>
+        </div>
+      </Section>
+
+      <Section spacing="sm" id="settings-email">
+        <h3 class="mb-1 text-[15px] font-semibold text-ink">{t('Протокол по эл. почте (SMTP)')}</h3>
+        <p class="mb-4 text-xs text-ink-soft">
+          {t('Отправка протокола по почте идёт с этого компьютера через ваш SMTP-сервер. Этот раздел не сохраняется сам: проверьте подключение и нажмите «Сохранить SMTP». Пароль хранится на этом компьютере и в окно не возвращается.')}
+        </p>
+        <div class="space-y-4">
+          <div class="grid gap-4 sm:grid-cols-[1fr_8rem]">
+            <TextField label="SMTP Host" bind:value={smtpHost} placeholder="smtp.example.com" disabled={locked} />
+            <TextField label="Port" bind:value={smtpPortText} placeholder="587" disabled={locked} />
+          </div>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <TextField label={t('Логин')} bind:value={smtpUsername} placeholder="protokol@example.com" disabled={locked} />
+            <TextField
+              label={t('Пароль')}
+              type="password"
+              bind:value={smtpPassword}
+              placeholder={smtpHasPassword ? t('Сохранён ({hint})', { hint: smtpHint }) : ""}
+              disabled={locked}
+            />
+          </div>
+          <TextField label={t('Адрес отправителя')} bind:value={smtpFrom} placeholder="protokol@example.com" disabled={locked} />
+          <div class="flex flex-wrap items-center gap-4">
+            <Checkbox bind:checked={smtpUseStarttls} disabled={locked}>
+              <span class="text-sm text-ink-soft">{t('STARTTLS (587); без него — обычное соединение (25)')}</span>
+            </Checkbox>
+          </div>
+          {#if smtpError}
+            <Notice tone="danger" title={smtpError} />
+          {/if}
+          {#if smtpStatus}
+            <Notice tone="success" title={smtpStatus} />
+          {/if}
+          <div class="flex flex-wrap items-center justify-end gap-3 pt-1">
+            <p class="mr-auto text-xs" role="status" aria-live="polite" data-smtp-state={smtpSaveState}>
+              {#if smtpSaveState === "saving"}
+                <span class="text-ink-soft">{t('Сохраняем SMTP…')}</span>
+              {:else if smtpSaveState === "saved"}
+                <span class="text-ink-soft">{t('SMTP сохранено')}</span>
+              {:else if smtpSaveState === "error"}
+                <span class="text-danger">{t('SMTP не сохранено')}</span>
+              {:else if smtpDirty}
+                <span class="text-ink-soft">{t('Есть несохранённые изменения')}</span>
+              {/if}
+            </p>
+            <Button variant="secondary" size="md" disabled={smtpBusy || locked} loading={smtpBusy} on:click={() => void checkSmtp()}>
+              {t('Проверить SMTP')}
+            </Button>
+            <Button
+              variant="primary"
+              size="md"
+              disabled={locked || smtpSaveState === "saving" || !smtpDirty}
+              loading={smtpSaveState === "saving"}
+              on:click={() => void saveSmtpSection()}
+            >
+              {t('Сохранить SMTP')}
             </Button>
           </div>
         </div>

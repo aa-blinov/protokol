@@ -989,6 +989,66 @@ def _price(value: object) -> float | None:
 S3_KEYS = ("S3_ENDPOINT", "S3_REGION", "S3_BUCKET", "S3_KEY_ID", "S3_SECRET_KEY")
 
 
+SMTP_KEYS = (
+    "SMTP_HOST",
+    "SMTP_PORT",
+    "SMTP_USERNAME",
+    "SMTP_PASSWORD",
+    "SMTP_FROM",
+    "SMTP_USE_TLS",
+    "SMTP_USE_STARTTLS",
+)
+
+
+def read_smtp() -> dict[str, str]:
+    values = {k: (os.getenv(k) or "").strip() for k in SMTP_KEYS if k != "SMTP_PASSWORD"}
+    from keychain import get, set
+
+    legacy = _take_secret_from_settings("SMTP_PASSWORD")
+    if legacy:
+        set("smtp:password", legacy)
+    secret = (os.getenv("SMTP_PASSWORD") or "").strip()
+    values["SMTP_PASSWORD"] = secret or legacy or get("smtp:password")
+    return values
+
+
+def write_smtp(
+    host: str,
+    port: str,
+    username: str,
+    password: str,
+    from_addr: str,
+    use_tls: bool,
+    use_starttls: bool,
+) -> dict[str, str]:
+    """Persist SMTP settings in the .env file; empty password keeps the stored one."""
+    current = read_smtp()
+    next_vals = {
+        "SMTP_HOST": host.strip(),
+        "SMTP_PORT": port.strip(),
+        "SMTP_USERNAME": username.strip(),
+        "SMTP_PASSWORD": password.strip() or current["SMTP_PASSWORD"],
+        "SMTP_FROM": from_addr.strip(),
+        "SMTP_USE_TLS": "1" if use_tls else "0",
+        "SMTP_USE_STARTTLS": "1" if use_starttls else "0",
+    }
+    path = settings_path()
+    lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    from keychain import set
+
+    set("smtp:password", next_vals["SMTP_PASSWORD"])
+    os.environ.pop("SMTP_PASSWORD", None)
+    kept = [line for line in lines if not any(line.startswith(f"{k}=") for k in SMTP_KEYS)]
+    for k, v in next_vals.items():
+        if v and k != "SMTP_PASSWORD":
+            kept.append(f"{k}={v}")
+            os.environ[k] = v
+        else:
+            os.environ.pop(k, None)
+    write_private(path, "\n".join(kept).strip() + ("\n" if kept else ""))
+    return next_vals
+
+
 def read_s3() -> dict[str, str]:
     values = {k: (os.getenv(k) or "").strip() for k in S3_KEYS if k != "S3_SECRET_KEY"}
     from keychain import get, set

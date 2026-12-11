@@ -1025,6 +1025,64 @@ export async function uploadToS3(filename: string, content: string): Promise<{ o
   return response.json();
 }
 
+export interface SmtpState {
+  host: string;
+  port: number;
+  username: string;
+  has_password: boolean;
+  password_hint: string;
+  from_addr: string;
+  use_tls: boolean;
+  use_starttls: boolean;
+  configured: boolean;
+}
+
+export interface SmtpPayload {
+  host: string;
+  port: number;
+  username: string;
+  password: string;
+  from_addr: string;
+  use_tls: boolean;
+  use_starttls: boolean;
+}
+
+export async function getSmtp(): Promise<SmtpState> {
+  const response = await request("/api/smtp");
+  if (!response.ok) await toError(response);
+  return response.json();
+}
+
+export async function saveSmtp(payload: SmtpPayload): Promise<SmtpState> {
+  const response = await request("/api/smtp", {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) await toError(response);
+  return response.json();
+}
+
+export async function testSmtp(payload?: SmtpPayload): Promise<{ ok: boolean; detail: string }> {
+  const response = await request("/api/smtp/test", {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify(payload ?? {}),
+  });
+  if (!response.ok) await toError(response);
+  return response.json();
+}
+
+export async function sendByEmail(to: string, subject: string, content: string): Promise<{ ok: boolean; to: string }> {
+  const response = await request("/api/smtp/send", {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ to, subject, content }),
+  });
+  if (!response.ok) await toError(response);
+  return response.json();
+}
+
 export interface AskSource {
   index: number;
   session_id: string;

@@ -76,6 +76,7 @@
     type ThemeMode,
     summarize,
     transcribeLiveChunk,
+    sendByEmail,
     uploadToS3,
     type AnalysisProgress,
     type AnalysisResult,
@@ -439,6 +440,10 @@
   let callEndedApp = "";
   let s3State: S3State | null = null;
   let s3Uploading = false;
+  let emailSending = false;
+  let emailOpen = false;
+  let emailTo = "";
+  let emailKind: ExportKind | null = null;
   let draftRecording: RecoverableDraft | null = null;
   let recorderHandle: MeetingRecorder | null = null;
   let recTimer: number | undefined;
@@ -1796,6 +1801,34 @@
       toast({ title: e instanceof Error ? e.message : String(e), tone: "danger", duration: 0 });
     } finally {
       s3Uploading = false;
+    }
+  }
+
+  function openEmailDialog() {
+    if (!current) return;
+    emailTo = "";
+    emailKind = exportKind;
+    emailOpen = true;
+  }
+
+  async function sendProtocolEmail() {
+    if (!current) return;
+    const to = emailTo.trim();
+    if (!to.includes("@")) {
+      toast({ title: t('Укажите адрес получателя'), tone: "danger" });
+      return;
+    }
+    emailSending = true;
+    try {
+      const kind = emailKind ?? exportKind;
+      const subject = `${t(PRODUCT_NAME)}: ${current.name}`;
+      const res = await sendByEmail(to, subject, buildMarkdownReport(current, presetLabels(), kind));
+      emailOpen = false;
+      toast({ title: t('Письмо отправлено: {to}', { to: res.to }), tone: "success" });
+    } catch (e) {
+      toast({ title: e instanceof Error ? e.message : String(e), tone: "danger", duration: 0 });
+    } finally {
+      emailSending = false;
     }
   }
 </script>
@@ -3325,6 +3358,16 @@
                     {t('В S3')}
                   </Button>
                 {/if}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={emailSending}
+                  loading={emailSending}
+                  title={exportKind === "names" ? t('Файл содержит имена и номера в открытом виде') : t('Файл содержит только метки')}
+                  on:click={openEmailDialog}
+                >
+                  {t('По почте')}
+                </Button>
               {/if}
               <Button
                 variant="quiet"
@@ -3737,6 +3780,37 @@
         disabled={rediarizeBusy}
       >
         {t('Перераспределить')}
+      </Button>
+    </div>
+  </form>
+</Modal>
+
+<Modal
+  open={emailOpen}
+  title={t('Протокол по эл. почте')}
+  closeLabel={t('Закрыть')}
+  closeOnBackdrop={!emailSending}
+  closeOnEscape={!emailSending}
+  showClose={!emailSending}
+  on:close={() => (emailOpen = false)}
+>
+  <form class="space-y-3" data-email-send on:submit|preventDefault={() => void sendProtocolEmail()}>
+    <p class="text-sm text-ink-soft">
+      {emailKind === "masked"
+        ? t('Файл содержит только метки')
+        : t('Файл содержит имена и номера в открытом виде')}
+    </p>
+    <TextField
+      label={t('Адрес получателя')}
+      type="email"
+      bind:value={emailTo}
+      placeholder="colleague@example.com"
+      disabled={emailSending}
+    />
+    <div class="flex justify-end gap-2 pt-1">
+      <Button variant="secondary" size="sm" type="button" disabled={emailSending} on:click={() => (emailOpen = false)}>{t('Отмена')}</Button>
+      <Button variant="primary" size="sm" type="submit" loading={emailSending} disabled={emailSending || !emailTo.trim()}>
+        {t('Отправить')}
       </Button>
     </div>
   </form>

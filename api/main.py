@@ -57,6 +57,7 @@ from masking import UnboundRequirement, bind_requirements, mask, unknown_tokens,
 from ner import PiiNer
 import settings
 import s3_store
+import smtp_store
 import sounds
 from rules import fill_gaps, fill_word_gaps, find_candidates, find_word_candidates, relabel_by_name
 from stt import TARGET_SAMPLE_RATE, Stt
@@ -2901,6 +2902,101 @@ def upload_to_s3(payload: schemas.S3UploadRequest) -> dict[str, object]:
         raise HTTPException(502, str(exc)) from exc
     audit.record("s3.upload", bytes=len(payload.content.encode("utf-8")))
     return {"ok": True, "uri": uri, "key": key}
+
+
+def _smtp_config(override: schemas.SmtpUpdate | None = None) -> smtp_store.SmtpConfig:
+    stored = settings.read_smtp()
+
+    def _port(raw: str, fallback: int = 587) -> int:
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            return fallback
+        return value if 1 <= value <= 65535 else fallback
+
+    def _flag(raw: str) -> bool:
+        return raw.strip().lower() in ("1", "true", "yes", "on")
+
+    if override is None:
+        return smtp_store.SmtpConfig(
+            host=stored["SMTP_HOST"],
+            port=_port(stored["SMTP_PORT"] or "587"),
+            username=stored["SMTP_USERNAME"],
+            password=stored["SMTP_PASSWORD"],
+            from_addr=stored["SMTP_FROM"],
+            use_tls=_flag(stored["SMTP_USE_TLS"]) if stored["SMTP_USE_TLS"] else True,
+            use_starttls=_flag(stored["SMTP_USE_STARTTLS"]),
+        )
+    return smtp_store.SmtpConfig(
+        host=override.host.strip() or stored["SMTP_HOST"],
+        port=override.port if 1 <= override.port <= 65535 else _port(stored["SMTP_PORT"] or "587"),
+        username=override.username.strip() or stored["SMTP_USERNAME"],
+        password=override.password.strip() or stored["SMTP_PASSWORD"],
+        from_addr=override.from_addr.strip() or stored["SMTP_FROM"],
+        use_tls=override.use_tls,
+        use_starttls=override.use_starttls,
+    )
+
+
+def _smtp_state() -> schemas.SmtpState:
+    cfg = _smtp_config()
+    hint = settings.KeyHint.of(cfg.password).masked if cfg.password else ""
+    return schemas.SmtpState(
+        host=cfg.host,
+        port=cfg.port,
+        username=cfg.username,
+        has_password=bool(cfg.password),
+        password_hint=hint,
+        from_addr=cfg.from_addr,
+        use_tls=cfg.use_tls,
+        use_starttls=cfg.use_starttls,
+        configured=cfg.configured,
+    )
+
+
+@app.get("/api/smtp", response_model=schemas.SmtpState)
+def read_smtp_settings() -> schemas.SmtpState:
+    return _smtp_state()
+
+
+@app.post("/api/smtp", response_model=schemas.SmtpState)
+def save_smtp_settings(payload: schemas.SmtpUpdate) -> schemas.SmtpState:
+    if config.POLICY.lock_settings:
+        raise HTTPException(403, "Настройки задаёт организация.")
+    settings.write_smtp(
+        payload.host,
+        str(payload.port),
+        payload.username,
+        payload.password,
+        payload.from_addr,
+        payload.use_tls,
+        payload.use_starttls,
+    )
+    return _smtp_state()
+
+
+@app.post("/api/smtp/test")
+def test_smtp_settings(payload: schemas.SmtpUpdate | None = None) -> dict[str, object]:
+    ok, detail = smtp_store.test_connection(_smtp_config(payload))
+    return {"ok": ok, "detail": detail}
+
+
+@app.post("/api/smtp/send")
+def send_by_email(payload: schemas.SmtpSendRequest) -> dict[str, object]:
+    if not config.POLICY.allow_export:
+        raise HTTPException(403, "Выгрузку отчётов запрещает политика организации.")
+    cfg = _smtp_config()
+    if not cfg.configured:
+        raise HTTPException(400, "SMTP не настроен. Укажите параметры в Настройках.")
+    subject = payload.subject.strip() or "Protokol: протокол встречи"
+    try:
+        recipient = smtp_store.send_mail(cfg, payload.to, subject, payload.content)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(502, messages.translate(f"Не удалось отправить письмо: {exc}")) from exc
+    audit.record("email.send", bytes=len(payload.content.encode("utf-8")))
+    return {"ok": True, "to": recipient}
 
 
 # Registered last so every /api route above wins over the SPA catch-all. This is

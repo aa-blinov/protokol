@@ -392,6 +392,34 @@ class S3UploadRequest(BaseModel):
     content: str = Field(description="The licence document: JSON with payload and signature")
 
 
+class SmtpState(BaseModel):
+    host: str = ""
+    port: int = 587
+    username: str = ""
+    has_password: bool = False
+    password_hint: str = ""
+    from_addr: str = ""
+    use_tls: bool = True
+    use_starttls: bool = False
+    configured: bool = False
+
+
+class SmtpUpdate(BaseModel):
+    host: str = ""
+    port: int = 587
+    username: str = ""
+    password: str = ""
+    from_addr: str = ""
+    use_tls: bool = True
+    use_starttls: bool = False
+
+
+class SmtpSendRequest(BaseModel):
+    to: str
+    subject: str = ""
+    content: str
+
+
 class AskRequest(BaseModel):
     question: str
     session_ids: list[str] | None = None
