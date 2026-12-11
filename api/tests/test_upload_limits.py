@@ -38,6 +38,22 @@ def test_upload_limit_is_checked_before_the_engine(monkeypatch, path, field, lim
     assert response.status_code == 413
 
 
+def test_read_audio_upload_with_gigabyte_limit_reads_small_files():
+    """The 10 GiB default must not turn a small upload's read into a huge allocation.
+
+    Regression: reading ``limit + 1`` bytes in one call asked the spool file
+    for a 10 GiB buffer and raised MemoryError on a 3 MB upload.
+    """
+    import asyncio
+
+    from fastapi import UploadFile
+
+    data = asyncio.run(
+        main._read_audio_upload(UploadFile(filename="small.wav", file=io.BytesIO(b"12345")), 10 * 1024**3)
+    )
+    assert data == b"12345"
+
+
 def test_decode_limit_stops_a_long_recording(monkeypatch):
     monkeypatch.setattr(config, "MAX_DECODED_SECONDS", 1)
     buffer = io.BytesIO()

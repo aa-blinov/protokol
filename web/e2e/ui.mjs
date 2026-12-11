@@ -299,7 +299,7 @@ async function openSettings(page) {
 
 async function privacyStates(browser, base) {
   for (const [patch, mode, mustSay] of [
-    [{}, 'local-masked', /на этом Mac/],
+    [{}, 'local-masked', /на этом компьютере/],
     [{ stt_engine: 'remote' }, 'remote-stt', /внешнем сервисе/],
     [{ mask_pii: false }, 'unmasked', /Маскирование выключено/],
     [{ stt_engine: 'remote', mask_pii: false }, 'remote-stt-unmasked', /маскирование выключено/],
@@ -523,11 +523,19 @@ async function reverseMapAndExport(browser, base) {
   await reverseToggle.click();
   check('таблица замен раскрывается по клику', (await page.locator('[data-reverse-map]').innerText()).includes(REAL_NAME));
 
-  check('кнопки экспорта говорят «с именами»', (await page.getByRole('button', { name: 'Скачать .txt (с именами)' }).count()) === 1);
+  const txtBtn = page.getByRole('button', { name: 'Скачать .txt', exact: true });
+  check('кнопки экспорта: лейбл не зависит от вида', (await txtBtn.count()) === 1);
+  const boxBefore = await txtBtn.boundingBox();
   await page.getByRole('button', { name: 'Обезличенный', exact: true }).click();
+  const boxAfter = await txtBtn.boundingBox();
+  check(
+    'кнопки экспорта не прыгают при переключении вида',
+    boxBefore && boxAfter && Math.abs(boxBefore.x - boxAfter.x) < 1 && Math.abs(boxBefore.y - boxAfter.y) < 1 && Math.abs(boxBefore.width - boxAfter.width) < 1,
+    `${boxBefore?.y} -> ${boxAfter?.y}`,
+  );
   const [download] = await Promise.all([
     page.waitForEvent('download'),
-    page.getByRole('button', { name: 'Скачать .txt (обезличенный)' }).click(),
+    txtBtn.click(),
   ]);
   const content = readFileSync(await download.path(), 'utf8');
   check('обезличенный .txt без настоящих имён и номеров', !content.includes(REAL_NAME) && !content.includes(REAL_PHONE) && content.includes('[PERSON_1]'));

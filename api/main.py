@@ -75,25 +75,47 @@ def _upload_too_large(max_bytes: int) -> HTTPException:
     return HTTPException(413, f"Файл больше допустимого размера ({limit_mb} МБ).")
 
 
+_READ_CHUNK_BYTES = 8 * 1024 * 1024
+
+
 async def _read_audio_upload(file: UploadFile, max_bytes: int) -> bytes:
-    """Read an upload without ever materialising more than the configured limit."""
+    """Read an upload without ever materialising more than the configured limit.
+
+    Chunked, because one read of ``max_bytes + 1`` asks the spool file for a
+    buffer that large: at the 10 GiB default that allocation itself raised
+    MemoryError on small files.
+    """
     size = getattr(file, "size", None)
     if isinstance(size, int) and size > max_bytes:
         raise _upload_too_large(max_bytes)
-    data = await file.read(max_bytes + 1)
-    if len(data) > max_bytes:
-        raise _upload_too_large(max_bytes)
-    return data
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await file.read(_READ_CHUNK_BYTES)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise _upload_too_large(max_bytes)
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def _read_audio_upload_sync(file: UploadFile, max_bytes: int) -> bytes:
     size = getattr(file, "size", None)
     if isinstance(size, int) and size > max_bytes:
         raise _upload_too_large(max_bytes)
-    data = file.file.read(max_bytes + 1)
-    if len(data) > max_bytes:
-        raise _upload_too_large(max_bytes)
-    return data
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = file.file.read(_READ_CHUNK_BYTES)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise _upload_too_large(max_bytes)
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 log = logging.getLogger("protokol")
@@ -1466,7 +1488,7 @@ _fetch_cancel: Event | None = None
 
 
 def _model_line(stage: str, payload: dict) -> str:
-    return json.dumps({"stage": stage, **payload}, ensure_ascii=False) + "\n"
+    return json.dumps({"stage": stage, **messages.translated(payload)}, ensure_ascii=False) + "\n"
 
 
 @app.get("/api/local-models")
@@ -2498,7 +2520,7 @@ def _analysis_line(
 ) -> str:
     return json.dumps(
         schemas.AnalysisProgress(
-            stage=stage, pct=pct, message=message,
+            stage=stage, pct=pct, message=messages.translate(message),
             result=schemas.AnalysisResult(**payload) if payload else None,
         ).model_dump(mode="json"),
         ensure_ascii=False,
@@ -2611,7 +2633,9 @@ def summarize(request: schemas.SummarizeRequest) -> schemas.SummarizeResult:
         _price_of(request.model, "completion"),
     )
     warnings = [
-        f"В ответе модели есть метка {token}, которой нет в этой записи. Она осталась в тексте как есть."
+        messages.translate(
+            f"В ответе модели есть метка {token}, которой нет в этой записи. Она осталась в тексте как есть."
+        )
         for token in unknown_tokens(result.reply, entity_map)
     ]
     return schemas.SummarizeResult(

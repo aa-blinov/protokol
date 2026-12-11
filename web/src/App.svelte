@@ -347,6 +347,9 @@
   let engineRestarting = false;
   let preset = "";
   let shownMode: string | null = null;
+  // A transcription finished while the person was on another screen: the result
+  // waits here instead of hijacking the view they moved to.
+  let readyNotice: { id: string; name: string } | null = null;
   let settingsOpen = isStandaloneSettings;
   let settingsFrom: "empty" | "document" = "empty";
   let restoreSettingsFocus: (() => void) | null = null;
@@ -750,7 +753,11 @@
       docCursor = 0;
       draftRecording = null;
       void clearDraft();
-      view = llmConfigured ? "review" : "document";
+      if (view === "empty" && !settingsOpen) {
+        view = llmConfigured ? "review" : "document";
+      } else {
+        readyNotice = { id: session.id, name: session.name };
+      }
       announce(t('Расшифровка готова: {name}', { name: session.name }));
     } catch (caught) {
       // Отмена — не отказ: человек сам попросил остановиться, и красная плашка
@@ -1190,11 +1197,29 @@
    *  второй не замечал. */
   function openSession(session: Session) {
     if (session.deletedAt) return;
+    readyNotice = null;
     current = session;
     shownMode = null;
     docQuery = "";
     docCursor = 0;
     view = "document";
+    error = "";
+  }
+
+  /** The finished transcription the person was told about from another screen. */
+  function openReady(id: string) {
+    const session = sessions.find((s) => s.id === id);
+    if (!session) {
+      readyNotice = null;
+      return;
+    }
+    readyNotice = null;
+    settingsOpen = false;
+    current = session;
+    shownMode = null;
+    docQuery = "";
+    docCursor = 0;
+    view = llmConfigured ? "review" : "document";
     error = "";
   }
 
@@ -1904,7 +1929,7 @@
                     title: t('Сначала подключите модель'),
                     description: t('«Спросить» отвечает через модель. Укажите ключ API или адрес локальной LLM — расшифровки и выжимки работают и без неё.'),
                     tone: "info",
-                    duration: 9000,
+                    duration: 5000,
                   });
                   return;
                 }
@@ -2026,6 +2051,22 @@
 
       <!-- Above the view chain, settings included: opening Настройки mid-task
            used to hide the only progress indicator (and its Cancel) outright. -->
+      {#if readyNotice}
+        <Notice
+          tone="success"
+          class="no-print mb-6"
+          title={t('Расшифровка готова: {name}', { name: readyNotice.name })}
+          dismissible
+          dismissLabel={t('Скрыть')}
+          on:dismiss={() => (readyNotice = null)}
+        >
+          <div class="no-print mt-2">
+            <Button variant="secondary" size="sm" on:click={() => readyNotice && openReady(readyNotice.id)}>
+              {t('Открыть')}
+            </Button>
+          </div>
+        </Notice>
+      {/if}
       {#if busy === "analysing" && progress && (view !== "history" || settingsOpen)}
         <Card padding="lg" class="no-print mb-6 space-y-3">
           <div class="flex flex-wrap items-baseline justify-between gap-2">
@@ -3184,7 +3225,7 @@
             {/if}
 
             <div class="no-print sticky top-[var(--ui-bar-height,52px)] z-[5] flex flex-wrap items-center gap-3 border-b border-line bg-canvas py-3">
-              <div class="min-w-[13rem] flex-1">
+              <div class="min-w-[13rem] flex-1 basis-full min-[1200px]:basis-auto">
                 <Transcript
                   analysis={currentAnalysis}
                   bind:query={docQuery}
@@ -3197,7 +3238,10 @@
               {#if settings.policy?.allow_export !== false}
                 <!-- Exports say what they hold. «С именами» is the document as on screen,
                      real names and the substitution table included; «Обезличенный» is the
-                     text the model saw. Print is the screen, so it always has names. -->
+                     text the model saw. Copy follows the same choice. Print is the
+                     screen, so it always has names. The button labels stay constant:
+                     rewording them with the kind changed their widths and the whole
+                     sticky bar re-wrapped on every toggle. -->
                 <div class="export-kind flex items-center gap-1" role="group" aria-label={t('Что выгружать')}>
                   <FilterChip
                     class="!text-xs py-1"
@@ -3225,7 +3269,7 @@
                       buildReport(current, presetLabels(), exportKind),
                     )}
                 >
-                  {exportKind === "names" ? t('Скачать .txt (с именами)') : t('Скачать .txt (обезличенный)')}
+                  {t('Скачать .txt')}
                 </Button>
                 <Button
                   variant="secondary"
@@ -3238,7 +3282,7 @@
                       buildMarkdownReport(current, presetLabels(), exportKind),
                     )}
                 >
-                  {exportKind === "names" ? t('Скачать .md (с именами)') : t('Скачать .md (обезличенный)')}
+                  {t('Скачать .md')}
                 </Button>
                 <Button
                   variant="secondary"
@@ -3250,7 +3294,7 @@
                 </Button>
                 {#if s3State?.configured}
                   <Button variant="secondary" size="sm" disabled={s3Uploading} loading={s3Uploading} on:click={() => void pushToS3()}>
-                    {exportKind === "names" ? t('В S3 (с именами)') : t('В S3 (обезличенный)')}
+                    {t('В S3')}
                   </Button>
                 {/if}
               {/if}
@@ -3285,7 +3329,7 @@
                     <Button
                       variant="quiet"
                       size="sm"
-                      on:click={() => activeSummary && copyText("summary", activeSummary.reply_unmasked)}
+                      on:click={() => activeSummary && copyText("summary", exportKind === "masked" ? activeSummary.reply : activeSummary.reply_unmasked)}
                     >
                       {copiedKey === "summary" ? t('Скопировано') : t('Скопировать')}
                     </Button>
@@ -3412,7 +3456,7 @@
                   <Button
                     variant="quiet"
                     size="sm"
-                    on:click={() => currentAnalysis && copyText("transcript", transcriptText(currentAnalysis))}
+                    on:click={() => currentAnalysis && copyText("transcript", exportKind === "masked" ? currentAnalysis.masked_text : transcriptText(currentAnalysis))}
                   >
                     {copiedKey === "transcript" ? t('Скопировано') : t('Скопировать')}
                   </Button>

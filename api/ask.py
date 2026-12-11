@@ -325,7 +325,7 @@ def ask_meetings(
         masked_text="",
         model=model or settings.current_model(),
         prompt=prompt,
-        system=ASK_SYSTEM_PROMPT,
+        system=ASK_SYSTEM_PROMPT + llm.answer_language_directive(),
         material="meetings",
     )
     answer = masking.unmask(result.reply, merged_map) if mask_pii else result.reply

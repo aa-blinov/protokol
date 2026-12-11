@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 import httpx
 
 import config
+import messages
 
 # Both come from config, which reads the environment — otherwise an override in
 # .env would be silently ignored and the hardcoded value would always ship.
@@ -103,6 +104,19 @@ def build_system_prompt(preset: str = DEFAULT_PRESET, extra: str = "", body: str
     extra = (extra or "").strip()
     tail = f"\n\nДополнительные требования: {extra}" if extra else ""
     return f"{SAFETY_PREFIX}\n\n{body}{tail}"
+
+
+def answer_language_directive() -> str:
+    """Answer in the language the window is speaking.
+
+    The safety prefix itself stays Russian (see the trap on prompts), but its
+    closing sentence pins the reply language to Russian even for an English
+    window. This appends after the whole prompt, so the masking rules above
+    are untouched; only the reply's language follows the interface.
+    """
+    if messages.current() == "ru":
+        return ""
+    return "\n\nОтвечай на английском языке; токены вида [PERSON_1] сохраняй дословно."
 
 
 SYSTEM_PROMPT = build_system_prompt()
@@ -409,7 +423,7 @@ class OpenRouterClient:
         The reported token counts cover every request made, not only the last one:
         the cost shown to the user has to be what was actually billed.
         """
-        system = build_system_prompt(preset, extra, body=body)
+        system = build_system_prompt(preset, extra, body=body) + answer_language_directive()
         if len(masked_text) <= MEETING_MAP_CHARS:
             return self.complete(masked_text, model, system=system)
         parts = [

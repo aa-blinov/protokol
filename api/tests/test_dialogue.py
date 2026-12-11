@@ -80,7 +80,8 @@ def test_short_meeting_is_one_protocol_call():
     client, calls = _client_with_fake_complete()
     client.complete_meeting("Спикер 1 [0:00]: короткая реплика")
     assert len(calls) == 1
-    assert calls[0][0] == SYSTEM_PROMPT
+    # The safety prompt leads; the answer-language directive may follow it.
+    assert calls[0][0].startswith(SYSTEM_PROMPT)
 
 
 def test_long_meeting_is_summarised_in_parts_then_composed():
@@ -90,8 +91,22 @@ def test_long_meeting_is_summarised_in_parts_then_composed():
     client.complete_meeting(long_text)
     # One call per part, then a final call that composes the protocol from them.
     assert len(calls) == len(split_masked_text(long_text)) + 1
-    assert calls[-1][0] == SYSTEM_PROMPT
-    assert all(call[0] != SYSTEM_PROMPT for call in calls[:-1])
+    assert calls[-1][0].startswith(SYSTEM_PROMPT)
+    assert all(not call[0].startswith(SYSTEM_PROMPT) for call in calls[:-1])
+
+
+def test_answer_language_directive_follows_ui_language():
+    import messages
+
+    client, calls = _client_with_fake_complete()
+    messages.set_language("ru", None)
+    client.complete_meeting("Спикер 1 [0:00]: короткая реплика")
+    assert calls[0][0] == SYSTEM_PROMPT
+    calls.clear()
+    messages.set_language("en", None)
+    client.complete_meeting("Спикер 1 [0:00]: короткая реплика")
+    assert calls[0][0].startswith(SYSTEM_PROMPT)
+    assert "на английском языке" in calls[0][0]
 
 
 def test_words_from_timed_text_splits_on_whitespace_and_carries_times():

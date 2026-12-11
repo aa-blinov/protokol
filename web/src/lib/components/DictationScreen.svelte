@@ -29,11 +29,11 @@
   const canHold = supportsHoldMode();
   const HOTKEY_OPTIONS = [
     ...(isMac ? [
-      { value: "RightCmd", keys: ["Правый ⌘"], hint: t('по умолчанию') },
-      { value: "RightOption", keys: ["Правый ⌥"], hint: t('удержание') },
+      { value: "RightCmd", keys: [t('Правый ⌘')], hint: t('по умолчанию') },
+      { value: "RightOption", keys: [t('Правый ⌥')], hint: t('удержание') },
     ] : []),
     ...(isWin ? [
-      { value: "RightAlt", keys: ["Правый Alt"], hint: t('по умолчанию') },
+      { value: "RightAlt", keys: [t('Правый Alt')], hint: t('по умолчанию') },
     ] : []),
     { value: "CommandOrControl+Shift+Space", keys: [isMac ? "⌘" : "Ctrl", "⇧", "Space"], hint: t('переключатель') },
     { value: "Alt+Space", keys: ["⌥", "Space"], hint: t('быстро') },
@@ -109,9 +109,9 @@
   ];
 
   function hotkeyParts(accel: string): string[] {
-    if (accel === "RightCmd") return ["Правый ⌘"];
-    if (accel === "RightAlt") return ["Правый Alt"];
-    if (accel === "RightOption") return ["Правый ⌥"];
+    if (accel === "RightCmd") return [t('Правый ⌘')];
+    if (accel === "RightAlt") return [t('Правый Alt')];
+    if (accel === "RightOption") return [t('Правый ⌥')];
     return accel
       .split("+")
       .map((part) => {
