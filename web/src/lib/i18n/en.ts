@@ -215,6 +215,8 @@ export const EN: Record<string, string> = {
   "Укажите адрес получателя": "Give a recipient address",
   "Письмо отправлено: {to}": "Email sent: {to}",
   "По почте": "By email",
+  "Поделиться": "Share",
+  "Готово к отправке": "Ready to share",
   "Отправить": "Send",
   "внешний сервис": "external service",
   "локальный сервер": "local server",

@@ -1048,6 +1048,53 @@ app.whenReady().then(() => {
     void restartSidecar();
   });
 
+  // The classic share handoff: write the protocol to a temp .md the OS can
+  // attach, then prefer the platform's own share sheet when one exists.
+  // macOS: NSSharingServicePicker via `open` is not scriptable, so the file
+  // opens in the default markdown handler instead. Windows has no system
+  // share target for files, so the dialog offers copy/mailto/save.
+  ipcMain.handle("share-text", async (event, payload) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const title = String(payload?.title || "Protokol").slice(0, 200);
+    const text = String(payload?.text || "").slice(0, 2_000_000);
+    if (!text) return { ok: false, error: "empty" };
+    const safeName = (String(payload?.filename || "protocol.md").replace(/[^a-zA-Z0-9._-]+/g, "-") || "protocol.md").slice(0, 120);
+    const dir = path.join(app.getPath("temp"), "protokol-share");
+    await fs.promises.mkdir(dir, { recursive: true });
+    const filePath = path.join(dir, safeName);
+    await fs.promises.writeFile(filePath, text, "utf8");
+    const cleanTitle = title.replace(/[\r\n]+/g, " ").trim();
+    if (process.platform === "darwin") {
+      await shell.openPath(filePath);
+      return { ok: true, via: "open" };
+    }
+    const opened = await shell.openPath(filePath).catch(() => "error");
+    if (opened) return { ok: false, error: opened };
+    try {
+      const mailto = `mailto:?subject=${encodeURIComponent(cleanTitle)}&body=${encodeURIComponent(text.slice(0, 1800))}`;
+      const res = await dialog.showMessageBox(win ?? undefined, {
+        type: "question",
+        buttons: ["Скопировать текст", "Открыть почту", "Отмена"],
+        defaultId: 0,
+        cancelId: 2,
+        title: cleanTitle,
+        message: cleanTitle,
+        detail: "Файл протокола сохранён во временной папке. Выберите, что сделать дальше.",
+      });
+      if (res.response === 0) {
+        clipboard.writeText(text);
+        return { ok: true, via: "clipboard" };
+      }
+      if (res.response === 1) {
+        await shell.openExternal(mailto);
+        return { ok: true, via: "mailto" };
+      }
+      return { ok: true, via: "file" };
+    } catch (error) {
+      return { ok: false, error: String(error?.message ?? error) };
+    }
+  });
+
   ipcMain.on("open-accessibility-settings", () => {
     if (process.platform === "darwin") {
       void shell.openExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility");

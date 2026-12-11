@@ -1831,6 +1831,39 @@
       emailSending = false;
     }
   }
+
+  async function shareProtocol() {
+    if (!current) return;
+    const kind = exportKind;
+    const title = `${t(PRODUCT_NAME)}: ${current.name}`;
+    const text = buildMarkdownReport(current, presetLabels(), kind);
+    const filename = `${exportBase(kind)}.md`;
+    // Desktop: the shell's share handoff (temp file + system dialog).
+    const desktop = window.protokolDesktop?.shareText;
+    if (desktop) {
+      try {
+        const res = await desktop({ title, text, filename });
+        if (res.ok) {
+          toast({ title: t('Готово к отправке'), tone: "success" });
+          return;
+        }
+      } catch {
+        /* fall through to the browser paths below */
+      }
+    }
+    // Browser / no shell: Web Share API where it exists, otherwise mailto.
+    const navShare = (navigator as Navigator & { share?: (d: ShareData) => Promise<void> }).share;
+    if (navShare) {
+      try {
+        await navShare.call(navigator, { title, text });
+        return;
+      } catch (e) {
+        if (e instanceof DOMException && e.name === "AbortError") return;
+      }
+    }
+    const mailto = `mailto:?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(text.slice(0, 1800))}`;
+    window.location.href = mailto;
+  }
 </script>
 
 <svelte:window on:keydown={onGlobalKey} on:beforeunload={onBeforeUnload} on:resize={applyEffectiveWidth} />
@@ -3367,6 +3400,15 @@
                   on:click={openEmailDialog}
                 >
                   {t('По почте')}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={emailSending}
+                  title={exportKind === "names" ? t('Файл содержит имена и номера в открытом виде') : t('Файл содержит только метки')}
+                  on:click={() => void shareProtocol()}
+                >
+                  {t('Поделиться')}
                 </Button>
               {/if}
               <Button

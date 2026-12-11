@@ -35,6 +35,8 @@ declare global {
       /** Reports the resolved light/dark theme so the Windows caption-button
        *  overlay can take the canvas colour instead of the OS one. */
       setTitlebarTheme?: (dark: boolean) => void;
+      /** Hands a protocol to the OS share handoff (temp file + system dialog). */
+      shareText?: (payload: { title: string; text: string; filename?: string }) => Promise<{ ok: boolean; via?: string; error?: string }>;
       getDesktopLogs?: () => Promise<string>;
       deliverDictation?: (text: string) => Promise<{ copied: boolean; pasted: boolean }>;
       onOpenAudioFile?: (callback: (payload: { name: string; path?: string; bytes: Uint8Array }) => void) => () => void;
