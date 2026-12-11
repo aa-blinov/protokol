@@ -95,6 +95,7 @@
   import DictationOverlay from "./lib/components/DictationOverlay.svelte";
   import DictationScreen from "./lib/components/DictationScreen.svelte";
   import FirstRun from "./lib/components/FirstRun.svelte";
+  import FirstRunWizard from "./lib/components/FirstRunWizard.svelte";
   import HelpPanel from "./lib/components/Help.svelte";
   import Highlight from "./lib/components/Highlight.svelte";
   import Markdown from "./lib/components/Markdown.svelte";
@@ -233,14 +234,28 @@
   }
   let showOnboarding =
     typeof window !== "undefined" && window.localStorage?.getItem("protokol.onboarded") !== "1";
+  /** A transcription finished while the wizard was open: its last step can say so. */
+  let firstResultDone = false;
+  /** The first-run wizard holds its own step state until it hands over or is
+   *  skipped: once the models land, the parent refresh would otherwise swap
+   *  the wizard for the older onboarding screen mid-flow. */
+  let wizardActive = false;
 
   function finishOnboarding() {
     showOnboarding = false;
-    try {
-      window.localStorage?.setItem("protokol.onboarded", "1");
-    } catch {
-      /* ignore */
+    if (!wizardActive) {
+      try {
+        window.localStorage?.setItem("protokol.onboarded", "1");
+      } catch {
+        /* ignore */
+      }
     }
+  }
+
+  /** Leave the wizard for good: record completion and drop its hold on the screen. */
+  function finishWizard() {
+    wizardActive = false;
+    finishOnboarding();
   }
 
   /** «Только файлы»: no microphone, no Accessibility, straight to the file picker
@@ -248,7 +263,7 @@
   function continueWithFiles() {
     // The keyboard goes to the file picker, not to the heading the view change would pick.
     skipNextViewFocus = true;
-    finishOnboarding();
+    if (!wizardActive) finishOnboarding();
     settingsOpen = false;
     view = "empty";
     void tick().then(() => document.querySelector<HTMLElement>("[data-pick-files]")?.focus());
@@ -677,8 +692,9 @@
 
   function enqueue(file: File, dualChannel = false, diarizeMic = false) {
     // A file dropped on the welcome screen is the answer to it: importing never waits
-    // for the onboarding, or for any permission.
-    if (showOnboarding) finishOnboarding();
+    // for the onboarding, or for any permission. The wizard keeps its place so
+    // its last step can acknowledge the result when the run finishes.
+    if (showOnboarding && !wizardActive) finishOnboarding();
     fileQueue = [...fileQueue, { file, dualChannel, diarizeMic }];
     void runQueue();
   }
@@ -758,6 +774,7 @@
       } else {
         readyNotice = { id: session.id, name: session.name };
       }
+      firstResultDone = true;
       announce(t('Расшифровка готова: {name}', { name: session.name }));
     } catch (caught) {
       // Отмена — не отказ: человек сам попросил остановиться, и красная плашка
@@ -1894,11 +1911,11 @@
 
   {#if booted}
   <div
-    class={(modelsMissing || showOnboarding) && !settingsOpen
+    class={(modelsMissing || wizardActive || showOnboarding) && !settingsOpen
       ? "mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-4 py-6"
       : `app-grid grid flex-1 grid-cols-1 print:grid-cols-1 ${railHidden ? "" : "min-[900px]:grid-cols-[270px_minmax(0,1fr)]"}`}
   >
-    {#if !((modelsMissing || showOnboarding) && !settingsOpen)}
+    {#if !((modelsMissing || wizardActive || showOnboarding) && !settingsOpen)}
     <div class={`rail no-print order-2 border-t border-line bg-surface min-[900px]:order-1 min-[900px]:border-r min-[900px]:border-t-0 ${railHidden ? "hidden" : ""}`}>
       <Sidebar label={t('Навигация')} width="100%" bordered={false} scroll={false} class="!bg-surface">
         <div class="px-2 py-3">
@@ -2134,8 +2151,19 @@
             onThemeChange={setTheme}
           />
         </section>
-      {:else if modelsMissing && localModels}
-        <FirstRun state={localModels} onDone={() => void refreshModels()} />
+      {:else if (modelsMissing && localModels) || wizardActive}
+        <FirstRunWizard
+          state={localModels ?? { ready: false, allowed: true, folder: "", models: [] }}
+          {firstResultDone}
+          onStart={() => (wizardActive = true)}
+          onDone={() => void refreshModels()}
+          onPickFile={continueWithFiles}
+          onOpenDictation={() => {
+            settingsOpen = false;
+            view = "dictation";
+          }}
+          onFinish={finishWizard}
+        />
       {:else if showOnboarding}
         <Onboarding
           onFinish={finishOnboarding}

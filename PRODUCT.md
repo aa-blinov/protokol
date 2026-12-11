@@ -12,7 +12,7 @@ The interface is a Svelte application. It ships as a native desktop app for macO
 
 The owner, personally, on their own laptop. A banking manager with 8 to 10 calls a day, each leaving behind audio full of names, phone numbers, passport and tax numbers, addresses and card details. The job: turn that audio into a usable transcript and a summary, without any of it reaching the model or the network in the clear.
 
-A second audience exists now and it is small: an administrator who installs the app on a team's Macs, fixes the provider address and the retention period with a policy file, and issues licence files. The repository and the app are private and the builds are unsigned, so there is no download count to report.
+A second audience exists now and it is small: an administrator who installs the app on a team's machines, fixes the provider address and the retention period with a policy file, and issues licence files. The builds are unsigned (code signing is a release-gate item, see `docs/RELEASE_CHECKLIST.md`), so there is no download count to report.
 
 ## Product Purpose
 
@@ -54,13 +54,13 @@ Confirmed by the code:
 - The analysed transcript is cached under a digest of the audio bytes, the format, the model directory and a pipeline version, and the cache holds eight recordings.
 - The pre-flight estimate counts the requests the pipeline will really make: a transcript over 24,000 characters is compressed in chunks of 8,000 first, and the estimate says how many requests that is.
 - OpenRouter requests carry `data_collection: deny` by default and can be restricted to zero-data-retention endpoints. Generic OpenAI-compatible providers do not receive OpenRouter-only extension fields.
-- Three summary modes. A free-text requirement is masked like the transcript, and a requirement that names personal data the recording does not hold is refused before the request goes out.
+- Six summary modes (decisions, brief, agreements, protocol, follow-up and interview), each with a preset body the person cannot edit the safety rules of. A free-text requirement is masked like the transcript, and a requirement that names personal data the recording does not hold is refused before the request goes out.
 - A 14-day trial from the first launch, then a licence file signed with Ed25519 and checked offline against a public key in the binary. Enforcement is enabled by default and centralised across every STT/LLM capability.
 - Provider credentials live in macOS Keychain on macOS and in an owner-only `secrets.json` fallback on other systems. Non-secret settings remain in the settings file next to the application data, or in `.env` in the repository. Secrets are never bundled into the artefact or returned to the renderer.
 - The history keeps up to 50 recordings, the analysis cache keeps 8, and the retention period is set by the user or by the policy file. Audio is saved only after a successful analysis and orphaned files older than an hour are removed.
 - Dictation always uses on-device recognition; the remote engine applies only to meeting files the person explicitly chooses to send out.
-- Uploads are bounded before they are read into memory: 200 MB for meetings, 10 MB for live chunks and 25 MB for dictation, with a four-hour decoded-audio ceiling.
-- The interface is English by default, with Russian available as an explicit optional choice. The Russian string remains the translation key and the English is a map beside it (`web/src/lib/i18n/en.ts`), so a missing translation still renders a readable fallback rather than a blank. The sidecar writes its errors, problem hints and exported files in the same language (`api/messages.py`). The prompts sent to the model are Russian and stay Russian: they read Russian transcripts.
+- Uploads are bounded while they are read, in 8 MiB chunks with an early over-limit abort: 10 GiB (`PROTOKOL_MAX_AUDIO_MB`, default 10240) for meetings, 10 MB for live chunks and 25 MB for dictation, with a four-hour decoded-audio ceiling.
+- The interface is English by default, with Russian available as an explicit optional choice. The Russian string remains the translation key and the English is a map beside it (`web/src/lib/i18n/en.ts`), so a missing translation still renders a readable fallback rather than a blank. The sidecar writes its errors, problem hints, progress stages and exported files in the same language (`api/messages.py`). The prompts sent to the model are Russian and stay Russian — they read Russian transcripts — with one appended directive: the reply itself follows the interface language, so an English window gets an English summary and a Russian one a Russian summary. Dictation completion is the exception: it keeps the language the person spoke.
 
 Deliberately not true, and worth knowing before a change:
 
@@ -88,12 +88,12 @@ The summary is a draft. The interface says so and asks for a check.
 ## Evidence on Hand
 
 - `docs/screenshots/` holds ten screenshots of the real interface, taken from the current build by `benchmarks/shoot_screenshots.py` and `benchmarks/shoot_review_screen.py`. The meeting in them is invented.
-- Word error rate 4.77% on the whole FLEURS ru test split: 774 clips, 149.8 minutes of speech, 15,085 words, measured in `HYPOTHESES.md`.
+- Word error rate 4.55% on the whole FLEURS ru test split (775 clips, 149.8 minutes of speech, 15,098 words) measured 2026-12-11 on Windows x86-64 CPU; the same model loses English passages in code-switched speech almost entirely (45.5% WER on a 60-clip RU→EN splice), while a multilingual model with silence segmentation reaches 14.7% there at a ~3-point cost on pure Russian — see `HYPOTHESES.md`, «Комбинации моделей».
 - Masking on PII-Bench (ru, 1,810 synthetic examples): token F1 96.8, precision 98.2, recall 95.5. The set is synthetic and the rules were written against its misses, so the number is an upper bound rather than a promise.
-- The redmadrobot benchmark, 2,839 sentences over 21 types: F1 94.8% for the model alone and 94.8% for the model with the rule layer, with recall rising from 92.9% to 93.6%.
-- Speaker labels on the owner's real 12-minute call with seven participants: the CAM++ embedder returned seven, the one it replaced returned four. Mean diarization error on 43 VoxConverse dev recordings at the current threshold is 22.8%.
+- The redmadrobot benchmark, 2,839 sentences over 21 types: token-level F1 94.9% for the model alone and 96.4% with the rule layer on this machine (P 94.4 / R 98.5), with the INN type at 97.3 after the rule rework.
+- Speaker labels on the owner's real 12-minute call with seven participants: the CAM++ embedder returned seven, the one it replaced returned four. Overlap-aware DER on 22 VoxConverse test clips (pyannote-metrics, collar 0.25) is 9.08% at the shipped 0.46 threshold, with the 0.50–0.60 plateau only ~0.6 points better; the earlier 22.8% dev-set figure used a different scorer and is superseded.
 - A wire-level check of a proxied end-to-end run recorded a request body with tokens and no raw values, repeated on a 10-minute meeting and on a two-speaker recording.
-- 612 tests in `api/tests/`, plus browser checks in `web/e2e/run.mjs` and `web/e2e/ui.mjs` that drive the real interface against a stub provider and synthetic fixtures.
+- 664 tests in `api/tests/`, plus browser checks in `web/e2e/run.mjs` and `web/e2e/ui.mjs` (81 checks) that drive the real interface against a stub provider and synthetic fixtures. CI runs the Python suite, i18n checks, web and Windows builds and the bundle verification on every push.
 - Absent, and not to be invented: no customers, no testimonials, no download counts, no pricing, no comparison with other transcription tools.
 
 ## Product Principles

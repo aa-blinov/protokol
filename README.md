@@ -12,7 +12,7 @@ Transcribe a meeting recording on your own machine, mask the personal data in th
 
 **Download:** macOS and Windows builds are on the [releases page](https://github.com/aa-blinov/protokol/releases/latest). The app runs without a licence for 14 days from the first launch. See [docs/INSTALL.md](docs/INSTALL.md) for SmartScreen/Gatekeeper notes, SHA-256 checksums and build attestations.
 
-Product documentation: [docs/PRODUCT.md](docs/PRODUCT.md). For administrators: [docs/ADMIN.md](docs/ADMIN.md). Issuing licences: [docs/LICENSING.md](docs/LICENSING.md). Commercial release gates: [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md).
+Product documentation: [docs/PRODUCT.md](docs/PRODUCT.md). Verify the claims yourself: [docs/VERIFICATION.md](docs/VERIFICATION.md). For administrators: [docs/ADMIN.md](docs/ADMIN.md). Issuing licences: [docs/LICENSING.md](docs/LICENSING.md). Commercial release gates: [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md).
 
 ---
 

@@ -21,7 +21,7 @@ Protokol does not run advertising or tracking analytics.
 
 Recordings and transcripts remain in local history until the user deletes them or the configured retention policy removes them. Audio is written only after a successful analysis; failed or cancelled analyses do not leave a raw recording, and unreferenced audio older than one hour is cleaned up. Deleting an item removes its local stored content. Provider-side retention is controlled by the provider and its settings/terms; S3 objects remain until removed from that bucket. Keychain credentials can be removed by clearing the corresponding provider settings or deleting the app's `protokol` generic-password entries in Keychain Access.
 
-Meeting uploads are limited to 200 MB and four hours of decoded audio by default; live chunks and dictation have smaller limits. These ceilings prevent a malformed or enormous file from exhausting the sidecar's memory before an error can be shown.
+Meeting uploads are limited to 10 GiB (`PROTOKOL_MAX_AUDIO_MB`, default 10240) and four hours of decoded audio by default; live chunks and dictation have smaller limits. Uploads are read in 8 MiB chunks with an early over-limit abort. These ceilings prevent a malformed or enormous file from exhausting the sidecar's memory before an error can be shown.
 
 ## User controls
 

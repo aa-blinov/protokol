@@ -3,7 +3,7 @@
   import { Button, Card } from "@monos/ui";
   import { ArrowRight, Command, FileAudio, Mic, Sparkles } from "@lucide/svelte";
   import PermissionsStatus from "./PermissionsStatus.svelte";
-  import { isMacPlatform } from "../platform";
+  import { defaultDictationMode, isMacPlatform, isWindowsPlatform } from "../platform";
 
   export let onFinish: () => void = () => {};
   /** «Только файлы»: leaves the welcome screen for the file picker, with no permission
@@ -14,14 +14,15 @@
 
   let step = 0;
   const isMac = isMacPlatform();
+  const isWin = isWindowsPlatform();
 
-  /* A sentence that an inline element cuts in two stays one key: `{key}`, `{keys}` and the
-     section names mark where the element sits, and the translated text is split at those
-     marks, so the element keeps its place in either language. */
-  const hold = (isMac
+  /* A sentence that an inline element cuts in two stays one key: `{key}` marks
+     where the element sits, and the translated text is split at that mark, so
+     the element keeps its place in either language. Hold-to-talk is the default
+     on macOS (Right Cmd) and Windows (Right Alt) alike. */
+  const hold = (isMac || isWin
     ? t('Зажмите {key} в любом приложении, продиктуйте текст и отпустите — он сразу вставится к курсору.')
     : t('Нажмите {key} в любом приложении, продиктуйте текст и нажмите ещё раз — он вставится к курсору.')).split('{key}');
-  const later = t('Позже вы можете настроить горячую клавишу в разделе {dict}, а ключ LLM, календарь и MCP для Claude/Codex/Cursor — в {settings} и {help}.').split(/\{\w+\}/);
 </script>
 
 <!-- Экран занимает оставшуюся высоту окна, а не считает её сам: прежняя
@@ -66,6 +67,8 @@
             {hold[0]}<kbd class="mx-0.5 inline-flex items-center gap-1 rounded border border-line bg-surface px-1.5 py-0.5 text-[11px] text-ink">
               {#if isMac}
                 {t('Правый')} <Command class="h-3 w-3" aria-hidden="true" />
+              {:else if isWin}
+                {t('Правый Alt')}
               {:else}
                 Ctrl + Shift + Space
               {/if}
@@ -92,7 +95,7 @@
           {t('Если вы подключите удалённую LLM (например, OpenRouter) для выжимок и анализа, имена, телефоны, паспорта и карты предварительно маскируются локально моделью ruBERT. Удалённое распознавание и отключение маскирования включаются только в настройках и только после подтверждения.')}
         </p>
         <p>
-          {later[0]}<strong class="text-ink">{t('«Диктовка»')}</strong>{later[1]}<strong class="text-ink">{t('«Настройках»')}</strong>{later[2]}<strong class="text-ink">{t('«Справке»')}</strong>{later[3]}
+          {t('Настроить горячую клавишу можно позже в разделе «Диктовка», а ключ LLM, календарь и MCP для Claude/Codex/Cursor — в «Настройках» и «Справке».')}
         </p>
       </div>
     {/if}
