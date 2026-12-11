@@ -1,7 +1,7 @@
 {
   "name": "protokol-desktop",
   "private": true,
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Protokol — private meeting transcription for macOS, Windows and Linux",
   "homepage": "https://github.com/aa-blinov/protokol",
   "main": "main.js",

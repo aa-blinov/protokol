@@ -11,6 +11,17 @@ All notable changes to protokol. Versions are ordered newest first.
   works on the code next.
 -->
 
+## [1.4.1] - 2026-12-12
+
+### Added
+
+- Send the protocol by email (SMTP): a Settings section with an explicit check-then-save flow like S3, and a "By email" button in the document toolbar that asks for the recipient and sends the markdown protocol in the chosen kind. Verified end to end against a local SMTP sink.
+- Classic Share button next to it: in the desktop app the protocol goes to a temp `.md` and the OS handoff (open / copy / mail), in a browser the Web Share API or a mailto draft. The masked kind stays masked on every path.
+
+### Fixed
+
+- Plain SMTP connections no longer demand TLS semantics, and the mail subject is composed without a raw Header object.
+
 ## [1.4.0] - 2026-12-11
 
 ### Added
