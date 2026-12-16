@@ -11,6 +11,16 @@ All notable changes to protokol. Versions are ordered newest first.
   works on the code next.
 -->
 
+## [1.4.2] - 2026-12-16
+
+### Fixed
+
+- Mobile layout: the navigation is a sticky horizontal strip under the header instead of the end of a long page; History rows and Dictation selects no longer overflow at 320–390 px; the document toolbar scrolls away on narrow windows and search takes a full row; long vocabulary chips and folder names fit their cards.
+- Settings index jumps leave section headings below the sticky header and keep the chosen section highlighted; metadata separators no longer wrap onto the start of a new line.
+- Accessibility and contrast: the dictation overlay follows the active theme (8.45:1), accent links and the "New meeting" icon button have accessible contrast and names, and the mobile Review action bar no longer covers text.
+- Long recordings show hours (31 ч 7 мин 1 с); Review's masked-value count matches its type breakdown; Ask source titles are left-aligned; dictation history badges are localized and timestamps drop seconds.
+- Small fixes: spacing in the STT catalog warning, the update banner wording, and the stale privacy expectation in the UI audit.
+
 ## [1.4.1] - 2026-12-12
 
 ### Added
