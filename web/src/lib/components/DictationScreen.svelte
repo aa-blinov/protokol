@@ -480,7 +480,7 @@
     </div>
 
     <div class="grid gap-4 sm:grid-cols-2">
-      <div class="space-y-1.5">
+      <div class="min-w-0 space-y-1.5">
         <span class="block text-xs font-medium text-ink-soft">{t('Режим остановки')}</span>
         <Select bind:value={mode} options={MODE_OPTIONS} disabled={locked} />
         {#if modeFallbackNote}
@@ -488,7 +488,7 @@
         {/if}
       </div>
 
-      <div class="space-y-1.5">
+      <div class="min-w-0 space-y-1.5">
         <span class="block text-xs font-medium text-ink-soft">{t('Отмена записи')}</span>
         <Select bind:value={cancelKey} options={CANCEL_OPTIONS} disabled={locked} />
       </div>
@@ -799,7 +799,7 @@
         <span>{t('Чтобы диктовка работала сразу после включения компьютера, включите автозапуск.')}</span>
         <button
           type="button"
-          class="inline-flex min-h-7 items-center gap-1 rounded-ui px-1 font-medium text-accent hover:underline"
+          class="inline-flex min-h-7 shrink-0 items-center gap-1 rounded-ui px-1 font-medium text-accent-text hover:underline"
           on:click={onOpenSettings}
         >
           <span>{t('В Настройках')}</span>
@@ -813,7 +813,7 @@
     <div class="flex flex-wrap items-center gap-3">
       <Button variant="primary" size="md" loading={saving} disabled={locked} on:click={save}>{t('Сохранить')}</Button>
       {#if savedNote}
-        <span class="text-xs text-accent">{savedNote}</span>
+        <span class="text-xs text-accent-text">{savedNote}</span>
       {/if}
       {#if error}
         <span class="text-xs text-danger">{error}</span>

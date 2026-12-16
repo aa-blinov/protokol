@@ -1754,6 +1754,24 @@
     return Object.fromEntries((settings?.presets ?? []).map((item) => [item.key, item.label]));
   }
 
+  /** Short human label for the dictation history badge; the stored value is a key. */
+  function dictationPresetLabel(preset: string): string {
+    switch (preset) {
+      case "none":
+        return t('Без обработки');
+      case "clean":
+        return t('Почищено');
+      case "message":
+        return t('Сообщение');
+      case "task":
+        return t('Задача');
+      case "custom":
+        return t('Свой промпт');
+      default:
+        return preset;
+    }
+  }
+
   /** The base of an exported file name, marked when the file holds placeholders only,
    *  so the two variants cannot be mistaken for each other in Finder. */
   function exportBase(kind: ExportKind): string {
@@ -1942,6 +1960,8 @@
           <Button
             variant="secondary"
             size="sm"
+            aria-label={t('Новая встреча')}
+            title={t('Новая встреча')}
             disabled={busy !== "none" || recording}
             on:click={goHome}
           >
@@ -1982,10 +2002,10 @@
       : `app-grid grid flex-1 grid-cols-1 print:grid-cols-1 ${railHidden ? "" : "min-[900px]:grid-cols-[270px_minmax(0,1fr)]"}`}
   >
     {#if !((modelsMissing || wizardActive || showOnboarding) && !settingsOpen)}
-    <div class={`rail no-print order-2 border-t border-line bg-surface min-[900px]:order-1 min-[900px]:border-r min-[900px]:border-t-0 ${railHidden ? "hidden" : ""}`}>
+    <div class={`rail no-print border-b border-line bg-surface min-[900px]:border-b-0 min-[900px]:border-r ${railHidden ? "hidden" : ""}`}>
       <Sidebar label={t('Навигация')} width="100%" bordered={false} scroll={false} class="!bg-surface">
-        <div class="px-2 py-3">
-          <nav aria-label={t('Разделы')} class="space-y-1">
+        <div class="rail-inner px-2 py-3">
+          <nav aria-label={t('Разделы')} class="rail-nav space-y-1">
             <SidebarItem
               active={!settingsOpen && view === "empty"}
               label={t('Главная')}
@@ -2107,7 +2127,7 @@
     <!-- svelte-ignore a11y-no-noninteractive-element-interactions -->
     <main
       bind:this={mainEl}
-      class={`order-1 min-w-0 px-4 py-6 lg:order-2 lg:px-10 ${dragging ? "rounded-md ring-2 ring-accent" : ""}`}
+      class={`min-w-0 px-4 py-6 lg:px-10 ${dragging ? "rounded-md ring-2 ring-accent" : ""}`}
       on:dragenter|preventDefault={() => {
         dragDepth += 1;
         dragging = true;
@@ -2281,7 +2301,7 @@
           <div class="no-print mb-4">
             <Notice
               tone="info"
-              title={t('Доступна новая версия Protokolа ({version})', { version: appUpdate.latest_version ?? '' })}
+              title={t('Доступна новая версия Protokol ({version})', { version: appUpdate.latest_version ?? '' })}
               dismissible
               dismissLabel={t('Скрыть')}
               on:dismiss={() => (updateDismissed = true)}
@@ -2660,7 +2680,7 @@
                           <li class="rounded-md border border-line bg-canvas px-3 py-2 text-xs">
                             <button
                               type="button"
-                              class="font-semibold text-ink underline decoration-ink-faint hover:text-accent"
+                              class="break-words text-left font-semibold text-ink underline decoration-ink-faint hover:text-accent"
                               on:click={() => {
                                 const found = sessions.find((s) => s.id === src.session_id);
                                 if (found) {
@@ -2700,7 +2720,7 @@
                     : t('Все обработанные встречи и записи с локальным аудио и расшифровкой.')}
                 </p>
               </div>
-              <div class="flex items-center gap-3">
+              <div class="flex max-w-full flex-wrap items-center gap-2">
                 {#if selectedFolder === "__trash__" && trashedSessions.length > 0}
                   <Button variant="danger" size="sm" on:click={askEmptyTrash}>
                     {confirmEmptyTrash ? t('Стереть навсегда?') : t('Очистить корзину')}
@@ -2716,7 +2736,7 @@
                     {confirmClearDictations ? t('Стереть навсегда?') : t('Очистить диктовки')}
                   </Button>
                 {:else if visibleSessions.length > 0}
-                  <span class="text-xs tabular-nums text-ink-faint">
+                  <span class="whitespace-nowrap text-xs tabular-nums text-ink-faint">
                     {visibleSessions.length}
                     {tn(visibleSessions.length, ["запись", "записи", "записей"], ["record", "records"])}
                   </span>
@@ -2835,12 +2855,11 @@
                       {@const showingRaw = Boolean(showRawIds[item.id])}
                       <li class="flex items-start justify-between gap-4 p-4">
                         <div class="min-w-0 flex-1 space-y-1.5">
-                          <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-faint">
-                            <span>{new Date(item.created_at).toLocaleString(localeCode())}</span>
-                            <span class="text-line" aria-hidden="true">/</span>
+                          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-faint">
+                            <span>{new Date(item.created_at).toLocaleString(localeCode(), { dateStyle: "short", timeStyle: "short" })}</span>
                             <span class="tabular-nums">{humanDuration(item.duration)}</span>
                             {#if item.preset && item.preset !== "none"}
-                              <Badge tone="neutral">{item.preset}</Badge>
+                              <Badge tone="neutral">{dictationPresetLabel(item.preset)}</Badge>
                             {/if}
                             {#if hasRawDiff}
                               <button
@@ -2929,6 +2948,7 @@
                         <TextField
                           bind:value={newFolderName}
                           size="sm"
+                          maxlength={60}
                           placeholder={t('Имя папки')}
                         />
                       </div>
@@ -3052,7 +3072,7 @@
                          раскладку, иначе правый клик в промежутке между названием
                          и иконками уходит мимо и меню не открывается. -->
                     <ContextMenu
-                      class="flex items-center justify-between gap-3"
+                      class="history-row-menu flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
                       items={rowMenuItems}
                       label={t('Действия с записью {name}', { name: session.name })}
                       on:select={(event) => onRowMenu(event, session)}
@@ -3101,24 +3121,21 @@
                         }}
                       >
                         <div class="truncate text-sm font-semibold text-ink">{session.name}</div>
-                        <div class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs tabular-nums text-ink-soft">
+                        <div class="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs tabular-nums text-ink-soft">
                           <span>{dateLabel}</span>
-                          <span class="text-line" aria-hidden="true">/</span>
                           <span>{humanDuration(session.analysis.duration_sec)}</span>
-                          <span class="text-line" aria-hidden="true">/</span>
                           <span class={hasSummary ? "font-medium text-accent-text" : "text-ink-faint"}>
                             {hasSummary ? t('С выжимкой') : t('Оригинал')}
                           </span>
                           {#if session.folder}
-                            <span class="text-line" aria-hidden="true">/</span>
                             <span class="inline-flex items-center gap-1 text-ink-faint">
-                              <Folder class="h-3 w-3" />
+                              <Folder class="h-3 w-3 shrink-0" />
                               {session.folder}
                             </span>
                           {/if}
                         </div>
                       </button>
-                      <div class="flex shrink-0 items-center gap-2">
+                      <div class="history-row-actions flex shrink-0 items-center gap-2 self-end sm:self-auto">
                         {#if selectedFolder === "__trash__"}
                           <Button variant="secondary" size="sm" on:click={() => restoreSession(session.id)}>
                             <RotateCcw class="mr-1 inline h-3.5 w-3.5" />
@@ -3244,16 +3261,13 @@
                       : t('Выжимка в другом режиме')
                     : t('Оригинал встречи')}
                 </span>
-                <span class="text-line" aria-hidden="true">/</span>
                 <time datetime={current.createdAt}>
                   {new Date(current.createdAt).toLocaleString(localeCode(), {
                     dateStyle: "short",
                     timeStyle: "short",
                   })}
                 </time>
-                <span class="text-line" aria-hidden="true">/</span>
                 <span>{humanDuration(currentAnalysis.duration_sec)}</span>
-                <span class="text-line" aria-hidden="true">/</span>
                 <span>
                   {currentAnalysis.entities.length}{" "}
                   {tn(
@@ -3263,11 +3277,10 @@
                   )}
                 </span>
                 {#if currentAnalysis}
-                  <span class="text-line" aria-hidden="true">/</span>
                   <span data-speaker-count>{docSpeakers} {tn(docSpeakers, ["спикер", "спикера", "спикеров"], ["speaker", "speakers"])}</span>
                   <button
                     type="button"
-                    class="no-print rounded-ui px-1 text-accent underline-offset-2 hover:underline disabled:opacity-50"
+                    class="no-print rounded-ui px-1 text-accent-text underline-offset-2 hover:underline disabled:opacity-50"
                     aria-label={t('Изменить число спикеров')}
                     aria-haspopup="dialog"
                     disabled={!canRediarize || rediarizeBusy || busy === "summarising" || turnEditBusy}
@@ -3278,7 +3291,6 @@
                   </button>
                 {/if}
                 {#if currentAnalysis.stt_engine === "remote"}
-                  <span class="text-line" aria-hidden="true">/</span>
                   <!-- The recording left the machine to become this text. Stated on
                        the document itself, not only on the screen that once asked. -->
                   <span class="text-danger" title={t('Аудио распознано в удалённом сервисе, до обезличивания')}>
@@ -3318,7 +3330,7 @@
               </div>
             {/if}
 
-            <div class="no-print sticky top-[var(--ui-bar-height,52px)] z-[5] flex flex-wrap items-center gap-3 border-b border-line bg-canvas py-3">
+            <div class="doc-toolbar no-print sticky top-[var(--ui-bar-height,52px)] z-[5] flex flex-wrap items-center gap-2 border-b border-line bg-canvas py-3">
               <div class="min-w-[13rem] flex-1 basis-full min-[1200px]:basis-auto">
                 <Transcript
                   analysis={currentAnalysis}

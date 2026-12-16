@@ -155,7 +155,7 @@
             .filter((ent) => ent.start >= from && ent.end <= to)
             .map((ent) => ({ ...ent, start: ent.start - from, end: ent.end - from }))}
           {@const isActive = currentTime >= 0 && currentTime >= segment.start && currentTime <= segment.end}
-          <li class={`grid grid-cols-[96px_1fr] gap-3 rounded-md px-1.5 py-0.5 transition-colors ${isActive ? "bg-surface/70" : ""}`}>
+          <li class={`grid grid-cols-[76px_1fr] gap-2 rounded-md px-1.5 py-0.5 transition-colors sm:grid-cols-[96px_1fr] sm:gap-3 ${isActive ? "bg-surface/70" : ""}`}>
             <div class="pt-0.5 leading-tight">
               {#if onRenameSpeaker && editingSpeaker === speakerIdentity(segment)}
                 <div class="space-y-1">

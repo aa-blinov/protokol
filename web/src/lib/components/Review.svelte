@@ -36,7 +36,7 @@
   }
   onDestroy(() => clearTimeout(timer));
 
-  $: hidden = Object.keys(analysis.entity_map).length;
+  $: hidden = analysis.entities.length || Object.keys(analysis.entity_map).length;
   $: hiddenSummary = Object.entries(
     analysis.entities.reduce<Record<string, number>>((acc, e) => {
       acc[e.type] = (acc[e.type] ?? 0) + 1;
@@ -141,7 +141,7 @@
     </div>
   </Section>
 
-  <div class="no-print sticky bottom-0 border-t border-line bg-canvas py-3">
+  <div class="no-print sticky bottom-0 border-t border-line bg-canvas py-3 max-md:static">
     <div class="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center md:justify-between">
       <p class="text-xs text-ink-soft">
         {#if canReachModel(settings)}

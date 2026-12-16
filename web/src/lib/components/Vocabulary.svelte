@@ -106,7 +106,7 @@
     {#if error}
       <p class="text-xs text-danger">{error}</p>
     {:else if status}
-      <p class="text-xs text-accent">{status}</p>
+      <p class="text-xs text-accent-text">{status}</p>
     {/if}
   </Card>
 
@@ -124,13 +124,13 @@
       <div class="flex flex-wrap gap-2">
         {#each terms as term, i (term)}
           <span
-            class="inline-flex items-center gap-1.5 rounded-full border border-line bg-canvas px-3 py-1 text-xs text-ink"
+            class="inline-flex max-w-full items-center gap-1.5 rounded-full border border-line bg-canvas px-3 py-1 text-xs text-ink"
           >
-            <span>{term}</span>
+            <span class="min-w-0 break-words">{term}</span>
             {#if !locked}
               <button
                 type="button"
-                class="rounded-full p-0.5 text-ink-faint transition-colors hover:bg-surface-2 hover:text-ink"
+                class="shrink-0 rounded-full p-0.5 text-ink-faint transition-colors hover:bg-surface-2 hover:text-ink"
                 aria-label={t('Удалить {term}', { term })}
                 disabled={saving}
                 on:click={() => void removeTerm(i)}

@@ -175,6 +175,10 @@
   // intersection band answers "what is in view", which after a jump is the section
   // *below* the one that was asked for.
   let activeSection = SECTIONS[0].id;
+  // A section picked from the index stays highlighted while the click that chose
+  // it finishes its smooth scroll; a manual scroll hands the index back to the
+  // scroll position.
+  let pinnedSection: string | null = null;
 
   function syncActiveSection() {
     const line = 160;
@@ -187,16 +191,33 @@
     activeSection = current;
   }
 
+  function onScroll() {
+    if (pinnedSection) return;
+    syncActiveSection();
+  }
+
+  function clearPin() {
+    if (!pinnedSection) return;
+    pinnedSection = null;
+    syncActiveSection();
+  }
+
   $: if (state || health) void refreshPresence();
 
   onMount(() => {
     void refreshPresence();
     syncActiveSection();
-    window.addEventListener("scroll", syncActiveSection, { passive: true });
-    window.addEventListener("resize", syncActiveSection);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    window.addEventListener("wheel", clearPin, { passive: true });
+    window.addEventListener("touchmove", clearPin, { passive: true });
+    window.addEventListener("keydown", clearPin);
     return () => {
-      window.removeEventListener("scroll", syncActiveSection);
-      window.removeEventListener("resize", syncActiveSection);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+      window.removeEventListener("wheel", clearPin);
+      window.removeEventListener("touchmove", clearPin);
+      window.removeEventListener("keydown", clearPin);
     };
   });
 
@@ -215,6 +236,8 @@
   function jumpToSection(id: string) {
     const section = document.getElementById(id);
     if (!section) return;
+    pinnedSection = id;
+    activeSection = id;
     section.scrollIntoView({ block: "start", behavior: "smooth" });
     const heading = section.querySelector<HTMLElement>("h3");
     if (heading) {
@@ -1232,10 +1255,7 @@
                 class="min-h-7 rounded-ui px-2 py-1 text-left lg:w-full lg:px-2.5 {activeSection === item.id
                   ? 'bg-surface font-medium text-ink'
                   : 'text-ink-soft hover:bg-surface hover:text-ink'}"
-                on:click={() => {
-                  activeSection = item.id;
-                  jumpToSection(item.id);
-                }}
+                on:click={() => jumpToSection(item.id)}
               >
                 {item.short ?? item.label}
               </button>

@@ -60,3 +60,6 @@ license.json
 # was meant for the repository's config, not for these.
 !.impeccable/config.json
 !.impeccable/design.json
+
+# Per-run QA reports, screenshots and logs from manual exploratory sessions.
+/manual-qa/

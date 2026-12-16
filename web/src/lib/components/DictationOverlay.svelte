@@ -395,7 +395,6 @@
 <div class="flex h-screen w-screen items-center justify-center bg-transparent p-2 select-none">
   <div
     class="flex items-center gap-3 rounded-full border border-line bg-surface px-4 py-2 text-ink shadow-xl"
-    style="background-color: var(--bg-surface, var(--surface, #24211d)); opacity: 1;"
     role="group"
     aria-label={t('Диктовка')}
   >

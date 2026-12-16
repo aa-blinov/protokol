@@ -38,10 +38,13 @@ export function speakerLabel(label: string | null | undefined, speaker: number):
 
 export function humanDuration(seconds: number): string {
   const total = Math.max(0, Math.round(seconds));
-  const m = Math.floor(total / 60);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
   const s = total % 60;
+  const hour = tn(h, ["ч", "ч", "ч"], ["h", "h"]);
   const minute = tn(m, ["мин", "мин", "мин"], ["min", "min"]);
   const second = tn(s, ["с", "с", "с"], ["s", "s"]);
+  if (h) return `${h} ${hour} ${m} ${minute} ${s} ${second}`;
   return m ? `${m} ${minute} ${s} ${second}` : `${s} ${second}`;
 }
 
